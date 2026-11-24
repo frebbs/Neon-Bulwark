@@ -41,7 +41,6 @@ find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 # using a wildcard) is the recommended CMake practice.
 add_library(neon_core STATIC
         src/core/app.c
-        src/core/sanitizer_suppressions.c   # only does anything in ASan builds
         src/core/rng.c
         src/input/input.c
         src/render/renderer.c
@@ -58,13 +57,18 @@ add_library(neon_core STATIC
 target_include_directories(neon_core PUBLIC src)
 target_link_libraries(neon_core PUBLIC SDL3::SDL3)
 
-add_executable(neon_invaders src/main.c)
+# sanitizer_suppressions.c is compiled straight into each EXECUTABLE, not into
+# the library. A linker only pulls an object file out of a static library
+# when something CALLS a function in it, and nothing calls
+# __lsan_default_suppressions: the sanitizer looks it up itself at exit. In
+# the library, that file would be silently left out.
+add_executable(neon_invaders src/main.c src/core/sanitizer_suppressions.c)
 target_link_libraries(neon_invaders PRIVATE neon_core)
 
 # --- Tests -------------------------------------------------------------------
 # Headless tests of the game rules. Run: ctest --test-dir build --output-on-failure
 enable_testing()
-add_executable(test_world tests/test_world.c)
+add_executable(test_world tests/test_world.c src/core/sanitizer_suppressions.c)
 target_link_libraries(test_world PRIVATE neon_core)
 add_test(NAME world COMMAND test_world)
 

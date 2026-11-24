@@ -14,6 +14,9 @@
  * Rule format: "leak:<function name>" ignores leaks whose allocation stack
  * passes through that function. We never call pthread_once ourselves, so
  * this can't hide a leak in OUR code. If we ever do use it, revisit this file.
+ *
+ * NOTE: this file must be listed in each add_executable() in CMakeLists.txt,
+ * not in the neon_core library (see the comment there for why).
  * ============================================================================= */
 
 /* GCC defines __SANITIZE_ADDRESS__ under -fsanitize=address. Clang uses

@@ -32,7 +32,7 @@ assets/
   shaders/shape.vert|frag   GLSL -> SPIR-V at build time (into <build>/shaders/)
 ~~~
 
-**Build targets:** `neon_core` (static library: everything except `main.c`), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
+**Build targets:** `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
 
 **Dependency direction** (a module only includes things below it):
 
