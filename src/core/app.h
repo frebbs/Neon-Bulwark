@@ -14,25 +14,30 @@
 #include <stdbool.h>   /* gives us the 'bool' type with 'true' and 'false' */
 #include <SDL3/SDL.h>
 
-/* The game's logical resolution. We design everything as if the screen were
- * 1920x1080, then scale that to whatever window size the player actually has.
- * 'enum' constants are a tidy way to name integers. */
-enum {
-    APP_LOGICAL_WIDTH  = 1920,
-    APP_LOGICAL_HEIGHT = 1080,
-};
+#include "input/input.h"
+#include "render/renderer.h"
+#include "game/world.h"
 
 /* A 'struct' groups related variables into one type.
  *
  * Notice that 'window' and 'gpu' are POINTERS (the '*'). SDL creates those
  * objects internally and only hands us their address. We never see inside
  * them. We just pass the pointer back to SDL functions. This is called an
- * "opaque handle", and it's a very common C pattern. */
+ * "opaque handle", and it's a very common C pattern.
+ *
+ * 'renderer', 'input' and 'world' are NOT pointers. They are whole structs
+ * embedded inside App, so App's memory contains them directly. */
 typedef struct App {
-    SDL_Window    *window;   /* the OS window; owned by SDL, we must destroy it */
-    SDL_GPUDevice *gpu;      /* the GPU device (Vulkan underneath)              */
-    bool           running;  /* the main loop keeps going while this is true    */
-    Uint64         frame_count;
+    SDL_Window    *window;   /* the OS window; we must destroy it         */
+    SDL_GPUDevice *gpu;      /* the GPU device (Vulkan underneath)        */
+    Renderer       renderer;
+    Input          input;
+    World          world;
+    bool           running;  /* the main loop keeps going while this is true */
+
+    /* Frame-rate counter, shown in the window title. */
+    Uint64 fps_timer_ns;
+    int    fps_frames;
 } App;
 
 /* Function declarations ("prototypes").

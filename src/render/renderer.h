@@ -1,0 +1,67 @@
+/* =============================================================================
+ * render/renderer.h: a simple 2D shape batcher on top of SDL_GPU
+ *
+ * How it works, in short:
+ *   1. renderer_begin_frame() gives us a block of memory to write vertices into.
+ *   2. Game code calls renderer_triangle() / renderer_rect() many times. Each
+ *      call just appends vertices to that memory; nothing is drawn yet.
+ *   3. renderer_end_frame() sends ALL the vertices to the GPU and draws them
+ *      with ONE draw call.
+ * Collecting everything into one big draw is called BATCHING. GPUs are very
+ * fast at drawing lots of triangles at once and slow at many small requests.
+ *
+ * Coordinates are in logical game units (see core/config.h), with (0,0) at
+ * the TOP-LEFT and y growing DOWNWARDS, like most 2D games.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+#include <SDL3/SDL.h>
+#include "core/math.h"
+
+/* An RGBA colour with each channel from 0.0 to 1.0 (a = opacity). */
+typedef struct Color {
+    float r, g, b, a;
+} Color;
+
+/* One vertex as the GPU sees it: a position and a colour. The layout must
+ * match the inputs declared in assets/shaders/shape.vert, and the pipeline
+ * description in renderer.c tells the GPU where each field sits. */
+typedef struct Vertex {
+    float x, y;
+    float r, g, b, a;
+} Vertex;
+
+/* Maximum vertices per frame: 3 per triangle, so about 21,000 triangles.
+ * The GPU buffers are this size: 65536 * 24 bytes = 1.5 MiB. */
+enum { RENDERER_MAX_VERTICES = 65536 };
+
+typedef struct Renderer {
+    /* BORROWED pointers: the App owns the device and window. The renderer
+     * uses them but must never destroy them. */
+    SDL_GPUDevice *gpu;
+    SDL_Window    *window;
+
+    /* OWNED GPU objects: the renderer creates these and must release them. */
+    SDL_GPUGraphicsPipeline *pipeline;        /* shaders + how to draw       */
+    SDL_GPUBuffer           *vertex_buffer;   /* GPU memory the draw reads   */
+    SDL_GPUTransferBuffer   *transfer_buffer; /* CPU-writable staging memory */
+
+    /* Per-frame state, only valid between begin_frame and end_frame. */
+    SDL_GPUCommandBuffer *cmd;
+    Vertex               *vertices;      /* points INTO the mapped transfer buffer */
+    Uint32                vertex_count;
+    bool                  overflow_warned;
+} Renderer;
+
+bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
+void renderer_shutdown(Renderer *r);
+
+/* Returns false if the frame can't be started; then skip drawing and
+ * don't call end_frame. */
+bool renderer_begin_frame(Renderer *r);
+void renderer_end_frame(Renderer *r);
+
+void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color);
+/* Axis-aligned rectangle given by its CENTRE and full width and height. */
+void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color);

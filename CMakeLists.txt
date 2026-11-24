@@ -41,12 +41,48 @@ add_executable(neon_invaders
         src/main.c
         src/core/app.c
         src/core/sanitizer_suppressions.c   # only does anything in ASan builds
+        src/input/input.c
+        src/render/renderer.c
+        src/game/world.c
+        src/game/player.c
+        src/game/bullet.c
 )
 
 # Lets us write #include "core/app.h" from anywhere under src/.
 target_include_directories(neon_invaders PRIVATE src)
 
 target_link_libraries(neon_invaders PRIVATE SDL3::SDL3)
+
+# --- Shaders -----------------------------------------------------------------
+# GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
+# to SPIR-V, the bytecode Vulkan understands, using glslc (from the shaderc
+# package). The .spv files go to <build dir>/shaders/, next to the
+# executable, which is where the renderer looks for them at runtime.
+find_program(GLSLC glslc REQUIRED)
+
+set(NEON_SHADERS
+        assets/shaders/shape.vert
+        assets/shaders/shape.frag
+)
+
+set(NEON_SHADER_OUTPUTS "")
+foreach(shader ${NEON_SHADERS})
+    get_filename_component(shader_name ${shader} NAME)
+    set(spv ${CMAKE_CURRENT_BINARY_DIR}/shaders/${shader_name}.spv)
+    # A custom command reruns only when its DEPENDS file changes, so
+    # editing a shader triggers a recompile on the next build.
+    add_custom_command(
+            OUTPUT  ${spv}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/shaders
+            COMMAND ${GLSLC} ${CMAKE_CURRENT_SOURCE_DIR}/${shader} -o ${spv}
+            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${shader}
+            COMMENT "Compiling shader ${shader_name}"
+            VERBATIM)
+    list(APPEND NEON_SHADER_OUTPUTS ${spv})
+endforeach()
+
+add_custom_target(neon_shaders DEPENDS ${NEON_SHADER_OUTPUTS})
+add_dependencies(neon_invaders neon_shaders)
 
 # --- Warnings: treat the compiler as a teacher -------------------------------
 # These flags make the compiler point out suspicious code: unused variables,

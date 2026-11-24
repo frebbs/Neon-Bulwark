@@ -1,0 +1,50 @@
+/* =============================================================================
+ * input/input.h: turns keys and gamepad buttons into game ACTIONS
+ *
+ * Game code never asks "is the space bar down?". It asks "is FIRE down?".
+ * The binding tables in input.c decide which keys and buttons mean FIRE. This
+ * gives us keyboard and gamepad support in one place, and lets us add key
+ * rebinding later without touching gameplay code.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+#include <SDL3/SDL.h>
+
+/* Every action the game understands. ACTION_COUNT isn't an action. It's a
+ * trick: because enum values count up from 0, the last entry equals the
+ * number of entries before it, which is perfect for sizing arrays. */
+typedef enum Action {
+    ACTION_MOVE_LEFT,
+    ACTION_MOVE_RIGHT,
+    ACTION_FIRE,
+    ACTION_MENU,        /* Esc / Start. For now it quits; a pause menu comes later. */
+    ACTION_COUNT
+} Action;
+
+enum { INPUT_MAX_GAMEPADS = 4 };
+
+typedef struct Input {
+    bool  down[ACTION_COUNT];      /* held this tick                         */
+    bool  was_down[ACTION_COUNT];  /* held last tick (to detect new presses) */
+    float move_x;                  /* -1 = full left, +1 = full right        */
+
+    /* Open gamepads. An empty slot is NULL. SDL owns the gamepad objects; we
+     * hold pointers to them and must close each one we opened. */
+    SDL_Gamepad *gamepads[INPUT_MAX_GAMEPADS];
+} Input;
+
+void input_init(Input *input);
+void input_shutdown(Input *input);
+
+/* Call for every SDL event; handles gamepads connecting and disconnecting. */
+void input_handle_event(Input *input, const SDL_Event *event);
+
+/* Call once per GAMEPLAY TICK (not per rendered frame): samples the keyboard
+ * and gamepads and updates down/was_down/move_x. */
+void input_update(Input *input);
+
+/* 'const Input *' promises these functions only READ the Input. The
+ * compiler enforces it, and readers can see it from the signature alone. */
+bool input_down(const Input *input, Action action);     /* held right now      */
+bool input_pressed(const Input *input, Action action);  /* went down this tick */

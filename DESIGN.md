@@ -3,7 +3,8 @@
 A fixed-screen space shooter in the spirit of 80s arcade games, with an HD neon-vector
 look, modern effects and modern systems. Native Linux, written in C on SDL3.
 
-This is a living document. Update it as decisions change.
+This is a living document. Update it as decisions change. It describes the PLAN.
+For how the code is actually structured today, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
@@ -156,8 +157,8 @@ tools/   asset helper scripts (ComfyUI pipelines)
 
 | # | Milestone | Outcome |
 |---|---|---|
-| 0 | **Project setup** | git, CMake, CLion config, warnings and ASan, a window opens. |
-| 1 | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
+| 0 ✅ | **Project setup** | git, CMake, CLion config, warnings and ASan, a window opens. |
+| 1 ✅ | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
 | 2 | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
 | 3 | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
 | 4 | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
@@ -169,9 +170,10 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 10 | **Co-op, adaptive music, polish** | ... |
 | - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |
 
-## 8. Open questions
+## 8. Decisions made
+- Play area: logical 1920x1080, scaled with letterboxing (M1).
+
+## 9. Open questions
 - Final game name.
-- Fixed play area (for example 16:9 logical 1920x1080, scaled) vs adapting to the window.
-  Proposed: logical 1920x1080 with letterboxing.
 - SDL3_mixer vs our own mixer (milestone 3).
 - SFX model: plan is Stable Audio Open 1.0 (download at milestone 3/4); ACE-Step stays for music.

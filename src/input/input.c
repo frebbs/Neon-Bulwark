@@ -1,0 +1,163 @@
+/* =============================================================================
+ * input/input.c: keyboard and gamepad sampling, mapped to actions
+ * ============================================================================= */
+
+#include "input/input.h"
+
+#include <string.h>   /* memset */
+#include "core/math.h"
+
+enum { BINDINGS_PER_ACTION = 2 };
+
+/* Binding tables: which keys or buttons trigger each action.
+ *
+ * These are 2D arrays: [ACTION_COUNT] rows, each holding BINDINGS_PER_ACTION
+ * entries. The "[ACTION_FIRE] = {...}" syntax ("designated initialisers")
+ * fills rows by name, so the table can't silently get out of order if the
+ * enum changes. Entries we don't mention are zero. SDL_SCANCODE_UNKNOWN is 0,
+ * which conveniently means "unused".
+ *
+ * 'static const' = private to this file AND read-only. The compiler can
+ * store the table in read-only memory, and writing to it would be an error.
+ *
+ * Scancodes are PHYSICAL key positions, so WASD stays in the same place on
+ * AZERTY or Dvorak keyboards. */
+static const SDL_Scancode KEY_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
+    [ACTION_MOVE_LEFT]  = { SDL_SCANCODE_LEFT,   SDL_SCANCODE_A },
+    [ACTION_MOVE_RIGHT] = { SDL_SCANCODE_RIGHT,  SDL_SCANCODE_D },
+    [ACTION_FIRE]       = { SDL_SCANCODE_SPACE,  SDL_SCANCODE_Z },
+    [ACTION_MENU]       = { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_UNKNOWN },
+};
+
+/* Gamepad buttons, using SDL's position-based names: SOUTH is the bottom face
+ * button (A on Xbox, Cross on PlayStation). INVALID (-1) means "unused", so
+ * every entry is filled in explicitly. */
+static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
+    [ACTION_MOVE_LEFT]  = { SDL_GAMEPAD_BUTTON_DPAD_LEFT,  SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_MOVE_RIGHT] = { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_FIRE]       = { SDL_GAMEPAD_BUTTON_SOUTH,      SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
+    [ACTION_MENU]       = { SDL_GAMEPAD_BUTTON_START,      SDL_GAMEPAD_BUTTON_INVALID },
+};
+
+/* Analog sticks rest slightly off-centre. Readings below this fraction of full
+ * travel count as zero, so the ship doesn't drift. */
+#define STICK_DEADZONE 0.20f
+
+void input_init(Input *input)
+{
+    memset(input, 0, sizeof *input);
+    /* We don't need to open gamepads here. SDL sends an
+     * SDL_EVENT_GAMEPAD_ADDED event for every pad that's already plugged
+     * in at start-up, and input_handle_event opens them. */
+}
+
+void input_shutdown(Input *input)
+{
+    for (int i = 0; i < INPUT_MAX_GAMEPADS; i++) {
+        if (input->gamepads[i] != NULL) {
+            SDL_CloseGamepad(input->gamepads[i]);
+            input->gamepads[i] = NULL;
+        }
+    }
+}
+
+void input_handle_event(Input *input, const SDL_Event *event)
+{
+    /* 'event' is a pointer, so we reach its fields with '->'.
+     * 'event->type' is shorthand for '(*event).type': follow the pointer,
+     * then take the field. */
+    if (event->type == SDL_EVENT_GAMEPAD_ADDED) {
+        for (int i = 0; i < INPUT_MAX_GAMEPADS; i++) {
+            if (input->gamepads[i] == NULL) {           /* first free slot */
+                input->gamepads[i] = SDL_OpenGamepad(event->gdevice.which);
+                if (input->gamepads[i] != NULL) {
+                    SDL_Log("Gamepad connected: %s", SDL_GetGamepadName(input->gamepads[i]));
+                }
+                return;
+            }
+        }
+        SDL_Log("Gamepad ignored: all %d slots in use", INPUT_MAX_GAMEPADS);
+    } else if (event->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        for (int i = 0; i < INPUT_MAX_GAMEPADS; i++) {
+            SDL_Gamepad *pad = input->gamepads[i];
+            if (pad != NULL && SDL_GetGamepadID(pad) == event->gdevice.which) {
+                SDL_Log("Gamepad disconnected: %s", SDL_GetGamepadName(pad));
+                SDL_CloseGamepad(pad);
+                input->gamepads[i] = NULL;   /* the pointer is now invalid, so forget it */
+                return;
+            }
+        }
+    }
+}
+
+/* Reads a stick axis as -1..+1, with the deadzone removed and the remaining
+ * range stretched back to 0..1, so movement still starts smoothly at the
+ * edge of the deadzone. */
+static float read_stick(SDL_Gamepad *pad, SDL_GamepadAxis axis)
+{
+    /* Axes are 16-bit signed integers: -32768..32767. The (float) cast
+     * converts before dividing, giving a fractional result. */
+    float v = (float)SDL_GetGamepadAxis(pad, axis) / 32767.0f;
+    float magnitude = v < 0.0f ? -v : v;
+    if (magnitude < STICK_DEADZONE) {
+        return 0.0f;
+    }
+    float sign = v < 0.0f ? -1.0f : 1.0f;
+    return sign * clampf((magnitude - STICK_DEADZONE) / (1.0f - STICK_DEADZONE), 0.0f, 1.0f);
+}
+
+void input_update(Input *input)
+{
+    /* SDL_GetKeyboardState returns a POINTER to SDL's own array of key
+     * states, one bool per scancode. We don't own that memory: we only read
+     * it, and we must not free it. 'const bool *' means we can't write to it. */
+    const bool *keys = SDL_GetKeyboardState(NULL);
+
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        input->was_down[a] = input->down[a];   /* remember last tick */
+
+        bool down = false;
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            SDL_Scancode key = KEY_BINDINGS[a][b];
+            if (key != SDL_SCANCODE_UNKNOWN && keys[key]) {   /* keys[key]: index the array */
+                down = true;
+            }
+            SDL_GamepadButton button = PAD_BINDINGS[a][b];
+            if (button == SDL_GAMEPAD_BUTTON_INVALID) {
+                continue;
+            }
+            for (int p = 0; p < INPUT_MAX_GAMEPADS; p++) {
+                if (input->gamepads[p] != NULL && SDL_GetGamepadButton(input->gamepads[p], button)) {
+                    down = true;
+                }
+            }
+        }
+        input->down[a] = down;
+    }
+
+    /* Horizontal movement: digital (keys or d-pad) gives exactly -1, 0 or +1.
+     * The analog stick gives anything in between. Use whichever is pushed
+     * furthest. */
+    float move = 0.0f;
+    if (input->down[ACTION_MOVE_LEFT])  move -= 1.0f;
+    if (input->down[ACTION_MOVE_RIGHT]) move += 1.0f;
+    for (int p = 0; p < INPUT_MAX_GAMEPADS; p++) {
+        if (input->gamepads[p] == NULL) continue;
+        float stick = read_stick(input->gamepads[p], SDL_GAMEPAD_AXIS_LEFTX);
+        if (SDL_fabsf(stick) > SDL_fabsf(move)) {
+            move = stick;
+        }
+    }
+    input->move_x = clampf(move, -1.0f, 1.0f);
+}
+
+bool input_down(const Input *input, Action action)
+{
+    return input->down[action];
+}
+
+bool input_pressed(const Input *input, Action action)
+{
+    /* "Pressed" = down now, but not down on the previous tick. */
+    return input->down[action] && !input->was_down[action];
+}

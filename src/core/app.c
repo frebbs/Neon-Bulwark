@@ -2,19 +2,32 @@
  * core/app.c: creates the window and GPU device, runs the main loop, and
  * cleans everything up again.
  *
- * Milestone 0 only clears the screen to a dark colour every frame. Later
- * milestones add the fixed-timestep update, input and rendering here.
+ * THE MAIN LOOP uses a "fixed timestep":
+ *
+ *   every rendered frame:
+ *     1. measure how much real time passed and add it to an "accumulator"
+ *     2. while the accumulator holds at least one tick (1/60 s):
+ *          sample input, update the game by exactly one tick, subtract it
+ *     3. draw, interpolating by however much of a tick is left over
+ *
+ * The game logic therefore always sees the same step size, whatever the
+ * frame rate. It behaves identically on a 60 Hz and a 144 Hz monitor, and
+ * replays with the same seed and inputs play out exactly the same.
  * ============================================================================= */
 
 #include "core/app.h"
 
-#include <string.h>  /* memset */
+#include <stdio.h>   /* snprintf */
+#include <string.h>  /* memset   */
+#include "core/config.h"
 
 /* 'static' on a function means it's PRIVATE to this .c file. Other files
  * can't call it, and the name can't clash with a function elsewhere. Make
  * every helper static unless it's meant to be part of the module's API. */
 static void app_handle_events(App *app);
-static void app_render(App *app);
+static void app_update(App *app, float dt);
+static void app_render(App *app, float alpha);
+static void app_update_fps(App *app, Uint64 now_ns);
 
 bool app_init(App *app, const char *title)
 {
@@ -35,8 +48,7 @@ bool app_init(App *app, const char *title)
 
     /* Open a window at half the logical size, so it fits on any desktop.
      * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens. */
-    app->window = SDL_CreateWindow(title,
-                                   APP_LOGICAL_WIDTH / 2, APP_LOGICAL_HEIGHT / 2,
+    app->window = SDL_CreateWindow(title, GAME_WIDTH / 2, GAME_HEIGHT / 2,
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (app->window == NULL) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
@@ -68,31 +80,69 @@ bool app_init(App *app, const char *title)
         return false;
     }
 
-    /* VSYNC is the default present mode: one frame per monitor refresh. */
+    /* '&app->renderer' is the ADDRESS of the renderer that lives inside app.
+     * renderer_init fills it in place. */
+    if (!renderer_init(&app->renderer, app->gpu, app->window)) {
+        app_shutdown(app);
+        return false;
+    }
+
+    input_init(&app->input);
+    world_init(&app->world);
+
     app->running = true;
     return true;
 }
 
 void app_run(App *app)
 {
-    /* The main loop: handle input, then draw, repeated until we quit.
-     * Swapchain acquisition (inside app_render) waits for vsync, so this
-     * loop naturally runs at the monitor's refresh rate (60 Hz for you). */
+    /* Time is measured in nanoseconds as a 64-bit unsigned integer. That
+     * holds about 584 years, so it won't overflow mid-game. */
+    const double tick_seconds = 1.0 / (double)GAME_TICK_RATE;
+    Uint64 previous_ns = SDL_GetTicksNS();
+    double accumulator = 0.0;
+    app->fps_timer_ns  = previous_ns;
+
     while (app->running) {
+        Uint64 now_ns = SDL_GetTicksNS();
+        double frame_seconds = (double)(now_ns - previous_ns) / 1e9;
+        previous_ns = now_ns;
+
+        /* If the game stalls (e.g. the window was dragged), don't try to
+         * catch up on hundreds of ticks at once: that can stall even longer,
+         * a feedback loop known as the "spiral of death". Cap it. */
+        if (frame_seconds > 0.25) {
+            frame_seconds = 0.25;
+        }
+        accumulator += frame_seconds;
+
         app_handle_events(app);
-        app_render(app);
-        app->frame_count++;
+
+        while (accumulator >= tick_seconds && app->running) {
+            input_update(&app->input);   /* sample input once PER TICK */
+            app_update(app, GAME_TICK_DT);
+            accumulator -= tick_seconds;
+        }
+
+        /* How far we are into the next tick, from 0.0 to just under 1.0. */
+        float alpha = (float)(accumulator / tick_seconds);
+        app_render(app, alpha);
+        app_update_fps(app, now_ns);
     }
 }
 
 void app_shutdown(App *app)
 {
-    /* Release things in the REVERSE order of creation. The window was
-     * claimed by the GPU device, so we unclaim it before destroying either.
-     *
-     * Every 'create' needs a matching 'destroy'. Forgetting one is a leak,
-     * and ASan will tell you about it when the program exits. */
+    /* Release things in the REVERSE order of creation. Every 'create'
+     * needs a matching 'destroy'. Forgetting one is a leak, and ASan will
+     * tell you about it when the program exits. */
+    input_shutdown(&app->input);
+
     if (app->gpu != NULL) {
+        /* Make sure the GPU has finished all submitted work before we
+         * release resources it might still be using. */
+        SDL_WaitForGPUIdle(app->gpu);
+        renderer_shutdown(&app->renderer);
         if (app->window != NULL) {
             SDL_ReleaseWindowFromGPUDevice(app->gpu, app->window);
         }
@@ -120,53 +170,43 @@ static void app_handle_events(App *app)
      * into it. This is how C functions "return" more than one value. */
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
-        switch (event.type) {
-        case SDL_EVENT_QUIT:            /* window closed, or Ctrl+C in a terminal */
+        if (event.type == SDL_EVENT_QUIT) {   /* window closed, or Ctrl+C in a terminal */
             app->running = false;
-            break;
-        case SDL_EVENT_KEY_DOWN:
-            if (event.key.key == SDLK_ESCAPE) {
-                app->running = false;
-            }
-            break;
-        default:
-            break;
         }
+        input_handle_event(&app->input, &event);
     }
 }
 
-static void app_render(App *app)
+static void app_update(App *app, float dt)
 {
-    /* GPU work is recorded into a "command buffer" and then submitted in one
-     * go. The GPU runs it later, in parallel with our CPU code. */
-    SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(app->gpu);
-    if (cmd == NULL) {
-        SDL_Log("SDL_AcquireGPUCommandBuffer failed: %s", SDL_GetError());
+    /* No pause menu yet, so the menu action quits (see TECH_DEBT.md TD-003). */
+    if (input_pressed(&app->input, ACTION_MENU)) {
+        app->running = false;
         return;
     }
+    world_update(&app->world, &app->input, dt);
+}
 
-    /* The swapchain texture is the image that will appear in the window this
-     * frame. It can be NULL (e.g. when the window is minimised); then we
-     * draw nothing and just submit the empty command buffer. */
-    SDL_GPUTexture *swapchain = NULL;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, app->window, &swapchain, NULL, NULL)) {
-        SDL_Log("SDL_WaitAndAcquireGPUSwapchainTexture failed: %s", SDL_GetError());
+static void app_render(App *app, float alpha)
+{
+    if (!renderer_begin_frame(&app->renderer)) {
+        return;
     }
+    world_draw(&app->world, &app->renderer, alpha);
+    renderer_end_frame(&app->renderer);
+}
 
-    if (swapchain != NULL) {
-        /* '= {0}' zero-initialises every field of the struct; we then set
-         * the ones we care about. LOADOP_CLEAR = "start by filling with
-         * clear_color". STOREOP_STORE = "keep the result". */
-        SDL_GPUColorTargetInfo target = {0};
-        target.texture     = swapchain;
-        target.clear_color = (SDL_FColor){ 0.02f, 0.01f, 0.06f, 1.0f }; /* deep space purple */
-        target.load_op     = SDL_GPU_LOADOP_CLEAR;
-        target.store_op    = SDL_GPU_STOREOP_STORE;
-
-        /* An empty render pass: just the clear. Drawing goes in here later. */
-        SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(cmd, &target, 1, NULL);
-        SDL_EndGPURenderPass(pass);
+/* Once a second, put the measured frame rate in the window title. */
+static void app_update_fps(App *app, Uint64 now_ns)
+{
+    app->fps_frames++;
+    Uint64 elapsed = now_ns - app->fps_timer_ns;
+    if (elapsed >= SDL_NS_PER_SECOND) {
+        char title[64];
+        double fps = (double)app->fps_frames * 1e9 / (double)elapsed;
+        snprintf(title, sizeof title, "Neon Invaders  |  %.0f fps", fps);
+        SDL_SetWindowTitle(app->window, title);
+        app->fps_frames   = 0;
+        app->fps_timer_ns = now_ns;
     }
-
-    SDL_SubmitGPUCommandBuffer(cmd);
 }
