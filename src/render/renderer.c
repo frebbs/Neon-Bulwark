@@ -354,3 +354,28 @@ void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color)
     push_vertex(r, tl, color); push_vertex(r, tr, color); push_vertex(r, br, color);
     push_vertex(r, tl, color); push_vertex(r, br, color); push_vertex(r, bl, color);
 }
+
+void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color)
+{
+    Vec2 d = vec2_sub(b, a);
+    float len = vec2_length(d);
+    if (len < 0.0001f) {
+        return;   /* zero-length line: avoid dividing by zero below */
+    }
+    if (!has_room(r, 6)) return;
+
+    /* 'dir' is the unit-length direction from a to b. Rotating it 90 degrees,
+     * (x, y) -> (-y, x), gives the sideways 'normal'. Offsetting both ends by
+     * +/- half the thickness along the normal gives the 4 corners of a thin
+     * rectangle along the line. */
+    Vec2 dir    = vec2_scale(d, 1.0f / len);
+    float half  = thickness * 0.5f;
+    Vec2 normal = vec2(-dir.y * half, dir.x * half);
+    Vec2 a2 = vec2_sub(a, vec2_scale(dir, half));   /* square end caps */
+    Vec2 b2 = vec2_add(b, vec2_scale(dir, half));
+
+    Vec2 p0 = vec2_add(a2, normal), p1 = vec2_add(b2, normal);
+    Vec2 p2 = vec2_sub(b2, normal), p3 = vec2_sub(a2, normal);
+    push_vertex(r, p0, color); push_vertex(r, p1, color); push_vertex(r, p2, color);
+    push_vertex(r, p0, color); push_vertex(r, p2, color); push_vertex(r, p3, color);
+}

@@ -1,0 +1,56 @@
+/* =============================================================================
+ * game/hud.c: draws the HUD with the vector font
+ * ============================================================================= */
+
+#include "game/hud.h"
+
+#include <stdio.h>    /* snprintf */
+#include "core/config.h"
+#include "game/world.h"
+#include "render/font.h"
+
+static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
+static const Color VALUE  = { 0.85f, 1.0f, 1.0f, 1.0f };
+static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
+
+void hud_draw(const struct World *w, Renderer *r)
+{
+    /* Text buffer on the stack. snprintf formats numbers into it and never
+     * writes past 'sizeof text' bytes. */
+    char text[64];
+    const float center_x = (float)GAME_WIDTH * 0.5f;
+
+    /* Score (left). "%07d" pads with zeros to 7 digits: 0001230. */
+    font_draw_text(r, "SCORE", vec2(40.0f, 24.0f), 20.0f, FONT_ALIGN_LEFT, LABEL);
+    snprintf(text, sizeof text, "%07d", w->score);
+    font_draw_text(r, text, vec2(40.0f, 54.0f), 34.0f, FONT_ALIGN_LEFT, VALUE);
+
+    /* Hi-score (centre). */
+    font_draw_text(r, "HI SCORE", vec2(center_x, 24.0f), 20.0f, FONT_ALIGN_CENTER, LABEL);
+    snprintf(text, sizeof text, "%07d", w->hi_score);
+    font_draw_text(r, text, vec2(center_x, 54.0f), 34.0f, FONT_ALIGN_CENTER, VALUE);
+
+    /* Wave and lives (right). */
+    snprintf(text, sizeof text, "WAVE %d", w->wave);
+    font_draw_text(r, text, vec2((float)GAME_WIDTH - 40.0f, 24.0f), 20.0f, FONT_ALIGN_RIGHT, LABEL);
+    for (int i = 0; i < w->lives; i++) {
+        player_draw_icon(r, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
+    }
+
+    /* Centre-screen banners, depending on the phase. */
+    if (w->phase == PHASE_WAVE_INTRO) {
+        snprintf(text, sizeof text, "WAVE %d", w->wave);
+        font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f, FONT_ALIGN_CENTER, BANNER);
+        font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
+    } else if (w->phase == PHASE_GAME_OVER) {
+        font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f, FONT_ALIGN_CENTER, BANNER);
+        snprintf(text, sizeof text, "FINAL SCORE %d", w->score);
+        font_draw_text(r, text, vec2(center_x, 550.0f), 34.0f, FONT_ALIGN_CENTER, VALUE);
+        /* Blink the prompt: visible for the first half of each second. */
+        float t = w->phase_time;
+        if (t > 1.2f && (t - (float)(int)t) < 0.6f) {
+            font_draw_text(r, "PRESS FIRE TO PLAY AGAIN", vec2(center_x, 640.0f), 28.0f,
+                           FONT_ALIGN_CENTER, LABEL);
+        }
+    }
+}

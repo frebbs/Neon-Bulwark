@@ -24,8 +24,15 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Move | ← → or A D | D-pad / left stick |
-| Fire (hold for auto-fire) | Space or Z | A (bottom face button) / right shoulder |
+| Fire (one shot per press, max 3 on screen) | Space or Z | A (bottom face button) / right shoulder |
+| Restart (after game over) | Space or Z | A |
 | Quit | Esc | Start |
+
+## Tests
+
+```sh
+ctest --test-dir build --output-on-failure
+```
 
 Also requires `glslc` (Arch package `shaderc`) to compile shaders.
 

@@ -65,3 +65,6 @@ void renderer_end_frame(Renderer *r);
 void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color);
 /* Axis-aligned rectangle given by its CENTRE and full width and height. */
 void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color);
+/* A straight line from a to b, 'thickness' units wide, with square ends
+ * that extend half the thickness past each end, so corners join up neatly. */
+void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color);

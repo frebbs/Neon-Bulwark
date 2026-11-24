@@ -88,7 +88,8 @@ bool app_init(App *app, const char *title)
     }
 
     input_init(&app->input);
-    world_init(&app->world);
+    /* Seed the game from the clock for now; a fixed seed would replay the same game. */
+    world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter());
 
     app->running = true;
     return true;

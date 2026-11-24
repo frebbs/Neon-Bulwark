@@ -1,0 +1,185 @@
+/* =============================================================================
+ * tests/test_world.c: headless tests of the game rules (no window, no GPU)
+ *
+ * Because the World only needs an Input struct (which we can fill in by hand)
+ * and a fixed dt, we can simulate minutes of play in milliseconds and check
+ * the rules. Run with:  ctest --test-dir build   (or the test target in CLion)
+ *
+ * Each CHECK prints the failing condition and line, and counts the failure.
+ * ============================================================================= */
+
+#include <stdio.h>
+#include <string.h>
+#include "core/config.h"
+#include "game/world.h"
+
+static int g_failures = 0;
+
+/* A macro rather than a function, so it can print the condition's source
+ * text (#cond turns the expression into a string) and the line it's on. */
+#define CHECK(cond)                                                        \
+    do {                                                                   \
+        if (!(cond)) {                                                     \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            g_failures++;                                                  \
+        }                                                                  \
+    } while (0)
+
+/* Fakes one tick of input: sets the flags directly, as input_update would. */
+static void fake_input(Input *in, bool fire, float move_x)
+{
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        in->was_down[a] = in->down[a];
+    }
+    in->down[ACTION_FIRE] = fire;
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        in->pressed[a] = in->down[a] && !in->was_down[a];
+    }
+    in->move_x = move_x;
+}
+
+/* A simple "bot": sweeps left and right, tapping fire every 12 ticks. */
+static void bot_input(Input *in, Uint64 tick)
+{
+    bool  fire = (tick % 12) < 2;
+    float move = ((tick / 150) % 2 == 0) ? 1.0f : -1.0f;
+    fake_input(in, fire, move);
+}
+
+static void test_full_session(void)
+{
+    /* World is a few KB, so living on the stack is fine. memset gives us a
+     * clean Input. */
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    world_init(&w, 12345);
+
+    CHECK(w.phase == PHASE_WAVE_INTRO);
+    CHECK(w.lives == PLAYER_START_LIVES);
+    CHECK(w.formation.alive_count == FORMATION_MAX);
+
+    bool saw_playing = false, saw_dead = false, saw_game_over = false, saw_restart = false;
+    int  max_wave = 0, max_score = 0;
+    WorldPhase prev = w.phase;
+
+    for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 600; t++) {   /* 10 simulated minutes */
+        bot_input(&in, t);
+        world_update(&w, &in, GAME_TICK_DT);
+
+        if (w.phase == PHASE_PLAYING)     saw_playing = true;
+        if (w.phase == PHASE_PLAYER_DEAD) saw_dead = true;
+        if (w.phase == PHASE_GAME_OVER)   saw_game_over = true;
+        if (prev == PHASE_GAME_OVER && w.phase == PHASE_WAVE_INTRO) {
+            saw_restart = true;
+            CHECK(w.score == 0);
+            CHECK(w.lives == PLAYER_START_LIVES);
+            CHECK(w.wave == 1);
+            CHECK(w.hi_score >= max_score);   /* hi-score survives restarts */
+        }
+        prev = w.phase;
+
+        /* Invariants that must hold on every tick. */
+        CHECK(w.lives >= 0 && w.lives <= PLAYER_START_LIVES);
+        CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_MAX);
+        CHECK(w.hi_score >= w.score);
+        CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
+
+        if (w.wave > max_wave)   max_wave = w.wave;
+        if (w.score > max_score) max_score = w.score;
+    }
+
+    CHECK(saw_playing);
+    CHECK(saw_dead);
+    CHECK(saw_game_over);
+    CHECK(saw_restart);
+    CHECK(max_score > 0);
+    printf("  session: best score %d, reached wave %d\n", max_score, max_wave);
+}
+
+static void test_determinism(void)
+{
+    /* Same seed + same inputs must produce exactly the same game. This is
+     * what will make replays and the daily challenge work. */
+    World a, b;
+    Input ia, ib;
+    memset(&ia, 0, sizeof ia);
+    memset(&ib, 0, sizeof ib);
+    world_init(&a, 777);
+    world_init(&b, 777);
+
+    for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 120; t++) {
+        bot_input(&ia, t);
+        bot_input(&ib, t);
+        world_update(&a, &ia, GAME_TICK_DT);
+        world_update(&b, &ib, GAME_TICK_DT);
+    }
+    CHECK(a.score == b.score);
+    CHECK(a.wave == b.wave);
+    CHECK(a.lives == b.lives);
+    CHECK(a.formation.alive_count == b.formation.alive_count);
+    CHECK(a.player.pos.x == b.player.pos.x);
+}
+
+static void test_bullet_pool(void)
+{
+    BulletPool pool;
+    bullet_pool_clear(&pool);
+    CHECK(bullet_pool_count(&pool) == 0);
+
+    /* Fill every slot; the next spawn must fail with NULL. */
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        CHECK(bullet_spawn(&pool, vec2(100.0f, 500.0f), vec2(0.0f, -100.0f)) != NULL);
+    }
+    CHECK(bullet_spawn(&pool, vec2(0.0f, 0.0f), vec2(0.0f, 0.0f)) == NULL);
+    CHECK(bullet_pool_count(&pool) == BULLET_POOL_SIZE);
+
+    /* Fly them off the top of the screen; all slots become free again. */
+    for (int t = 0; t < 600; t++) {
+        bullet_pool_update(&pool, GAME_TICK_DT);
+    }
+    CHECK(bullet_pool_count(&pool) == 0);
+}
+
+static void test_fire_needs_presses(void)
+{
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    world_init(&w, 1);
+
+    /* Skip the wave intro (firing isn't allowed during it). */
+    while (w.phase == PHASE_WAVE_INTRO) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+
+    /* Holding fire for a whole second must produce exactly ONE shot. */
+    for (int t = 0; t < GAME_TICK_RATE; t++) {
+        fake_input(&in, true, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(bullet_pool_count(&w.player_bullets) <= 1);
+
+    /* Mashing fire every other tick: never more than 3 shots in flight. */
+    for (int t = 0; t < GAME_TICK_RATE * 2; t++) {
+        fake_input(&in, (t % 2) == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        CHECK(bullet_pool_count(&w.player_bullets) <= 3);
+    }
+}
+
+int main(void)
+{
+    printf("test_world\n");
+    test_bullet_pool();
+    test_full_session();
+    test_determinism();
+    test_fire_needs_presses();
+    if (g_failures == 0) {
+        printf("All tests passed.\n");
+        return 0;
+    }
+    printf("%d check(s) FAILED.\n", g_failures);
+    return 1;
+}

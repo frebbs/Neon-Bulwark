@@ -6,6 +6,9 @@
  * Instead, we reserve room for BULLET_POOL_SIZE bullets once, up front, and
  * flag each slot as alive or dead. Spawning finds a dead slot and reuses it.
  * Nothing is allocated or freed during gameplay.
+ *
+ * The same pool type is used for the player's bullets and the enemies'
+ * bullets. The World simply owns two pools.
  * ============================================================================= */
 #pragma once
 
@@ -22,6 +25,10 @@ typedef struct Bullet {
 
 enum { BULLET_POOL_SIZE = 64 };
 
+/* Collision size of a bullet (a thin vertical box). */
+#define BULLET_HIT_W  6.0f
+#define BULLET_HIT_H 26.0f
+
 typedef struct BulletPool {
     Bullet items[BULLET_POOL_SIZE];   /* the whole array lives INSIDE the struct */
 } BulletPool;
@@ -34,5 +41,8 @@ void bullet_pool_clear(BulletPool *pool);
  * bullet dies. Don't hold on to it across ticks. */
 Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel);
 
+int  bullet_pool_count(const BulletPool *pool);   /* number of live bullets */
 void bullet_pool_update(BulletPool *pool, float dt);
-void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha);
+
+/* 'core' is the bright centre colour and 'glow' the soft halo around it. */
+void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color core, Color glow);

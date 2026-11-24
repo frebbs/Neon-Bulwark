@@ -31,6 +31,15 @@ Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel)
     return NULL;   /* pool full: the shot simply doesn't happen */
 }
 
+int bullet_pool_count(const BulletPool *pool)
+{
+    int count = 0;
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        if (pool->items[i].alive) count++;
+    }
+    return count;
+}
+
 void bullet_pool_update(BulletPool *pool, float dt)
 {
     const float margin = 64.0f;   /* let bullets leave the screen fully before removing them */
@@ -48,11 +57,8 @@ void bullet_pool_update(BulletPool *pool, float dt)
     }
 }
 
-void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha)
+void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color core, Color glow)
 {
-    const Color glow = { 0.2f, 1.0f, 0.9f, 0.25f };
-    const Color core = { 0.85f, 1.0f, 1.0f, 1.0f };
-
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         /* 'const Bullet *': the pool was passed as const, so we may only read. */
         const Bullet *b = &pool->items[i];

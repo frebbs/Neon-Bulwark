@@ -34,24 +34,42 @@ endif()
 # file (/usr/lib/cmake/SDL3), so find_package can locate it.
 find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 
-# --- The game executable -----------------------------------------------------
+# --- Engine library + game executable ----------------------------------------
+# All code except main.c goes into a STATIC LIBRARY (neon_core). Both the game
+# and the tests link against it, so the tests exercise exactly the same code.
 # New .c files must be added to this list. Listing them explicitly (rather than
 # using a wildcard) is the recommended CMake practice.
-add_executable(neon_invaders
-        src/main.c
+add_library(neon_core STATIC
         src/core/app.c
         src/core/sanitizer_suppressions.c   # only does anything in ASan builds
+        src/core/rng.c
         src/input/input.c
         src/render/renderer.c
+        src/render/neon.c
+        src/render/font.c
         src/game/world.c
         src/game/player.c
         src/game/bullet.c
+        src/game/formation.c
+        src/game/hud.c
 )
+# PUBLIC: anything linking neon_core also gets these include paths and SDL3.
+# This lets us write #include "core/app.h" from anywhere under src/.
+target_include_directories(neon_core PUBLIC src)
+target_link_libraries(neon_core PUBLIC SDL3::SDL3)
 
-# Lets us write #include "core/app.h" from anywhere under src/.
-target_include_directories(neon_invaders PRIVATE src)
+add_executable(neon_invaders src/main.c)
+target_link_libraries(neon_invaders PRIVATE neon_core)
 
-target_link_libraries(neon_invaders PRIVATE SDL3::SDL3)
+# --- Tests -------------------------------------------------------------------
+# Headless tests of the game rules. Run: ctest --test-dir build --output-on-failure
+enable_testing()
+add_executable(test_world tests/test_world.c)
+target_link_libraries(test_world PRIVATE neon_core)
+add_test(NAME world COMMAND test_world)
+
+# The warning and sanitizer settings below apply to every target in this list.
+set(NEON_TARGETS neon_core neon_invaders test_world)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
@@ -88,7 +106,8 @@ add_dependencies(neon_invaders neon_shaders)
 # These flags make the compiler point out suspicious code: unused variables,
 # implicit type conversions, missing prototypes and so on. Reading and fixing
 # warnings is one of the fastest ways to learn C.
-target_compile_options(neon_invaders PRIVATE
+foreach(target ${NEON_TARGETS})
+target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wpedantic
         -Wshadow            # a local variable hides another with the same name
         -Wconversion        # implicit conversions that may lose data (e.g. float -> int)
@@ -96,6 +115,7 @@ target_compile_options(neon_invaders PRIVATE
         -Wstrict-prototypes # in C, "void f()" means "unknown args"; require "void f(void)"
         -Wmissing-prototypes
 )
+endforeach()
 
 # --- Sanitizers in Debug builds ---------------------------------------------
 # AddressSanitizer (ASan) adds checks around every memory access. Using freed
@@ -106,11 +126,15 @@ target_compile_options(neon_invaders PRIVATE
 # Debug-only.
 option(NEON_SANITIZE "Enable ASan/UBSan in Debug builds" ON)
 if(NEON_SANITIZE)
-    target_compile_options(neon_invaders PRIVATE
-            $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
-    target_link_options(neon_invaders PRIVATE
-            $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+    foreach(target ${NEON_TARGETS})
+        target_compile_options(${target} PRIVATE
+                $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
+        target_link_options(${target} PRIVATE
+                $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+    endforeach()
 endif()
 
 # Release builds: optimise fully.
-target_compile_options(neon_invaders PRIVATE $<$<CONFIG:Release>:-O2>)
+foreach(target ${NEON_TARGETS})
+    target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-O2>)
+endforeach()

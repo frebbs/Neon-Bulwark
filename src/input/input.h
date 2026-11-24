@@ -27,6 +27,12 @@ enum { INPUT_MAX_GAMEPADS = 4 };
 typedef struct Input {
     bool  down[ACTION_COUNT];      /* held this tick                         */
     bool  was_down[ACTION_COUNT];  /* held last tick (to detect new presses) */
+    bool  pressed[ACTION_COUNT];   /* newly pressed this tick                */
+
+    /* Presses seen in SDL events since the last tick. A very quick tap can go
+     * down AND up between two ticks; polling the key state alone would miss
+     * it, so the event handler "latches" it here until the next tick uses it. */
+    bool  latched[ACTION_COUNT];
     float move_x;                  /* -1 = full left, +1 = full right        */
 
     /* Open gamepads. An empty slot is NULL. SDL owns the gamepad objects; we
@@ -37,7 +43,8 @@ typedef struct Input {
 void input_init(Input *input);
 void input_shutdown(Input *input);
 
-/* Call for every SDL event; handles gamepads connecting and disconnecting. */
+/* Call for every SDL event: handles gamepads connecting and disconnecting,
+ * and latches key/button presses so short taps are never lost. */
 void input_handle_event(Input *input, const SDL_Event *event);
 
 /* Call once per GAMEPLAY TICK (not per rendered frame): samples the keyboard

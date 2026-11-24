@@ -61,7 +61,7 @@ shoots. Clearing a wave moves you to the next one. Some waves are bosses.
 - **Destructible cover:** pixel-mask bunkers that erode where they are hit.
 - **Scoring:** combo multiplier that decays over time, graze bonus for near-misses,
   wave-clear speed bonus.
-- **Power-ups (later):** spread shot, laser, shield, drones, slow-mo, bomb. Each power-up
+- **Power-ups (later):** rapid fire (hold to auto-fire; the base game is one shot per press), spread shot, laser, shield, drones, slow-mo, bomb. Each power-up
   is a module that hooks into the player.
 - **Roguelite upgrades (later):** choose 1 of 3 upgrades between sectors.
 - **Local co-op (later):** 2 players, keyboard and/or gamepads.
@@ -159,7 +159,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 |---|---|---|
 | 0 ✅ | **Project setup** | git, CMake, CLion config, warnings and ASan, a window opens. |
 | 1 ✅ | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
-| 2 | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
+| 2 ✅ | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
 | 3 | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
 | 4 | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
 | 5 | **Structure** | State stack, menus, difficulty select, settings, save files. |
@@ -172,6 +172,8 @@ tools/   asset helper scripts (ComfyUI pipelines)
 
 ## 8. Decisions made
 - Play area: logical 1920x1080, scaled with letterboxing (M1).
+- Text: our own neon vector stroke font, with no font library (M2).
+- Enemy roster v1: Ray (10 pts), Hex (20 pts), Shard (30 pts), all original neon outline designs (M2).
 
 ## 9. Open questions
 - Final game name.

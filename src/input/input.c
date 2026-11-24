@@ -61,8 +61,42 @@ void input_shutdown(Input *input)
     }
 }
 
+/* Marks every action bound to this key (or button) as latched. */
+static void latch_key(Input *input, SDL_Scancode key)
+{
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            if (KEY_BINDINGS[a][b] == key && key != SDL_SCANCODE_UNKNOWN) {
+                input->latched[a] = true;
+            }
+        }
+    }
+}
+
+static void latch_button(Input *input, SDL_GamepadButton button)
+{
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            if (PAD_BINDINGS[a][b] == button) {
+                input->latched[a] = true;
+            }
+        }
+    }
+}
+
 void input_handle_event(Input *input, const SDL_Event *event)
 {
+    /* Key auto-repeat sends extra KEY_DOWN events while a key is held; we
+     * ignore those (event->key.repeat), so holding a key isn't a stream of presses. */
+    if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) {
+        latch_key(input, event->key.scancode);
+        return;
+    }
+    if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        latch_button(input, (SDL_GamepadButton)event->gbutton.button);
+        return;
+    }
+
     /* 'event' is a pointer, so we reach its fields with '->'.
      * 'event->type' is shorthand for '(*event).type': follow the pointer,
      * then take the field. */
@@ -132,7 +166,11 @@ void input_update(Input *input)
                 }
             }
         }
-        input->down[a] = down;
+        /* A latched tap counts as both "down" and "pressed" for this one tick,
+         * even if the key has already been released. Then the latch is cleared. */
+        input->down[a]    = down || input->latched[a];
+        input->pressed[a] = input->latched[a] || (input->down[a] && !input->was_down[a]);
+        input->latched[a] = false;
     }
 
     /* Horizontal movement: digital (keys or d-pad) gives exactly -1, 0 or +1.
@@ -158,6 +196,6 @@ bool input_down(const Input *input, Action action)
 
 bool input_pressed(const Input *input, Action action)
 {
-    /* "Pressed" = down now, but not down on the previous tick. */
-    return input->down[action] && !input->was_down[action];
+    /* Computed in input_update: newly down this tick, or tapped since the last one. */
+    return input->pressed[action];
 }

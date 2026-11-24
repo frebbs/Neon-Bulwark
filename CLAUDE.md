@@ -20,10 +20,12 @@ The developer uses **CLion** and has **basic C experience**. This project double
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ./build/neon_invaders          # Esc quits
+ctest --test-dir build --output-on-failure   # headless game-rule tests
 ~~~
 - Debug builds use **ASan + UBSan**. LeakSanitizer suppresses the GPU driver's one-time `pthread_once` allocations (`src/core/sanitizer_suppressions.c`). Any other leak report is real and must be fixed.
 - Shaders (`assets/shaders/*.vert|.frag`) are compiled to SPIR-V by `glslc` during the build, into `<build>/shaders/`.
-- A change is **done** only when: it builds with **zero warnings** (GCC, and Clang if touched code is non-trivial), the game runs and exits cleanly under ASan, and the docs are updated (see below).
+- A change is **done** only when: it builds with **zero warnings** (GCC, and Clang if touched code is non-trivial), **tests pass**, the game runs and exits cleanly under ASan, and the docs are updated (see below).
+- Code lives in the `neon_core` static library (everything except `main.c`), shared by the game and `tests/`. Add gameplay-rule tests to `tests/test_world.c` when adding rules. Game logic must stay runnable without a window (no SDL video calls in `world_update`).
 - Screenshots for verification: `spectacle -b -n -a -o <file>` (active window only). The author has several monitors, so don't capture full screen.
 
 ## Code conventions
@@ -35,7 +37,7 @@ cmake --build build
 - **Coordinates:** logical 1920x1080 (`core/config.h`), origin top-left, +y down. The renderer letterboxes.
 - **Data-driven over hard-coded** where practical (waves, enemies, achievements will be data files).
 - **Modules talk through events** (event bus, coming in M6), e.g. achievements listen and never get called from gameplay.
-- New `.c` files must be added to `add_executable` in `CMakeLists.txt`. New shaders go in `NEON_SHADERS`.
+- New `.c` files must be added to `add_library(neon_core ...)` in `CMakeLists.txt`. New shaders go in `NEON_SHADERS`.
 
 ## Documentation rules (keep docs current)
 Update docs **as part of the change**, not afterwards:
