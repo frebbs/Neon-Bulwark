@@ -1,0 +1,80 @@
+# =============================================================================
+# CMakeLists.txt: build description for Neon Invaders
+#
+# CMake doesn't compile anything itself. It generates build files (Makefiles or
+# Ninja files) that do the compiling. CLion reads this file directly, so the
+# targets and build types below appear in CLion's run configurations.
+# =============================================================================
+
+cmake_minimum_required(VERSION 3.25)
+
+project(NeonInvaders
+        VERSION 0.1.0
+        DESCRIPTION "An 80s-style neon space shooter"
+        LANGUAGES C)
+
+# --- Language standard -------------------------------------------------------
+# C17 is a stable, widely supported C standard. "EXTENSIONS OFF" means plain
+# -std=c17 rather than -std=gnu17, which keeps us honest about portable C.
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Writes compile_commands.json, which clangd and other tools use to understand
+# the code. CLion doesn't need it, but it's harmless and helps other editors.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Default to a Debug build when none is chosen (CLion normally picks one for us).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+# --- Dependencies ------------------------------------------------------------
+# SDL3 is installed system-wide by the Arch package and ships a CMake config
+# file (/usr/lib/cmake/SDL3), so find_package can locate it.
+find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
+
+# --- The game executable -----------------------------------------------------
+# New .c files must be added to this list. Listing them explicitly (rather than
+# using a wildcard) is the recommended CMake practice.
+add_executable(neon_invaders
+        src/main.c
+        src/core/app.c
+        src/core/sanitizer_suppressions.c   # only does anything in ASan builds
+)
+
+# Lets us write #include "core/app.h" from anywhere under src/.
+target_include_directories(neon_invaders PRIVATE src)
+
+target_link_libraries(neon_invaders PRIVATE SDL3::SDL3)
+
+# --- Warnings: treat the compiler as a teacher -------------------------------
+# These flags make the compiler point out suspicious code: unused variables,
+# implicit type conversions, missing prototypes and so on. Reading and fixing
+# warnings is one of the fastest ways to learn C.
+target_compile_options(neon_invaders PRIVATE
+        -Wall -Wextra -Wpedantic
+        -Wshadow            # a local variable hides another with the same name
+        -Wconversion        # implicit conversions that may lose data (e.g. float -> int)
+        -Wno-sign-conversion
+        -Wstrict-prototypes # in C, "void f()" means "unknown args"; require "void f(void)"
+        -Wmissing-prototypes
+)
+
+# --- Sanitizers in Debug builds ---------------------------------------------
+# AddressSanitizer (ASan) adds checks around every memory access. Using freed
+# memory, reading past the end of an array, or leaking memory is reported
+# immediately, with the file and line where it happened. This makes it the best
+# memory-learning tool there is. UBSan does the same for "undefined behaviour"
+# such as signed integer overflow. Both slow the program down, so they are
+# Debug-only.
+option(NEON_SANITIZE "Enable ASan/UBSan in Debug builds" ON)
+if(NEON_SANITIZE)
+    target_compile_options(neon_invaders PRIVATE
+            $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
+    target_link_options(neon_invaders PRIVATE
+            $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+endif()
+
+# Release builds: optimise fully.
+target_compile_options(neon_invaders PRIVATE $<$<CONFIG:Release>:-O2>)

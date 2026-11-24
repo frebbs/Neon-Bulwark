@@ -1,0 +1,177 @@
+# Neon Invaders (working title): Design & Plan
+
+A fixed-screen space shooter in the spirit of 80s arcade games, with an HD neon-vector
+look, modern effects and modern systems. Native Linux, written in C on SDL3.
+
+This is a living document. Update it as decisions change.
+
+---
+
+## 1. Goals
+
+- **HD 80s look:** glowing neon on black, bloom, optional CRT/scanlines, sharp at any resolution.
+- **Modern feel:** screen shake, hit-stop, particles, smooth motion, responsive controls.
+- **A learning project:** the code is heavily commented and explains *why*, especially
+  for memory, pointers and data layout. The developer's C level is basic.
+- **Extensible:** new enemies, power-ups, achievements and modes should be added
+  through data and small modules, without rewriting the core.
+- **Iterative:** no fixed end date. We build in milestones and keep it playable at every step.
+
+## 2. Tech stack
+
+| Area | Choice | Notes |
+|---|---|---|
+| Language | C17 | Strict warnings (`-Wall -Wextra -Wpedantic`) and AddressSanitizer in Debug builds to catch memory errors early. |
+| Platform | SDL3 (3.4, system package) | Window, input, gamepads and rumble, audio, timers, file paths. Native Wayland and X11. |
+| Rendering | SDL3 GPU API (Vulkan backend) | Sprite batching plus a post-processing chain: bloom, CRT, chromatic aberration. |
+| Shaders | GLSL compiled to SPIR-V at build time | Uses `glslc`/`glslangValidator`; to be checked when we reach the renderer. |
+| Images | stb_image (vendored) | Loads PNG sprites. |
+| Fonts | stb_truetype or SDL3_ttf | For the HUD and menus. |
+| Audio | SDL3 audio streams plus a small mixer of our own (or SDL3_mixer) | Decided in milestone 3. |
+| Build | CMake | CLion opens it natively. Uses `.idea/` and `cmake-build-*/`, both ignored by git. |
+| Target refresh | Fixed 60 Hz simulation, render at display rate (vsync) | 60 Hz on the dev machine. Higher refresh works through interpolation. |
+
+## 3. Art & audio direction
+
+- **Hybrid visuals:**
+  - **Sprites** (player, enemies, bosses, power-ups) are generated with ComfyUI
+    (Z-Image / Qwen-Image-Edit), cut out with background removal and painted in a
+    limited neon palette. Each sprite is drawn white or neutral so the game can tint it
+    and add glow at runtime.
+  - **Backgrounds** (nebulae, grids, starfields) are generated with ComfyUI plus a
+    procedural parallax starfield.
+  - **Bullets, particles, trails and UI lines** are procedural vector shapes drawn by the
+    engine, so they are always crisp and glow nicely.
+- **Bloom** carries the neon look. Bright pixels bleed light.
+- **Music** is generated with ACE-Step 1.5 (installed in ComfyUI): synthwave/outrun loops,
+  plus an "intensity" layer for adaptive music.
+- **Sound effects:** we'll try ACE-Step first. If short SFX come out poorly, we fall back to
+  a small built-in retro synth (sfxr-style), which suits the 80s theme anyway.
+- Generated assets live in `assets/`. The prompts and seeds used go in `assets/SOURCES.md`
+  so any asset can be regenerated.
+
+## 4. Gameplay
+
+**Core loop:** enemy formations advance and attack. The player moves along the bottom and
+shoots. Clearing a wave moves you to the next one. Some waves are bosses.
+
+- **Enemy behaviours:** marching formation, divers that break off and swoop, shielded
+  enemies, splitters, shooters with aimed or patterned fire, kamikazes, minibosses and bosses.
+- **Destructible cover:** pixel-mask bunkers that erode where they are hit.
+- **Scoring:** combo multiplier that decays over time, graze bonus for near-misses,
+  wave-clear speed bonus.
+- **Power-ups (later):** spread shot, laser, shield, drones, slow-mo, bomb. Each power-up
+  is a module that hooks into the player.
+- **Roguelite upgrades (later):** choose 1 of 3 upgrades between sectors.
+- **Local co-op (later):** 2 players, keyboard and/or gamepads.
+
+### Difficulty levels
+Difficulty is a single data struct (`DifficultyProfile`) applied everywhere, not `if`
+statements scattered through the code:
+- enemy speed, fire rate and bullet speed multipliers
+- player lives, continue count, invulnerability time
+- score multiplier (harder difficulty scores more)
+- proportion of advanced enemy types in generated waves
+
+Planned levels: **Easy / Normal / Hard / Insane**. Possibly a dynamic "adaptive" mode later.
+
+### Level generation
+- **Hand-authored waves** are text data files in `data/waves/`.
+- **Procedural mode:** a seeded generator builds waves from a budget. Difficulty and wave
+  number buy enemy types, formation shapes and modifiers. The same seed always gives the
+  same run, so we can add a **daily challenge** that uses today's date as the seed.
+- Both modes produce the same `WaveDef` structure, so the game code doesn't care
+  where a wave came from.
+
+### Achievements
+- Driven by an **event bus**. Gameplay code only emits events
+  (`EVT_ENEMY_KILLED`, `EVT_WAVE_CLEARED`, `EVT_PLAYER_HIT`, ...). The achievement system
+  listens for them and tracks progress. Gameplay never needs to know achievements exist.
+- Definitions are data (id, name, description, condition, target count).
+- Saved locally under SDL's pref path (`~/.local/share/<org>/<game>/`).
+- Shown in-game with a neon toast popup and listed on an achievements screen.
+- Steam achievements could be wired to the same events later.
+
+## 5. Systems
+
+- Gamepad support (hot-plug, rumble), keyboard, rebindable actions.
+- Settings: resolution, fullscreen, vsync, render scale, bloom, CRT and shake
+  intensity (accessibility), and volume levels.
+- Local high-score table per difficulty and mode.
+- Pause, resume, and a graceful window-focus-lost pause.
+
+## 6. Architecture
+
+```
+CMakeLists.txt
+src/
+  main.c              entry point: init SDL, run the loop, shut down
+  core/
+    app.c/.h          owns the window, GPU device and main loop (fixed 60 Hz update)
+    arena.c/.h        simple memory arenas: one per level and one per frame (a memory lesson)
+    events.c/.h       event bus: emit and subscribe
+    rng.c/.h          seeded random numbers (PCG), so runs can be replayed
+    log.c/.h
+  states/             state stack: boot, menu, play, pause, game over, settings, achievements
+  game/
+    world.c/.h        all entities for one play session
+    player.c, enemy.c, bullet.c, particle.c, cover.c
+    wave.c            runs a WaveDef
+    wavegen.c         procedural WaveDef generator
+    difficulty.c
+    powerup.c         (later)
+  render/
+    gpu.c             SDL_GPU setup
+    batch.c           sprite and line batcher
+    postfx.c          bloom, CRT, aberration
+    camera.c          screen shake
+  audio/
+    audio.c, mixer.c, sfx_synth.c
+  input/
+    input.c           maps keys and pads to actions (MOVE, FIRE, PAUSE...)
+  systems/
+    achievements.c
+    save.c            settings, high scores, achievement progress
+    highscore.c
+assets/  sprites/ backgrounds/ music/ sfx/ fonts/ shaders/
+data/    waves/ achievements.txt enemies.txt
+tools/   asset helper scripts (ComfyUI pipelines)
+```
+
+**Key design rules (and the C lessons in them):**
+1. **No `malloc` in the game loop.** Entities live in fixed-size pools (arrays) with an
+   "alive" flag. This is fast, has no leaks, and teaches arrays, structs and indices.
+2. **Arenas for lifetimes.** Level data comes from a level arena that is freed all at once.
+   Temporary data comes from a frame arena that is reset every frame. This teaches
+   pointers, alignment and ownership.
+3. **Data-driven content.** Enemies, waves and achievements live in text files, so adding
+   content rarely needs new code.
+4. **Modules talk through events,** not direct calls (achievements, audio cues, rumble, stats).
+5. **Fixed timestep.** Logic runs at exactly 60 updates per second, which makes
+   gameplay deterministic and seeds replayable.
+6. **Every file starts with a comment block** explaining its job. Tricky pointer and
+   memory code gets line-by-line explanations.
+
+## 7. Milestones
+
+| # | Milestone | Outcome |
+|---|---|---|
+| 0 | **Project setup** | git, CMake, CLion config, warnings and ASan, a window opens. |
+| 1 | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
+| 2 | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
+| 3 | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
+| 4 | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
+| 5 | **Structure** | State stack, menus, difficulty select, settings, save files. |
+| 6 | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
+| 7 | **Variety** | More enemy types, destructible cover, first boss. |
+| 8 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. |
+| 9 | **Power-ups and upgrades** | Power-up modules, roguelite picks. |
+| 10 | **Co-op, adaptive music, polish** | ... |
+| - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |
+
+## 8. Open questions
+- Final game name.
+- Fixed play area (for example 16:9 logical 1920x1080, scaled) vs adapting to the window.
+  Proposed: logical 1920x1080 with letterboxing.
+- SDL3_mixer vs our own mixer (milestone 3).
+- SFX model: plan is Stable Audio Open 1.0 (download at milestone 3/4); ACE-Step stays for music.
