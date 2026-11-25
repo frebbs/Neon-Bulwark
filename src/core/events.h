@@ -35,6 +35,10 @@ typedef enum EventType {
     EVT_SHOT_MISSED,     /* a player shot left the top of the screen */
     EVT_ENEMY_FIRED,     /* an enemy fired */
     EVT_ENEMY_KILLED,    /* value = the EnemyType */
+    EVT_ENEMY_DAMAGED,   /* a hit that didn't destroy it (a Shielded lost shield); value = EnemyType */
+    EVT_ENEMY_DIVE,      /* a Diver left the formation */
+    EVT_ENEMY_SPAWNED,   /* a new enemy appeared mid-wave (a Splitling); value = EnemyType */
+    EVT_ENEMY_ESCAPED,   /* an enemy left play without being shot (a Splitling hit the ground) */
     EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
     EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed */

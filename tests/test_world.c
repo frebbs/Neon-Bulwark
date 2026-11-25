@@ -74,11 +74,13 @@ static void test_full_session(void)
         world_update(&w, &in, GAME_TICK_DT);
 
         /* The events must agree with what changed in the World. */
-        int tick_kills = 0, tick_points = 0;
+        int tick_kills = 0, tick_points = 0, tick_spawned = 0, tick_escaped = 0;
         bool wave_started = false, game_started = false;
         for (int i = 0; i < w.events.count; i++) {
             const GameEvent *e = &w.events.items[i];
             if (e->type == EVT_ENEMY_KILLED)  tick_kills++;
+            if (e->type == EVT_ENEMY_SPAWNED) tick_spawned++;
+            if (e->type == EVT_ENEMY_ESCAPED) tick_escaped++;
             if (e->type == EVT_SCORE_CHANGED) tick_points += e->value;
             if (e->type == EVT_WAVE_STARTED)  wave_started = true;
             if (e->type == EVT_GAME_STARTED)  game_started = true;
@@ -90,7 +92,8 @@ static void test_full_session(void)
         }
         kills += tick_kills;
         if (!wave_started) {
-            CHECK(alive_before - w.formation.alive_count == tick_kills);
+            /* Every change in the number of enemies was reported. */
+            CHECK(w.formation.alive_count - alive_before == tick_spawned - tick_kills - tick_escaped);
         }
         if (!game_started) {
             CHECK(w.score - score_before == tick_points);   /* every point was reported */
@@ -112,7 +115,7 @@ static void test_full_session(void)
 
         /* Invariants that must hold on every tick. */
         CHECK(w.lives >= 0 && w.lives <= NORMAL_LIVES);
-        CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_MAX);
+        CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_CAPACITY);
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
         CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
@@ -314,6 +317,184 @@ static void test_difficulty(void)
     }
 }
 
+/* Skips the wave intro so the formation is live. */
+static void skip_intro(World *w, Input *in)
+{
+    while (w->phase == PHASE_WAVE_INTRO) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+/* Finds the first living enemy of 'type' in the grid, or NULL. */
+static Enemy *find_enemy(World *w, EnemyType type)
+{
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        Enemy *e = &w->formation.enemies[i];
+        if (e->alive && e->type == type) return e;
+    }
+    return NULL;
+}
+
+/* Fires one player shot straight up from right under enemy 'e'. */
+static void shoot_at(World *w, const Enemy *e)
+{
+    Vec2 p = formation_enemy_pos(&w->formation, e);
+    bullet_spawn(&w->player_bullets, vec2(p.x, p.y + 40.0f), vec2(0.0f, -1500.0f));
+}
+
+/* Runs ticks with no input until 'done' or 'max' ticks passed. */
+static void run_ticks(World *w, Input *in, int max)
+{
+    for (int t = 0; t < max; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+static void test_new_enemies(void)
+{
+    static World w;   /* static: the World is big */
+    Input in;
+    memset(&in, 0, sizeof in);
+
+    /* Wave layouts introduce one new type each. */
+    EnemyType rows[FORMATION_ROWS];
+    formation_wave_rows(2, rows);
+    CHECK(rows[1] == ENEMY_DIVER);
+    formation_wave_rows(100, rows);   /* far past the table: still valid types */
+    for (int r = 0; r < FORMATION_ROWS; r++) CHECK(rows[r] >= 0 && rows[r] < ENEMY_TYPE_COUNT);
+
+    /* Shielded: survives two hits (reported as damage), dies on the third. */
+    world_init(&w, 5, DIFFICULTY_NORMAL);
+    formation_spawn(&w.formation, 3);   /* wave 3's layout: a Shielded row on top */
+    skip_intro(&w, &in);
+    w.dive_timer = 1000.0f;             /* keep the Divers home for this test */
+    w.enemy_fire_timer = 1000.0f;
+    Enemy *s = find_enemy(&w, ENEMY_SHIELDED);
+    CHECK(s != NULL && s->hp == 3);
+    if (s != NULL) {
+        int alive = w.formation.alive_count;
+        for (int hit = 1; hit <= 3; hit++) {
+            shoot_at(&w, s);
+            bool damaged = false, killed = false;
+            for (int t = 0; t < 10 && !damaged && !killed; t++) {
+                fake_input(&in, false, 0.0f);
+                world_update(&w, &in, GAME_TICK_DT);
+                for (int i = 0; i < w.events.count; i++) {
+                    if (w.events.items[i].type == EVT_ENEMY_DAMAGED) damaged = true;
+                    if (w.events.items[i].type == EVT_ENEMY_KILLED)  killed = true;
+                }
+            }
+            CHECK(hit < 3 ? (damaged && s->alive) : (killed && !s->alive));
+        }
+        CHECK(w.formation.alive_count == alive - 1);
+    }
+
+    /* Splitter: dies into two Splitlings, which fall and fizzle at the ground. */
+    world_init(&w, 6, DIFFICULTY_NORMAL);
+    formation_spawn(&w.formation, 4);
+    w.formation.base_speed = 0.0f;       /* hold still so the test is simple */
+    skip_intro(&w, &in);
+    w.dive_timer = 1000.0f;
+    w.enemy_fire_timer = 1000.0f;
+    w.player.invuln_timer = 1000.0f;     /* don't let a Splitling hit the player */
+    Enemy *sp = find_enemy(&w, ENEMY_SPLITTER);
+    CHECK(sp != NULL);
+    if (sp != NULL) {
+        int alive = w.formation.alive_count;
+        shoot_at(&w, sp);
+        int spawned = 0;
+        for (int t = 0; t < 10 && spawned == 0; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            for (int i = 0; i < w.events.count; i++) {
+                if (w.events.items[i].type == EVT_ENEMY_SPAWNED) spawned++;
+            }
+        }
+        CHECK(spawned == 2);
+        CHECK(w.formation.alive_count == alive + 1);   /* -1 Splitter, +2 Splitlings */
+        run_ticks(&w, &in, GAME_TICK_RATE * 6);        /* they drift to the ground */
+        CHECK(w.formation.alive_count == alive - 1);
+    }
+
+    /* Diver: leaves the formation, and comes back to its slot. */
+    world_init(&w, 7, DIFFICULTY_NORMAL);
+    formation_spawn(&w.formation, 2);
+    skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    w.player.invuln_timer = 1000.0f;     /* the dive mustn't end in a collision */
+    Enemy *d = formation_launch_diver(&w.formation, &w.rng, 960.0f);
+    CHECK(d != NULL && d->state == ENEMY_DIVING);
+    w.dive_timer = 1000.0f;
+    if (d != NULL) {
+        CHECK(formation_diving_count(&w.formation) == 1);
+        bool went_low = false;
+        for (int t = 0; t < GAME_TICK_RATE * 10 && d->state != ENEMY_IN_FORMATION; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            if (d->pos.y > 900.0f) went_low = true;
+        }
+        CHECK(went_low);
+        CHECK(d->alive && d->state == ENEMY_IN_FORMATION);   /* back home */
+    }
+
+    /* Gunner: fires spread / aimed shots (some with sideways speed). */
+    world_init(&w, 8, DIFFICULTY_NORMAL);
+    formation_spawn(&w.formation, 6);     /* Gunners in the top row */
+    for (int i = FORMATION_COLS; i < FORMATION_MAX; i++) {
+        formation_kill(&w.formation, &w.formation.enemies[i]);   /* only the Gunners left */
+    }
+    skip_intro(&w, &in);
+    w.dive_timer = 1000.0f;
+    w.player.invuln_timer = 1000.0f;
+    bool angled = false;
+    for (int t = 0; t < GAME_TICK_RATE * 10 && !angled; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+            const Bullet *b = &w.enemy_bullets.items[i];
+            if (b->alive && b->vel.x != 0.0f) angled = true;
+        }
+    }
+    CHECK(angled);
+}
+
+/* The bot rarely gets past wave 2, so start sessions directly on later
+ * layouts (every enemy type) and check the invariants and that every change
+ * in the enemy count was reported by an event. */
+static void test_late_waves(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    for (int wave = 2; wave <= 9; wave++) {
+        world_init(&w, (Uint64)wave * 31, DIFFICULTY_HARD);
+        w.wave = wave;
+        formation_spawn(&w.formation, wave);
+        int divers_seen = 0;
+        for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 60; t++) {
+            int alive_before = w.formation.alive_count;
+            bot_input(&in, t);
+            world_update(&w, &in, GAME_TICK_DT);
+            int delta = 0;
+            bool restarted = false;
+            for (int i = 0; i < w.events.count; i++) {
+                EventType ty = w.events.items[i].type;
+                if (ty == EVT_ENEMY_SPAWNED) delta++;
+                if (ty == EVT_ENEMY_KILLED || ty == EVT_ENEMY_ESCAPED) delta--;
+                if (ty == EVT_WAVE_STARTED) restarted = true;
+                if (ty == EVT_ENEMY_DIVE) divers_seen++;
+            }
+            if (!restarted) CHECK(w.formation.alive_count - alive_before == delta);
+            CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_CAPACITY);
+            CHECK(w.events.dropped == 0);
+            CHECK(w.lives >= 0);
+        }
+        if (wave <= 7) CHECK(divers_seen > 0);   /* every layout up to 7 has Divers */
+    }
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -324,6 +505,8 @@ int main(void)
     test_fire_needs_presses();
     test_juice();
     test_difficulty();
+    test_new_enemies();
+    test_late_waves();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

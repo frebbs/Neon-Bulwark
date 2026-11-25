@@ -56,6 +56,7 @@ typedef struct World {
     int   lives;
     int   wave;
     float enemy_fire_timer;      /* seconds until the formation fires again */
+    float dive_timer;            /* seconds until a Diver may peel off */
     Vec2  death_pos;             /* where the player was destroyed (for the effect) */
     Uint64 tick;                 /* gameplay ticks since start */
 

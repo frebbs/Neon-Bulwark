@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 6 built (event bus, achievements, toast, achievements screen), awaiting approval.
+Last updated: M7 stage 1 (four new enemy types: Diver, Shielded, Splitter, Gunner). M6 merged.
 
 ## Module map
 
@@ -53,7 +53,8 @@ src/
     player.h/.c             ship movement, auto-fire, invulnerability blink, life icon
     bullet.h/.c             fixed-size bullet pool (used for player AND enemy bullets)
     particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings + effect recipes
-    formation.h/.c          enemy grid: movement, shooter selection, enemy drawing
+    formation.h/.c          enemy grid + 24 spare slots: movement, enemy states (formation / diving / returning /
+                            free), dives, splitting, shield hits, per-wave row layouts, vector drawing of 8 types
     hud.h/.c                score / hi-score / wave / lives, phase banners
     difficulty.h/.c         DifficultyProfile table (Easy / Normal / Hard / Insane)
     art.h/.c                asset table: one Texture per ArtId (ship, 3 enemies, nebula); sprites/background toggles
@@ -118,7 +119,7 @@ app_dispatch_events: event_bus_dispatch(bus, &world.events)
     -> achievements_listener(ctx = &app->achievements)   count / unlock -> pending queue
    then: achievements_pop_unlocked -> toast_push(name) -> save achievements.cfg if anything unlocked
 ~~~
-- Events emitted by the rules: `GAME_STARTED`, `WAVE_STARTED`, `WAVE_CLEARED` (`flawless` = no life lost in the wave, `perfect` = no shot missed), `SHOT_FIRED`, `SHOT_MISSED` (player shot left the top: alive count before - after `bullet_pool_update`), `ENEMY_FIRED`, `ENEMY_KILLED` (value = EnemyType), `SHOT_CLASH`, `BULLET_FIZZLE`, `PLAYER_HIT` (value 1 = invasion), `SCORE_CHANGED` (value = scaled points), `GAME_OVER` (once per game over).
+- Events emitted by the rules: `GAME_STARTED`, `WAVE_STARTED`, `WAVE_CLEARED` (`flawless` = no life lost in the wave, `perfect` = no shot missed), `SHOT_FIRED`, `SHOT_MISSED` (player shot left the top: alive count before - after `bullet_pool_update`), `ENEMY_FIRED` (value = shooter type), `ENEMY_KILLED` (value = EnemyType), `ENEMY_DAMAGED` (shield hit, sound `SFX_SHIELD_HIT`), `ENEMY_DIVE` (sound `SFX_DIVE`), `ENEMY_SPAWNED` (Splitling, silent), `ENEMY_ESCAPED` (Splitling grounded, fizzle sound), `SHOT_CLASH`, `BULLET_FIZZLE`, `PLAYER_HIT` (value 1 = invasion), `SCORE_CHANGED` (value = scaled points), `GAME_OVER` (once per game over).
 - Every event carries a snapshot (`wave`, `lives` after the event, `score`, `difficulty`), filled in by `emit()` / `make_event()` in `world.c`, so listeners never read the World.
 - `app_start_game` dispatches right after `world_init` (game started + wave 1). The World created in `app_init` is never dispatched (it's not a real game). During hit-stop `world_update` emits nothing.
 - Listeners are called in subscription order (sounds, then achievements). The bus stores BORROWED `ctx` pointers into `App`.
@@ -173,7 +174,11 @@ GAME_OVER: after 1.2 s, FIRE pressed -> new game (hi-score kept); Esc is handled
 Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bullets vs enemy bullets & enemies -> wave-clear / invasion / enemy bullets vs player.
 
 - **Difficulty:** `World.difficulty` picks a `DifficultyProfile`: formation speed x `enemy_speed`, fire interval / `enemy_fire_rate`, bullet cap + `extra_enemy_bullets` (min 1), enemy bullet speed x `enemy_bullet_speed`, starting `lives`, `respawn_invuln`, and every score (kills, clashes, wave bonus) x `score_multiplier` (rounded). `hi_score` is per difficulty: the App sets it from the save after `world_init`.
-- **Formation:** 10x5 grid (Shard top 30 pts, Hex x2 20 pts, Ray x2 10 pts). Enemies store a *local* offset from one *origin*. It glides sideways; at the edge it drops 36 units (smoothly) and reverses. Speed = base(wave) x (1 + 2.5 x fraction killed).
+- **Formation:** 10x5 grid; each wave's row types come from `WAVE_LAYOUTS` in `formation.c` (wave 1: Shard, Hex, Hex, Ray, Ray; each later wave introduces one type; after wave 7 the last three layouts repeat). Grid enemies store a *local* offset from one *origin*. It glides sideways; at the edge it drops 36 units (smoothly) and reverses. Speed = base(wave) x (1 + 2.5 x fraction of the GRID killed). The edge test uses the slots of all living grid enemies (diving ones too); the invasion test (`formation_lowest_y`) only enemies in formation.
+- **Enemy states (M7):** `IN_FORMATION` (position = origin + local) / `DIVING` / `RETURNING` / `FREE`. Out of formation an enemy has its own `pos`, `prev_pos`, `vel`. `Formation.enemies` has `FORMATION_CAPACITY` = 50 grid slots + 24 spare slots (Splitlings). `alive_count` counts all of them; 0 = wave cleared.
+- **Enemy types:** Ray 10, Hex 20, Shard 30, **Diver** 25 (50 while diving), **Shielded** 40 (3 hp: shield ring shows the hits left; a non-lethal hit emits `ENEMY_DAMAGED`, flashes white, cyan sparks), **Splitter** 30 (dies into two **Splitlings**, 15 pts, 34x28 hitbox, drifting down at (±170, 190) and bouncing off the sides; at the ground they fizzle with `ENEMY_ESCAPED`, no points), **Gunner** 35 (when picked to fire: 50% one aimed shot at 0.85x speed, 50% a 3-shot spread at ±0.28 sideways). Points are x the difficulty's score multiplier.
+- **Dives:** `World.dive_timer` (first after 3 s, then 1.6-3.8 s / (1 + 0.1 x (wave-1)) / fire-rate multiplier) launches a random Diver in formation, if fewer than min(1 + wave/4, 3) are out. A dive hops up and outwards, then falls (gravity 900, max 560) while steering towards the player's x at launch; off the bottom it reappears above the screen and flies back to its slot (520 u/s). Speeds x `dive_scale` (= difficulty enemy speed). When the grid stops (player died) divers return.
+- **Enemy bodies:** a diving/returning/free enemy touching the (vulnerable) player kills the player and is destroyed (`ENEMY_KILLED`, no points).
 - **Enemy fire:** random interval (0.35-1.3 s, divided by the wave factor), bullet cap `min(2 + wave, 8)`. The shooter is the lowest living enemy in a random column.
 - **Collisions:** AABB (`aabb_overlap`), brute force (64 bullets x 50 enemies max).
 - Player bullets can shoot down enemy bullets (+5). Enemy bullets vanish at the ground line.
@@ -268,7 +273,8 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 - `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan). A missing .ogg / .wav fails cleanly (nothing allocated); every shipped music loop decodes to 10 s - 2 min of audible, unclipped 48 kHz audio.
 - Asset fallback (manual check): with `build/assets` moved away, every image logs "not loaded" and the game draws vectors.
 - Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; `world_init` emits `GAME_STARTED` then `WAVE_STARTED` (wave 1).
-- Events (in the `test_world` session): every tick, the `ENEMY_KILLED` count equals the drop in living enemies, the `SCORE_CHANGED` values add up to the score change, `WAVE_CLEARED` reports the wave just cleared, exactly one `GAME_OVER` per game over, and no event is ever dropped.
+- New enemies (`test_new_enemies`): Shielded takes 2 damaging hits then dies; a Splitter makes exactly 2 Splitlings that later fizzle at the ground; a launched Diver dives low and returns to its slot; Gunners fire angled shots. `test_late_waves` starts sessions on waves 2-9 (Hard) and checks the enemy count against events every tick.
+- Events (in the `test_world` session): every tick, the change in living enemies equals spawned - killed - escaped events, the `SCORE_CHANGED` values add up to the score change, `WAVE_CLEARED` reports the wave just cleared, exactly one `GAME_OVER` per game over, and no event is ever dropped.
 - `tests/test_achievements.c` (ctest `achievements`): queue overflow, two listeners with their own ctx, event names round trip; event -> sound mapping (and silent events); definition parsing (defaults, filters, broken entries skipped); unlocking (lifetime count, cap, unlock once, per-game reset, wave / difficulty / flawless / lives / score filters); progress text round trip, junk tolerance, clamping, real file write + read; the shipped `data/achievements.txt` loads all 15; a 5-minute headless bot game through a real bus unlocks first blood and wave 1, reports each unlock once, and not Insane-only ones.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
 - `tests/test_systems.c` (ctest `systems`): save format round trip, tolerance (garbage, unknown keys, CRLF, clamping, missing final newline), buffer too small, a real write + read of a temp file next to the binary; menu wrap-around, key-repeat timing, confirm/back/left/right events.

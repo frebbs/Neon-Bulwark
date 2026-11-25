@@ -98,7 +98,9 @@ static void start_wave(World *w)
     bullet_pool_clear(&w->enemy_bullets);
     formation_spawn(&w->formation, w->wave);
     w->formation.base_speed *= profile(w)->enemy_speed;
+    w->formation.dive_scale  = profile(w)->enemy_speed;
     w->enemy_fire_timer = 1.0f;
+    w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -165,9 +167,57 @@ static void update_enemy_fire(World *w, float dt)
     Vec2  from  = formation_enemy_pos(&w->formation, shooter);
     float speed = SDL_min(520.0f + 25.0f * (float)(w->wave - 1), 800.0f) * d->enemy_bullet_speed;
     Vec2 muzzle = vec2(from.x, from.y + 24.0f);
-    if (bullet_spawn(&w->enemy_bullets, muzzle, vec2(0.0f, speed)) != NULL) {
+
+    /* Up to 3 shots. Normal enemies fire one straight down; a Gunner fires
+     * either one AIMED shot (at the player) or a 3-shot spread, at random. */
+    Vec2 vels[3];
+    int  count = 1;
+    vels[0] = vec2(0.0f, speed);
+    if (shooter->type == ENEMY_GUNNER) {
+        if (rng_float01(&w->rng) < 0.5f) {
+            /* Aimed: the direction to the player, scaled to 'speed'. Aimed
+             * shots are a bit slower so they stay dodgeable. */
+            Vec2  to  = vec2_sub(w->player.pos, muzzle);
+            float len = vec2_length(to);
+            if (len > 1.0f && to.y > 0.0f) {
+                vels[0] = vec2_scale(to, speed * 0.85f / len);
+            }
+        } else {
+            vels[0] = vec2(-0.28f * speed, speed * 0.96f);
+            vels[1] = vec2(0.0f, speed);
+            vels[2] = vec2(0.28f * speed, speed * 0.96f);
+            count   = 3;
+        }
+    }
+
+    bool fired = false;
+    for (int i = 0; i < count; i++) {
+        fired |= (bullet_spawn(&w->enemy_bullets, muzzle, vels[i]) != NULL);
+    }
+    if (fired) {
         particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);   /* small downward puff */
-        emit(w, EVT_ENEMY_FIRED, 0, muzzle.x);
+        emit(w, EVT_ENEMY_FIRED, shooter->type, muzzle.x);
+    }
+}
+
+/* Every few seconds a Diver peels off and swoops at the player. Later waves
+ * dive more often, and more Divers may be out at once. */
+static void update_dives(World *w, float dt)
+{
+    w->dive_timer -= dt;
+    if (w->dive_timer > 0.0f) {
+        return;
+    }
+    float wave_factor = (1.0f + 0.1f * (float)(w->wave - 1)) * profile(w)->enemy_fire_rate;
+    w->dive_timer = rng_float_range(&w->rng, 1.6f, 3.8f) / wave_factor;
+
+    int max_divers = SDL_min(1 + w->wave / 4, 3);
+    if (formation_diving_count(&w->formation) >= max_divers) {
+        return;
+    }
+    const Enemy *diver = formation_launch_diver(&w->formation, &w->rng, w->player.pos.x);
+    if (diver != NULL) {
+        emit(w, EVT_ENEMY_DIVE, diver->type, diver->pos.x);
     }
 }
 
@@ -204,7 +254,6 @@ static void update_player_bullets(World *w, float dt)
 static void collide_player_bullets(World *w)
 {
     const Vec2 bullet_size = vec2(BULLET_HIT_W, BULLET_HIT_H);
-    const Vec2 enemy_size  = vec2(ENEMY_HIT_W, ENEMY_HIT_H);
 
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->player_bullets.items[i];
@@ -228,19 +277,34 @@ static void collide_player_bullets(World *w)
         }
         if (!b->alive) continue;
 
-        for (int k = 0; k < FORMATION_MAX; k++) {
+        for (int k = 0; k < FORMATION_CAPACITY; k++) {
             Enemy *e = &w->formation.enemies[k];
             if (!e->alive) continue;
             Vec2 enemy_pos = formation_enemy_pos(&w->formation, e);
-            if (aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_size)) {
-                b->alive = false;           /* one bullet, one kill */
-                particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
-                emit(w, EVT_ENEMY_KILLED, (int)e->type, enemy_pos.x);
-                add_trauma(w, 0.25f);
-                formation_kill(&w->formation, e);
-                add_score(w, enemy_score(e->type));
+            if (!aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_hit_size(e->type))) continue;
+
+            b->alive = false;   /* one bullet, one hit */
+            EnemyState state = e->state;   /* read before the hit: formation_hit may kill it */
+            if (!formation_hit(&w->formation, e)) {
+                /* Only the shield took it. */
+                particles_sparks(&w->particles, vec2(enemy_pos.x, enemy_pos.y + 20.0f), SPARK_CYAN, 8, 1.0f);
+                emit(w, EVT_ENEMY_DAMAGED, (int)e->type, enemy_pos.x);
+                add_trauma(w, 0.08f);
                 break;
             }
+            particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
+            emit(w, EVT_ENEMY_KILLED, (int)e->type, enemy_pos.x);
+            add_trauma(w, 0.25f);
+            add_score(w, enemy_score(e->type, state));
+
+            if (e->type == ENEMY_SPLITTER) {
+                Enemy *parts[2];
+                int made = formation_split(&w->formation, enemy_pos, parts);
+                for (int p = 0; p < made; p++) {
+                    emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
+                }
+            }
+            break;
         }
     }
 }
@@ -265,6 +329,41 @@ static bool collide_enemy_bullets(World *w)
         }
         if (aabb_overlap(b->pos, bullet_size, w->player.pos, player_size)) {
             b->alive = false;
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Splitlings that reach the ground line fizzle out (no points). */
+static void ground_free_enemies(World *w)
+{
+    for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (e->alive && e->pos.y > GROUND_Y - 10.0f) {
+            particles_sparks(&w->particles, vec2(e->pos.x, GROUND_Y), enemy_color(e->type), 10, -1.0f);
+            emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
+            formation_kill(&w->formation, e);
+        }
+    }
+}
+
+/* Returns true if a flying enemy (Diver, Splitling) rammed the player. The
+ * enemy is destroyed too, but earns no points. */
+static bool collide_enemy_bodies(World *w)
+{
+    if (w->player.invuln_timer > 0.0f) {
+        return false;
+    }
+    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+    for (int k = 0; k < FORMATION_CAPACITY; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->state == ENEMY_IN_FORMATION) continue;
+        Vec2 pos = formation_enemy_pos(&w->formation, e);
+        if (aabb_overlap(pos, enemy_hit_size(e->type), w->player.pos, player_size)) {
+            particles_explosion(&w->particles, pos, enemy_color(e->type));
+            emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
+            formation_kill(&w->formation, e);
             return true;
         }
     }
@@ -325,6 +424,7 @@ void world_update(World *w, const Input *input, float dt)
             emit(w, EVT_SHOT_FIRED, 0, muzzle.x);
         }
         formation_update(&w->formation, dt, true);
+        update_dives(w, dt);
         update_enemy_fire(w, dt);
         update_player_bullets(w, dt);
         bullet_pool_update(&w->enemy_bullets, dt);
@@ -353,8 +453,10 @@ void world_update(World *w, const Input *input, float dt)
             add_trauma(w, 1.0f);
             w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
             set_phase(w, PHASE_GAME_OVER);
-        } else if (collide_enemy_bullets(w)) {
+        } else if (collide_enemy_bullets(w) || collide_enemy_bodies(w)) {
             kill_player(w);
+        } else {
+            ground_free_enemies(w);
         }
         break;
 
@@ -363,6 +465,7 @@ void world_update(World *w, const Input *input, float dt)
         update_player_bullets(w, dt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         collide_player_bullets(w);   /* shots already in flight still count */
+        ground_free_enemies(w);
         if (w->phase_time >= PLAYER_DEAD_TIME) {
             if (w->lives > 0) {
                 float x = w->player.pos.x;

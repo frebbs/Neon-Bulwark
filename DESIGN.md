@@ -186,6 +186,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Save (M5): one "key = value" text file in the SDL pref path with the settings and a hi-score per difficulty; tolerant parsing (unknown keys ignored, values clamped), written via a temp file + rename.
 - Achievements (M6): 15 achievements (the starter 12 + Sharpshooter, Last Stand, Marathon), defined in `data/achievements.txt`. Toast at the top centre with a synth jingle. No secret achievements; all unlock on any difficulty except those that name one. Progress saved in its own file, `achievements.cfg`, next to `save.cfg`.
 - Event bus (M6): gameplay emits events into a per-tick queue in the World; the App dispatches them to listeners (sounds, achievements). Every event carries a snapshot of wave, lives, score and difficulty.
+- Variety (M7): four new enemy types (Diver, Shielded, Splitter, Gunner), segmented neon barriers as cover, a boss every 4th wave (4, 8, 12...), generated sprites for the new enemies and the boss (vector shapes as fallbacks). Built in stages: enemies -> barriers -> boss -> sprites, with a playtest after each.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions

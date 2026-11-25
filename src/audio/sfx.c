@@ -97,6 +97,20 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_TRIANGLE, .freq_start = 392, .freq_end = 392, .duration = 0.72f,
           .attack = 0.003f, .decay_power = 0.7f, .volume = 0.22f,
           .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.26f } } },
+    /* Shield hit: a short metallic "ting" (high triangle, slight upward
+     * bend) with a click of noise on top. */
+    [SFX_SHIELD_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 1500, .freq_end = 1800, .duration = 0.14f,
+          .attack = 0.001f, .decay_power = 2.2f, .volume = 0.28f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 5000, .duration = 0.03f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.8f, .filter_end = 0.6f } } },
+    /* Dive: a falling whistle, like something swooping down. */
+    [SFX_DIVE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 1400, .freq_end = 380, .duration = 0.55f,
+          .attack = 0.02f, .decay_power = 0.9f, .volume = 0.16f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -216,6 +230,8 @@ const char *sfx_name(SfxId id)
         [SFX_MENU_MOVE]      = "menu_move",
         [SFX_MENU_SELECT]    = "menu_select",
         [SFX_ACHIEVEMENT]    = "achievement",
+        [SFX_SHIELD_HIT]     = "shield_hit",
+        [SFX_DIVE]           = "dive",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

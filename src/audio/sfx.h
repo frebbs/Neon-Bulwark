@@ -27,6 +27,8 @@ typedef enum SfxId {
     SFX_MENU_MOVE,        /* menu selection moved / value changed */
     SFX_MENU_SELECT,      /* menu item confirmed */
     SFX_ACHIEVEMENT,      /* jingle for an unlocked achievement */
+    SFX_SHIELD_HIT,       /* a shot bounced off a Shielded enemy's shield */
+    SFX_DIVE,             /* a Diver peels off the formation */
     SFX_COUNT
 } SfxId;
 
