@@ -13,7 +13,15 @@ layout(set = 3, binding = 0) uniform Params {
     float exposure;
     float crt;         // 0 = off, 1 = on
     float scanlines;   // scanline count over the image height
+    vec2  texel;       // size of ONE output pixel in texture coordinates (1/width, 1/height)
+    vec2  pad;         // unused: keeps the block a multiple of 16 bytes, like the C struct
 };
+
+// Colour fringing at the very edge of the screen, in real pixels. Measured
+// in pixels (not as a fraction of the image) so a 4K screen gets the same
+// thin fringe as a 1080p one instead of a fringe twice as wide, which made
+// everything look blurry at 4K.
+const float FRINGE_PIXELS = 2.0;
 
 // Tone mapping squeezes 0..infinity into 0..1. This is Krzysztof Narkowicz's
 // fit of the ACES film curve: a soft shoulder, so very bright colours fade
@@ -36,9 +44,11 @@ void main()
     if (crt > 0.5) {
         // Chromatic aberration: an old tube's three colour beams don't line
         // up perfectly, more so towards the edges. Sample red slightly
-        // outwards and blue slightly inwards from the centre.
+        // outwards and blue slightly inwards from the centre. from_centre
+        // runs from -0.5 to 0.5, so (from_centre * 2) is -1..1: zero shift
+        // in the middle, FRINGE_PIXELS at the edges.
         vec2 from_centre = v_uv - 0.5;
-        vec2 shift = from_centre * 0.004;
+        vec2 shift = from_centre * 2.0 * FRINGE_PIXELS * texel;
         hdr.r = hdr_at(v_uv + shift).r;
         hdr.g = hdr_at(v_uv).g;
         hdr.b = hdr_at(v_uv - shift).b;

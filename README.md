@@ -31,6 +31,17 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
+**Developer cheats (Debug builds only)**, for testing later waves. Release builds don't contain
+them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
+
+| Cheat | Key |
+|---|---|
+| Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
+| Skip to the next wave | F10 |
+
+A cheated game shows an orange "DEV" line under the hi-score, never raises the hi-score and
+unlocks no achievements.
+
 The game opens on the title screen (start, difficulty, settings, achievements, quit). Losing
 window focus pauses the game. Settings and the hi-score per difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to

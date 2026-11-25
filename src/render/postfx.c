@@ -28,6 +28,9 @@ typedef struct CompositeParams {
     float exposure;
     float crt;          /* 0 = off, 1 = on */
     float scanlines;    /* number of scanlines across the image height */
+    float texel[2];     /* size of one output pixel in texture coordinates (1/width, 1/height) */
+    float pad[2];       /* unused: GPU uniform blocks come in 16-byte steps, so the struct
+                         * is padded to 32 bytes to match the shader's block exactly */
 } CompositeParams;
 
 /* ---------------------------------------------------------------------------
@@ -355,6 +358,9 @@ void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
         /* One scanline every 3 real pixels, whatever the window size, so
          * the lines stay crisp instead of forming moire patterns. */
         .scanlines      = SDL_max(viewport->h / 3.0f, 1.0f),
+        /* The CRT colour fringe is measured in real pixels (see composite.frag). */
+        .texel          = { 1.0f / SDL_max(viewport->w, 1.0f), 1.0f / SDL_max(viewport->h, 1.0f) },
+        .pad            = { 0.0f, 0.0f },
     };
     SDL_GPUTexture *inputs[2] = { fx->scene, bloom ? fx->bloom[0] : fx->scene };
     run_pass(fx, cmd, fx->composite_pipeline, output, SDL_GPU_LOADOP_CLEAR, viewport,

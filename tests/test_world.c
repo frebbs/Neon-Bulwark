@@ -495,6 +495,74 @@ static void test_late_waves(void)
     }
 }
 
+/* Dev cheats: infinite lives never loses a life or ends the game (even when
+ * the invaders land), skipping a wave gives no score, and a cheated game
+ * never raises the hi-score and marks every event as cheated. */
+static void test_cheats(void)
+{
+    World w;
+    Input in = {0};
+    world_init(&w, 99, DIFFICULTY_HARD);
+    w.hi_score = 5000;
+    CHECK(!w.cheated);
+
+    world_cheat_set_infinite_lives(&w, true);
+    CHECK(w.cheated);
+    int lives = w.lives;
+    skip_intro(&w, &in);
+
+    /* Stand still and never fire for 3 minutes: the player gets shot again
+     * and again, and the invaders eventually land. */
+    int deaths = 0;
+    bool all_cheated = true;
+    for (int t = 0; t < 180 * GAME_TICK_RATE; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_PLAYER_HIT) deaths++;
+            if (!w.events.items[i].cheated) all_cheated = false;
+        }
+        CHECK(w.phase != PHASE_GAME_OVER);
+        if (w.phase == PHASE_GAME_OVER) break;
+    }
+    CHECK(deaths >= 3);
+    CHECK(w.lives == lives);
+    CHECK(all_cheated);
+
+    /* Skip a few waves: the wave number goes up, the score doesn't, and no
+     * "wave cleared" is reported. */
+    for (int k = 0; k < 3; k++) {
+        int wave  = w.wave;
+        int score = w.score;
+        events_clear(&w.events);
+        world_cheat_skip_wave(&w);
+        CHECK(w.wave == wave + 1);
+        CHECK(w.score == score);
+        CHECK(w.phase == PHASE_WAVE_INTRO);
+        for (int i = 0; i < w.events.count; i++) {
+            CHECK(w.events.items[i].type != EVT_WAVE_CLEARED);
+        }
+    }
+
+    /* Score some points with cheats on: the hi-score must not move. */
+    w.hi_score = 0;
+    skip_intro(&w, &in);
+    for (int t = 0; t < 30 * GAME_TICK_RATE; t++) {
+        fake_input(&in, (t % 20) == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.score > 0);
+    CHECK(w.hi_score == 0);
+
+    /* Switching the cheat off doesn't un-cheat this game... */
+    world_cheat_set_infinite_lives(&w, false);
+    CHECK(w.cheated);
+    /* ...but a fresh game is clean again. */
+    world_init(&w, 99, DIFFICULTY_HARD);
+    CHECK(!w.cheated);
+    CHECK(!w.cheat_infinite_lives);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -507,6 +575,7 @@ int main(void)
     test_difficulty();
     test_new_enemies();
     test_late_waves();
+    test_cheats();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

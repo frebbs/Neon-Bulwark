@@ -282,6 +282,9 @@ void achievements_on_event(Achievements *a, const GameEvent *e)
 
 void achievements_listener(void *ctx, const GameEvent *e)
 {
+    if (e->cheated) {
+        return;   /* dev cheats were used this game: nothing counts */
+    }
     achievements_on_event(ctx, e);   /* 'void *' converts to any object pointer */
 }
 

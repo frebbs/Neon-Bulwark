@@ -63,6 +63,7 @@ static GameEvent make_event(const World *w, EventType type, int value, float x)
         .lives      = w->lives,
         .score      = w->score,
         .difficulty = (int)w->difficulty,
+        .cheated    = w->cheated,
     };
 }
 
@@ -89,18 +90,26 @@ static const DifficultyProfile *profile(const World *w)
     return difficulty_profile(w->difficulty);
 }
 
-static void start_wave(World *w)
+/* Puts the current wave's formation at the top of the screen, scaled for
+ * the difficulty. Used by start_wave, and by the infinite-lives cheat to
+ * restart a wave whose invaders landed. */
+static void spawn_formation(World *w)
 {
-    w->wave++;
-    w->wave_life_lost    = false;
-    w->wave_shots_missed = 0;
-    bullet_pool_clear(&w->player_bullets);
     bullet_pool_clear(&w->enemy_bullets);
     formation_spawn(&w->formation, w->wave);
     w->formation.base_speed *= profile(w)->enemy_speed;
     w->formation.dive_scale  = profile(w)->enemy_speed;
     w->enemy_fire_timer = 1.0f;
     w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
+}
+
+static void start_wave(World *w)
+{
+    w->wave++;
+    w->wave_life_lost    = false;
+    w->wave_shots_missed = 0;
+    bullet_pool_clear(&w->player_bullets);
+    spawn_formation(w);
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -110,6 +119,8 @@ static void start_new_game(World *w)
     w->score = 0;
     w->lives = profile(w)->lives;
     w->wave  = 0;            /* start_wave() bumps this to 1 */
+    /* A new game is clean, unless infinite lives is still switched on. */
+    w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
@@ -121,7 +132,7 @@ static void add_score(World *w, int points)
 {
     int scaled = (int)((float)points * profile(w)->score_multiplier + 0.5f);
     w->score += scaled;
-    if (w->score > w->hi_score) {
+    if (w->score > w->hi_score && !w->cheated) {   /* cheated scores never become the hi-score */
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
@@ -370,9 +381,22 @@ static bool collide_enemy_bodies(World *w)
     return false;
 }
 
+/* Brings the ship back after a death, where it died, blinking (invulnerable)
+ * for a moment. */
+static void respawn_player(World *w)
+{
+    float x = w->player.pos.x;
+    player_init(&w->player);
+    w->player.pos.x = x;                 /* respawn where you died */
+    w->player.prev_pos = w->player.pos;
+    w->player.invuln_timer = profile(w)->respawn_invuln;
+}
+
 static void kill_player(World *w)
 {
-    w->lives--;
+    if (!w->cheat_infinite_lives) {
+        w->lives--;
+    }
     w->wave_life_lost = true;
     w->death_pos = w->player.pos;
     particles_player_explosion(&w->particles, w->death_pos);
@@ -381,6 +405,37 @@ static void kill_player(World *w)
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     set_phase(w, PHASE_PLAYER_DEAD);
+}
+
+/* ---------------------------------------------------------------------------
+ * Developer cheats
+ * --------------------------------------------------------------------------- */
+
+void world_cheat_set_infinite_lives(World *w, bool on)
+{
+    w->cheat_infinite_lives = on;
+    if (on) {
+        w->cheated = true;   /* stays set until the next new game, even if switched off */
+    }
+}
+
+void world_cheat_skip_wave(World *w)
+{
+    if (w->phase == PHASE_GAME_OVER) {
+        return;
+    }
+    w->cheated = true;
+    if (w->phase == PHASE_PLAYER_DEAD) {
+        /* Skipping while the wreck is still burning: bring the ship back
+         * (with at least one life, or the next death would end the game
+         * instantly) instead of waiting for the respawn. */
+        w->lives = SDL_max(w->lives, 1);
+        respawn_player(w);
+    }
+    /* No score and no EVT_WAVE_CLEARED: the wave wasn't really cleared.
+     * start_wave clears the bullets, builds the next formation and emits
+     * EVT_WAVE_STARTED, exactly as after a real clear. */
+    start_wave(w);
 }
 
 /* ---------------------------------------------------------------------------
@@ -442,6 +497,12 @@ void world_update(World *w, const Input *input, float dt)
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
             start_wave(w);
+        } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f
+                   && w->cheat_infinite_lives) {
+            /* Dev cheat: a landing is just one more (free) death, and the
+             * same wave starts again from the top of the screen. */
+            kill_player(w);
+            spawn_formation(w);
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: instant game over. */
             w->lives     = 0;
@@ -468,11 +529,7 @@ void world_update(World *w, const Input *input, float dt)
         ground_free_enemies(w);
         if (w->phase_time >= PLAYER_DEAD_TIME) {
             if (w->lives > 0) {
-                float x = w->player.pos.x;
-                player_init(&w->player);
-                w->player.pos.x = x;                 /* respawn where you died */
-                w->player.prev_pos = w->player.pos;
-                w->player.invuln_timer = profile(w)->respawn_invuln;
+                respawn_player(w);
                 set_phase(w, PHASE_PLAYING);
             } else {
                 set_phase(w, PHASE_GAME_OVER);

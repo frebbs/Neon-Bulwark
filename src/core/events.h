@@ -60,6 +60,7 @@ typedef struct GameEvent {
     int   difficulty;   /* a Difficulty value */
     bool  flawless;     /* EVT_WAVE_CLEARED: no life lost during the wave */
     bool  perfect;      /* EVT_WAVE_CLEARED: no shot missed during the wave */
+    bool  cheated;      /* a dev cheat was used this game: achievements ignore the event */
 } GameEvent;
 
 /* --------------------------------------------------------------------------

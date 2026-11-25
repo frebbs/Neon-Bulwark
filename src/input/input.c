@@ -31,6 +31,12 @@ static const SDL_Scancode KEY_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_DOWN]       = { SDL_SCANCODE_DOWN,   SDL_SCANCODE_S },
     [ACTION_CONFIRM]    = { SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER },
     [ACTION_BACK]       = { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE },
+#ifdef NEON_DEV_CHEATS
+    /* Only in Debug builds: the preprocessor removes these two lines from
+     * Release builds before the compiler even sees them. */
+    [ACTION_DEV_LIVES]  = { SDL_SCANCODE_F9,     SDL_SCANCODE_UNKNOWN },
+    [ACTION_DEV_SKIP]   = { SDL_SCANCODE_F10,    SDL_SCANCODE_UNKNOWN },
+#endif
 };
 
 /* Gamepad buttons, using SDL's position-based names: SOUTH is the bottom face
@@ -45,6 +51,10 @@ static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] =
     [ACTION_DOWN]       = { SDL_GAMEPAD_BUTTON_DPAD_DOWN,  SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_CONFIRM]    = { SDL_GAMEPAD_BUTTON_SOUTH,      SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_BACK]       = { SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID },
+    /* No pad buttons for the dev cheats. These MUST be listed: a missing entry
+     * would be zero, and zero is SDL_GAMEPAD_BUTTON_SOUTH (the A button). */
+    [ACTION_DEV_LIVES]  = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_DEV_SKIP]   = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
 };
 
 /* Analog sticks rest slightly off-centre. Readings below this fraction of full

@@ -69,6 +69,10 @@ typedef struct World {
     bool   wave_life_lost;       /* a life was lost during this wave */
     int    wave_shots_missed;    /* player shots that flew off the top this wave */
 
+    /* Developer cheats (keys only in Debug builds, see states/play.c). */
+    bool   cheat_infinite_lives; /* dying never costs a life; landing restarts the wave */
+    bool   cheated;              /* a cheat was used this game: no hi-score, no achievements */
+
     /* What happened during the LAST world_update (cleared at its start), or
      * during world_init. The App dispatches these to its listeners (sounds,
      * achievements) after every tick: the rules never call them directly. */
@@ -79,6 +83,14 @@ typedef struct World {
  * game. 'difficulty' picks the DifficultyProfile used for the whole session.
  * hi_score starts at 0: the caller sets it (from the save file) if it has one. */
 void world_init(World *w, Uint64 seed, Difficulty difficulty);
+
+/* Developer cheats. Both mark the game as cheated (w->cheated), which stops
+ * the hi-score from being raised and makes the achievements ignore events.
+ * world_cheat_set_infinite_lives: turn infinite lives on or off.
+ * world_cheat_skip_wave: end the current wave at once and start the next one
+ * (no score, no "wave cleared" event). Does nothing on the game-over screen. */
+void world_cheat_set_infinite_lives(World *w, bool on);
+void world_cheat_skip_wave(World *w);
 
 /* Advances the game by exactly one fixed tick of 'dt' seconds. */
 void world_update(World *w, const Input *input, float dt);

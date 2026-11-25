@@ -204,6 +204,18 @@ if(NEON_SANITIZE)
     endforeach()
 endif()
 
+# --- Dev cheats ---------------------------------------------------------------
+# Debug builds get developer cheat keys (F9 infinite lives, F10 skip wave) for
+# testing later waves. Release builds never contain them: the key bindings and
+# the code that reacts to them are inside #ifdef NEON_DEV_CHEATS. The cheat
+# RULES themselves (world_cheat_*) are always compiled so the tests can use them.
+option(NEON_DEV_CHEATS "Enable developer cheat keys in Debug builds" ON)
+if(NEON_DEV_CHEATS)
+    foreach(target ${NEON_TARGETS})
+        target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:NEON_DEV_CHEATS=1>)
+    endforeach()
+endif()
+
 # Release builds: optimise fully.
 foreach(target ${NEON_TARGETS})
     target_compile_options(${target} PRIVATE $<$<CONFIG:Release>:-O2>)

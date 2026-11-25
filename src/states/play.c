@@ -31,6 +31,23 @@ static void play_update(App *app, float dt)
         return;
     }
 
+#ifdef NEON_DEV_CHEATS
+    /* Developer cheats (Debug builds only, see CMakeLists.txt). The App keeps
+     * the infinite-lives switch so it survives starting a new game; the World
+     * is told about it every tick. */
+    if (input_pressed(&app->input, ACTION_DEV_LIVES)) {
+        app->dev_infinite_lives = !app->dev_infinite_lives;
+        SDL_Log("Dev cheat: infinite lives %s", app->dev_infinite_lives ? "ON" : "OFF");
+    }
+    if (app->world.cheat_infinite_lives != app->dev_infinite_lives) {
+        world_cheat_set_infinite_lives(&app->world, app->dev_infinite_lives);
+    }
+    if (input_pressed(&app->input, ACTION_DEV_SKIP)) {
+        world_cheat_skip_wave(&app->world);
+        SDL_Log("Dev cheat: skipped to wave %d", app->world.wave);
+    }
+#endif
+
     world_update(&app->world, &app->input, dt);
     app_dispatch_events(app);
 }

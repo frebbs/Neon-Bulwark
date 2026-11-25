@@ -24,6 +24,11 @@ typedef enum Action {
     ACTION_DOWN,
     ACTION_CONFIRM,     /* Enter / Space / Z, pad A (south) */
     ACTION_BACK,        /* Esc / Backspace, pad B (east) */
+    /* Developer cheats (F9 / F10). They only have keys in Debug builds with
+     * NEON_DEV_CHEATS defined (see CMakeLists.txt); otherwise nothing is bound
+     * to them, so they can never be pressed. */
+    ACTION_DEV_LIVES,   /* toggle infinite lives */
+    ACTION_DEV_SKIP,    /* jump to the next wave */
     ACTION_COUNT
 } Action;
 

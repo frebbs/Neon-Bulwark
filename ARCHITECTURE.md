@@ -120,7 +120,7 @@ app_dispatch_events: event_bus_dispatch(bus, &world.events)
    then: achievements_pop_unlocked -> toast_push(name) -> save achievements.cfg if anything unlocked
 ~~~
 - Events emitted by the rules: `GAME_STARTED`, `WAVE_STARTED`, `WAVE_CLEARED` (`flawless` = no life lost in the wave, `perfect` = no shot missed), `SHOT_FIRED`, `SHOT_MISSED` (player shot left the top: alive count before - after `bullet_pool_update`), `ENEMY_FIRED` (value = shooter type), `ENEMY_KILLED` (value = EnemyType), `ENEMY_DAMAGED` (shield hit, sound `SFX_SHIELD_HIT`), `ENEMY_DIVE` (sound `SFX_DIVE`), `ENEMY_SPAWNED` (Splitling, silent), `ENEMY_ESCAPED` (Splitling grounded, fizzle sound), `SHOT_CLASH`, `BULLET_FIZZLE`, `PLAYER_HIT` (value 1 = invasion), `SCORE_CHANGED` (value = scaled points), `GAME_OVER` (once per game over).
-- Every event carries a snapshot (`wave`, `lives` after the event, `score`, `difficulty`), filled in by `emit()` / `make_event()` in `world.c`, so listeners never read the World.
+- Every event carries a snapshot (`wave`, `lives` after the event, `score`, `difficulty`, `cheated`), filled in by `emit()` / `make_event()` in `world.c`, so listeners never read the World. `achievements_listener` ignores events with `cheated` set.
 - `app_start_game` dispatches right after `world_init` (game started + wave 1). The World created in `app_init` is never dispatched (it's not a real game). During hit-stop `world_update` emits nothing.
 - Listeners are called in subscription order (sounds, then achievements). The bus stores BORROWED `ctx` pointers into `App`.
 - Particles, shake and hit-stop are still done directly by the rules: they are World state, drawn by `world_draw`.
@@ -169,6 +169,16 @@ PLAYING: player hit -> PLAYER_DEAD (1.6 s) -> PLAYING (2 s invulnerable) or GAME
 PLAYING: formation reaches the player's row -> GAME_OVER
 PLAYING: all enemies dead -> +100 x wave bonus -> WAVE_INTRO (next wave)
 GAME_OVER: after 1.2 s, FIRE pressed -> new game (hi-score kept); Esc is handled by the play state (back to the title)
+
+Dev cheats (`world_cheat_*`, always compiled so the tests can use them; only Debug builds have keys for them,
+handled in `states/play.c`):
+- `world_cheat_set_infinite_lives`: `kill_player` no longer takes a life; invaders landing count as a free
+  death and `spawn_formation` restarts the same wave. The App keeps the switch (`dev_infinite_lives`) so it
+  survives new games and re-applies it to the World every tick.
+- `world_cheat_skip_wave`: `start_wave` straight away (no score, no EVT_WAVE_CLEARED); from PLAYER_DEAD the
+  ship respawns first (lives at least 1). Does nothing on GAME_OVER.
+- Either sets `World.cheated` until the next new game: `add_score` stops raising `hi_score`, every event
+  carries `cheated`, and the HUD shows an orange "DEV" line.
 ~~~
 
 Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bullets vs enemy bullets & enemies -> wave-clear / invasion / enemy bullets vs player.
@@ -242,7 +252,7 @@ scene --down(threshold+Karis)--> bloom[0] --down--> bloom[1] ... bloom[N-1]   (e
 bloom[N-1] --up(tent, additive blend)--> bloom[N-2] ... --> bloom[0]
 composite: aces((scene + bloom[0] * strength) * exposure) -> swapchain, letterbox viewport, bars cleared black
 ~~~
-Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. Bloom ("glow") and the CRT look are switched in the settings screen. CRT (in `composite.frag`): chromatic aberration growing towards the edges, scanlines every 3 output pixels (count passed as a uniform), vignette.
+Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. Bloom ("glow") and the CRT look are switched in the settings screen. CRT (in `composite.frag`): chromatic aberration growing towards the edges up to 2 output pixels (measured in pixels via the `texel` uniform, so 4K gets the same thin fringe as 1080p; a fraction of the image made it twice as wide at 4K and looked blurry), scanlines every 3 output pixels (count passed as a uniform), vignette.
 - `renderer_set_offset` adds an offset to every vertex pushed afterwards (screen shake); `renderer_begin_frame` resets it.
 - `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
@@ -273,7 +283,7 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 - `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan). A missing .ogg / .wav fails cleanly (nothing allocated); every shipped music loop decodes to 10 s - 2 min of audible, unclipped 48 kHz audio.
 - Asset fallback (manual check): with `build/assets` moved away, every image logs "not loaded" and the game draws vectors.
 - Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; `world_init` emits `GAME_STARTED` then `WAVE_STARTED` (wave 1).
-- New enemies (`test_new_enemies`): Shielded takes 2 damaging hits then dies; a Splitter makes exactly 2 Splitlings that later fizzle at the ground; a launched Diver dives low and returns to its slot; Gunners fire angled shots. `test_late_waves` starts sessions on waves 2-9 (Hard) and checks the enemy count against events every tick.
+- New enemies (`test_new_enemies`): Shielded takes 2 damaging hits then dies; a Splitter makes exactly 2 Splitlings that later fizzle at the ground; a launched Diver dives low and returns to its slot; Gunners fire angled shots. `test_late_waves` starts sessions on waves 2-9 (Hard) and checks the enemy count against events every tick. `test_cheats`: 3 minutes of standing still with infinite lives (several deaths and a landing) keep the lives and never reach game over; wave skips give no score and no WAVE_CLEARED; a cheated game never raises the hi-score; a new game is clean.
 - Events (in the `test_world` session): every tick, the change in living enemies equals spawned - killed - escaped events, the `SCORE_CHANGED` values add up to the score change, `WAVE_CLEARED` reports the wave just cleared, exactly one `GAME_OVER` per game over, and no event is ever dropped.
 - `tests/test_achievements.c` (ctest `achievements`): queue overflow, two listeners with their own ctx, event names round trip; event -> sound mapping (and silent events); definition parsing (defaults, filters, broken entries skipped); unlocking (lifetime count, cap, unlock once, per-game reset, wave / difficulty / flawless / lives / score filters); progress text round trip, junk tolerance, clamping, real file write + read; the shipped `data/achievements.txt` loads all 15; a 5-minute headless bot game through a real bus unlocks first blood and wave 1, reports each unlock once, and not Insane-only ones.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
@@ -286,6 +296,7 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 
 - CMake, C17, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes` on all targets.
 - Debug: `-fsanitize=address,undefined` (option `NEON_SANITIZE`). Release: `-O2`.
+- Debug: `NEON_DEV_CHEATS=1` (option `NEON_DEV_CHEATS`, default ON) binds F9 / F10 to `ACTION_DEV_LIVES` / `ACTION_DEV_SKIP`. Release builds have no bindings and no handling code.
 - `neon_core` links `m` (libm) for stb_vorbis. Third-party code is compiled inside our .c files with its warnings silenced by `#pragma GCC diagnostic`, so our strict flags still apply to our own code.
 - `glslc` compiles shaders via `add_custom_command`, so editing a shader rebuilds it.
 - `compile_commands.json` is exported (symlinked at the repo root for clangd, and git-ignored).

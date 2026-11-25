@@ -13,6 +13,7 @@ static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
 /* Kept below 1.0: neon_line doubles it, and near-white text bloomed too much. */
 static const Color VALUE  = { 0.35f, 0.75f, 0.9f, 1.0f };
 static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
+static const Color CHEAT  = { 1.0f, 0.55f, 0.1f, 0.9f };   /* orange: stands out from the cyan HUD */
 
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
@@ -36,6 +37,12 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     font_draw_text(r, text, vec2((float)GAME_WIDTH - 40.0f, 24.0f), 20.0f, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
         player_draw_icon(r, art, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
+    }
+
+    /* Dev cheats: say so, so a cheated run is never mistaken for a real one. */
+    if (w->cheated) {
+        const char *label = w->cheat_infinite_lives ? "DEV: INFINITE LIVES" : "DEV: CHEATED";
+        font_draw_text(r, label, vec2(center_x, 100.0f), 18.0f, FONT_ALIGN_CENTER, CHEAT);
     }
 
     /* Centre-screen banners, depending on the phase. */
