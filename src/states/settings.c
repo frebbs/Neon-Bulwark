@@ -13,7 +13,7 @@
 
 enum {
     ITEM_GRAPHICS, ITEM_BACKGROUND, ITEM_BLOOM, ITEM_CRT, ITEM_SHAKE,
-    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_BACK, ITEM_COUNT
+    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_CONTROLS, ITEM_BACK, ITEM_COUNT
 };
 
 static const Color HEADING    = { 1.0f, 0.25f, 0.8f, 1.0f };
@@ -85,6 +85,11 @@ static void settings_update(App *app, float dt)
             leave(app);
             return;
         }
+        if (m->selected == ITEM_CONTROLS) {
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_CONTROLS);
+            return;
+        }
         change(app, m->selected, 0);
         break;
     case MENU_EVENT_BACK:
@@ -121,6 +126,7 @@ static void settings_draw(App *app, float alpha)
         [ITEM_MASTER_VOLUME] = { "VOLUME",        NULL, s->master_volume, SAVE_VOLUME_STEPS },
         [ITEM_MUSIC_VOLUME]  = { "MUSIC",         NULL, s->music_volume, SAVE_VOLUME_STEPS },
         [ITEM_FULLSCREEN]    = { "FULLSCREEN",    on_off(s->fullscreen), 0, 0 },
+        [ITEM_CONTROLS]      = { "CONTROLS",      NULL, 0, 0 },
         [ITEM_BACK]          = { "BACK",          NULL, 0, 0 },
     };
     menu_draw(&app->settings_menu, r, items, 260.0f, 900.0f, app->ui_time);

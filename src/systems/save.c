@@ -66,6 +66,28 @@ static void hiscore_key(int mode, int difficulty, char *out, size_t size)
     SDL_snprintf(out, size, "hiscore_%s%s", MODE_KEYS[mode], DIFFICULTY_KEYS[difficulty]);
 }
 
+/* Key binding names in the file (M10): "key_<name>_<slot 1 or 2>", e.g.
+ * "key_fire_1 = 44". The value is an SDL scancode (a number for a physical
+ * key position; 44 = Space); 0 = empty. Only rebindable actions appear. */
+static const char *bind_name(Action a)
+{
+    switch (a) {
+    case ACTION_MOVE_LEFT:  return "move_left";
+    case ACTION_MOVE_RIGHT: return "move_right";
+    case ACTION_FIRE:       return "fire";
+    case ACTION_USE:        return "use";
+    case ACTION_SLOT_PREV:  return "slot_prev";
+    case ACTION_SLOT_NEXT:  return "slot_next";
+    case ACTION_MENU:       return "pause";
+    default:                return NULL;   /* not rebindable: never saved */
+    }
+}
+
+static void bind_key_name(Action a, int slot, char *out, size_t size)
+{
+    SDL_snprintf(out, size, "key_%s_%d", bind_name(a), slot + 1);
+}
+
 /* Hi-scores are capped so a hand-edited file can't overflow an int later. */
 #define SAVE_MAX_SCORE 999999999
 
@@ -84,6 +106,11 @@ void save_defaults(SaveData *data)
         .master_volume = 8,
         .music_volume  = 5,
     };
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            data->settings.keys[a][b] = (int)input_default_key((Action)a, b);
+        }
+    }
 }
 
 static void apply_key(SaveData *data, const char *key, long value)
@@ -112,6 +139,20 @@ static void apply_key(SaveData *data, const char *key, long value)
                 data->hi_scores[m][d] = (int)SDL_clamp(value, 0L, (long)SAVE_MAX_SCORE);
                 return;
             }
+        }
+    }
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (bind_name((Action)a) == NULL) continue;
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            char name[48];
+            bind_key_name((Action)a, b, name, sizeof name);
+            if (SDL_strcmp(key, name) != 0) continue;
+            /* A key that can't be bound (Esc, out of range...) keeps the
+             * default; 0 means "left empty on purpose". */
+            if (value == 0 || input_key_bindable((SDL_Scancode)value)) {
+                data->settings.keys[a][b] = (int)value;
+            }
+            return;
         }
     }
     /* Unknown key: ignored (maybe a newer version wrote it). */
@@ -159,6 +200,14 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
             char name[48];
             hiscore_key(m, d, name, sizeof name);
             APPEND("%s = %d\n", name, data->hi_scores[m][d]);
+        }
+    }
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (bind_name((Action)a) == NULL) continue;
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            char name[48];
+            bind_key_name((Action)a, b, name, sizeof name);
+            APPEND("%s = %d\n", name, data->settings.keys[a][b]);
         }
     }
 #undef APPEND

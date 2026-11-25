@@ -14,7 +14,7 @@
 #include "render/font.h"
 #include "render/neon.h"
 
-enum { ITEM_START, ITEM_MODE, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_ACHIEVEMENTS, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_START, ITEM_MODE, ITEM_DIFFICULTY, ITEM_HELP, ITEM_SETTINGS, ITEM_ACHIEVEMENTS, ITEM_QUIT, ITEM_COUNT };
 
 /* How many modes the title offers. Daily comes in a later M8 stage (with its
  * own "best of the day" scores); until then only Classic and Endless. */
@@ -80,6 +80,10 @@ static void title_update(App *app, float dt)
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_SETTINGS);
             return;
+        case ITEM_HELP:
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_HELP);
+            break;
         case ITEM_ACHIEVEMENTS:
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_ACHIEVEMENTS);
@@ -111,11 +115,11 @@ static void title_draw(App *app, float alpha)
 
     world_draw_backdrop(r, &app->art, app->ui_ticks);
 
-    font_draw_text(r, "NEON INVADERS", vec2(cx, 150.0f), 130.0f, FONT_ALIGN_CENTER,
+    font_draw_text(r, "NEON INVADERS", vec2(cx, 115.0f), 130.0f, FONT_ALIGN_CENTER,
                    color_scale(TITLE_COLOR, 1.3f));
     float w = font_text_width("NEON INVADERS", 130.0f) * 0.5f;
-    neon_line(r, vec2(cx - w, 320.0f), vec2(cx + w, 320.0f), 3.0f, TITLE_COLOR);
-    font_draw_text(r, "HOLD THE LINE", vec2(cx, 345.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    neon_line(r, vec2(cx - w, 285.0f), vec2(cx + w, 285.0f), 3.0f, TITLE_COLOR);
+    font_draw_text(r, "HOLD THE LINE", vec2(cx, 308.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     const Difficulty d = (Difficulty)app->save.settings.difficulty;
     const GameMode mode = (GameMode)app->save.settings.mode;
@@ -133,16 +137,20 @@ static void title_draw(App *app, float alpha)
         [ITEM_START]      = { .label = "START GAME" },
         [ITEM_MODE]       = { .label = "MODE", .value = mode_text },
         [ITEM_DIFFICULTY] = { .label = "DIFFICULTY", .value = diff_text },
+        [ITEM_HELP]       = { .label = "HOW TO PLAY" },
         [ITEM_SETTINGS]   = { .label = "SETTINGS" },
         [ITEM_ACHIEVEMENTS] = { .label = "ACHIEVEMENTS", .value = ach_text },
         [ITEM_QUIT]       = { .label = "QUIT" },
     };
-    menu_draw(&app->title_menu, r, items, 440.0f, 860.0f, app->ui_time);
+    /* 7 rows of 74 units (M10 added HOW TO PLAY): the title moved up 35 and
+     * the menu starts at 400, so the last row ends near 885, clear of the
+     * hi-score line (930), and the first sits clear of the subtitle. */
+    menu_draw(&app->title_menu, r, items, 400.0f, 860.0f, app->ui_time);
 
     char hi_text[64];
     snprintf(hi_text, sizeof hi_text, "HI SCORE %s %s  %07d", game_mode_name(mode),
              difficulty_profile(d)->name, app->save.hi_scores[mode][d]);
-    font_draw_text(r, hi_text, vec2(cx, 905.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, hi_text, vec2(cx, 930.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

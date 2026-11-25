@@ -35,6 +35,8 @@ typedef enum StateId {
     STATE_PAUSE,
     STATE_SETTINGS,
     STATE_ACHIEVEMENTS,
+    STATE_CONTROLS,       /* M10: key rebinding (from settings) */
+    STATE_HELP,           /* M10: how to play (from the title) */
     STATE_COUNT
 } StateId;
 
@@ -61,6 +63,8 @@ extern const StateDef STATE_DEF_PLAY;
 extern const StateDef STATE_DEF_PAUSE;
 extern const StateDef STATE_DEF_SETTINGS;
 extern const StateDef STATE_DEF_ACHIEVEMENTS;
+extern const StateDef STATE_DEF_CONTROLS;
+extern const StateDef STATE_DEF_HELP;
 
 /* Stack operations. They call the new top state's 'enter'. Call them from
  * a state's update and return straight after: the stack has changed.

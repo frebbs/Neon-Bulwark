@@ -7,7 +7,7 @@
 #include <string.h>   /* memset */
 #include "core/math.h"
 
-enum { BINDINGS_PER_ACTION = 2 };
+enum { BINDINGS_PER_ACTION = INPUT_KEYS_PER_ACTION };
 
 /* Binding tables: which keys or buttons trigger each action.
  *
@@ -22,7 +22,7 @@ enum { BINDINGS_PER_ACTION = 2 };
  *
  * Scancodes are PHYSICAL key positions, so WASD stays in the same place on
  * AZERTY or Dvorak keyboards. */
-static const SDL_Scancode KEY_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
+static const SDL_Scancode DEFAULT_KEYS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_MOVE_LEFT]  = { SDL_SCANCODE_LEFT,   SDL_SCANCODE_A },
     [ACTION_MOVE_RIGHT] = { SDL_SCANCODE_RIGHT,  SDL_SCANCODE_D },
     [ACTION_FIRE]       = { SDL_SCANCODE_SPACE,  SDL_SCANCODE_Z },
@@ -34,6 +34,8 @@ static const SDL_Scancode KEY_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_USE]        = { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_X },
     [ACTION_SLOT_PREV]  = { SDL_SCANCODE_Q,      SDL_SCANCODE_UNKNOWN },
     [ACTION_SLOT_NEXT]  = { SDL_SCANCODE_E,      SDL_SCANCODE_UNKNOWN },
+    [ACTION_MENU_LEFT]  = { SDL_SCANCODE_LEFT,   SDL_SCANCODE_UNKNOWN },
+    [ACTION_MENU_RIGHT] = { SDL_SCANCODE_RIGHT,  SDL_SCANCODE_UNKNOWN },
 #ifdef NEON_DEV_CHEATS
     /* Only in Debug builds: the preprocessor removes these two lines from
      * Release builds before the compiler even sees them. */
@@ -58,6 +60,8 @@ static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] =
     [ACTION_USE]        = { SDL_GAMEPAD_BUTTON_WEST,       SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_SLOT_PREV]  = { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_SLOT_NEXT]  = { SDL_GAMEPAD_BUTTON_NORTH,      SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_MENU_LEFT]  = { SDL_GAMEPAD_BUTTON_DPAD_LEFT,  SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_MENU_RIGHT] = { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_INVALID },
     /* No pad buttons for the dev cheats. These MUST be listed: a missing entry
      * would be zero, and zero is SDL_GAMEPAD_BUTTON_SOUTH (the A button). */
     [ACTION_DEV_LIVES]  = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
@@ -71,6 +75,7 @@ static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] =
 void input_init(Input *input)
 {
     memset(input, 0, sizeof *input);
+    input_reset_keys(input);
     /* We don't need to open gamepads here. SDL sends an
      * SDL_EVENT_GAMEPAD_ADDED event for every pad that's already plugged
      * in at start-up, and input_handle_event opens them. */
@@ -91,7 +96,7 @@ static void latch_key(Input *input, SDL_Scancode key)
 {
     for (int a = 0; a < ACTION_COUNT; a++) {
         for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
-            if (KEY_BINDINGS[a][b] == key && key != SDL_SCANCODE_UNKNOWN) {
+            if (input->keys[a][b] == key && key != SDL_SCANCODE_UNKNOWN) {
                 input->latched[a] = true;
             }
         }
@@ -115,6 +120,7 @@ void input_handle_event(Input *input, const SDL_Event *event)
      * ignore those (event->key.repeat), so holding a key isn't a stream of presses. */
     if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) {
         latch_key(input, event->key.scancode);
+        input->last_key = event->key.scancode;   /* for the controls screen */
         return;
     }
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
@@ -177,7 +183,7 @@ void input_update(Input *input)
 
         bool down = false;
         for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
-            SDL_Scancode key = KEY_BINDINGS[a][b];
+            SDL_Scancode key = input->keys[a][b];   /* the player's binding (M10) */
             if (key != SDL_SCANCODE_UNKNOWN && keys[key]) {   /* keys[key]: index the array */
                 down = true;
             }
@@ -225,6 +231,19 @@ void input_update(Input *input)
         }
     }
     input->move_y = clampf(move_v, -1.0f, 1.0f);
+
+    /* Menu left/right: the FIXED menu keys (arrows, d-pad), or the stick. */
+    float menu = 0.0f;
+    if (input->down[ACTION_MENU_LEFT])  menu -= 1.0f;
+    if (input->down[ACTION_MENU_RIGHT]) menu += 1.0f;
+    for (int p = 0; p < INPUT_MAX_GAMEPADS; p++) {
+        if (input->gamepads[p] == NULL) continue;
+        float stick = read_stick(input->gamepads[p], SDL_GAMEPAD_AXIS_LEFTX);
+        if (SDL_fabsf(stick) > SDL_fabsf(menu)) {
+            menu = stick;
+        }
+    }
+    input->menu_x = clampf(menu, -1.0f, 1.0f);
 }
 
 bool input_down(const Input *input, Action action)
@@ -236,4 +255,92 @@ bool input_pressed(const Input *input, Action action)
 {
     /* Computed in input_update: newly down this tick, or tapped since the last one. */
     return input->pressed[action];
+}
+
+/* ---------------------------------------------------------------------------
+ * Key rebinding (M10)
+ * --------------------------------------------------------------------------- */
+
+SDL_Scancode input_default_key(Action action, int slot)
+{
+    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDINGS_PER_ACTION) {
+        return SDL_SCANCODE_UNKNOWN;
+    }
+    return DEFAULT_KEYS[action][slot];
+}
+
+void input_reset_keys(Input *input)
+{
+    /* The whole 2D array is one block: copy it in one go. sizeof on the
+     * array (not a pointer) gives its full size in bytes. */
+    memcpy(input->keys, DEFAULT_KEYS, sizeof input->keys);
+}
+
+bool input_action_rebindable(Action action)
+{
+    switch (action) {
+    case ACTION_MOVE_LEFT: case ACTION_MOVE_RIGHT: case ACTION_FIRE:
+    case ACTION_USE: case ACTION_SLOT_PREV: case ACTION_SLOT_NEXT: case ACTION_MENU:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool input_key_bindable(SDL_Scancode key)
+{
+    switch (key) {
+    case SDL_SCANCODE_UNKNOWN:
+    case SDL_SCANCODE_ESCAPE:      /* always "back" / pause */
+    case SDL_SCANCODE_RETURN:      /* always "confirm" */
+    case SDL_SCANCODE_KP_ENTER:
+    case SDL_SCANCODE_BACKSPACE:   /* clears a binding on the controls screen */
+    case SDL_SCANCODE_F9:          /* dev cheats */
+    case SDL_SCANCODE_F10:
+        return false;
+    default:
+        return key > SDL_SCANCODE_UNKNOWN && key < SDL_SCANCODE_COUNT;
+    }
+}
+
+bool input_bind_key(Input *input, Action action, int slot, SDL_Scancode key)
+{
+    if (!input_action_rebindable(action) || slot < 0 || slot >= BINDINGS_PER_ACTION) {
+        return false;
+    }
+    if (key != SDL_SCANCODE_UNKNOWN && !input_key_bindable(key)) {
+        return false;
+    }
+    /* A key does one thing: take it away from every other rebindable slot. */
+    if (key != SDL_SCANCODE_UNKNOWN) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (!input_action_rebindable((Action)a)) continue;
+            for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+                if (input->keys[a][b] == key) input->keys[a][b] = SDL_SCANCODE_UNKNOWN;
+            }
+        }
+    }
+    input->keys[action][slot] = key;
+    return true;
+}
+
+const char *input_action_label(Action action)
+{
+    switch (action) {
+    case ACTION_MOVE_LEFT:  return "MOVE LEFT";
+    case ACTION_MOVE_RIGHT: return "MOVE RIGHT";
+    case ACTION_FIRE:       return "FIRE";
+    case ACTION_USE:        return "USE SPECIAL";
+    case ACTION_SLOT_PREV:  return "SLOT LEFT";
+    case ACTION_SLOT_NEXT:  return "SLOT RIGHT";
+    case ACTION_MENU:       return "PAUSE";
+    default:                return "";
+    }
+}
+
+SDL_Scancode input_take_key(Input *input)
+{
+    SDL_Scancode key = input->last_key;
+    input->last_key = SDL_SCANCODE_UNKNOWN;
+    return key;
 }

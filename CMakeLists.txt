@@ -84,6 +84,8 @@ add_library(neon_core STATIC
         src/states/pause.c
         src/states/settings.c
         src/states/achievements.c
+        src/states/controls.c
+        src/states/help.c
         src/audio/sfx.c
         src/audio/audio.c
         src/audio/music.c

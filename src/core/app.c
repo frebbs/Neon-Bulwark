@@ -356,6 +356,14 @@ void app_apply_settings(App *app)
 {
     const Settings *s = &app->save.settings;
 
+    /* Key bindings (M10): the rebindable actions take the saved keys. */
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (!input_action_rebindable((Action)a)) continue;
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            app->input.keys[a][b] = (SDL_Scancode)s->keys[a][b];
+        }
+    }
+
     app->art.sprites_enabled               = s->sprites;
     app->art.background_enabled            = s->background;
     app->renderer.postfx.bloom_enabled     = s->bloom;

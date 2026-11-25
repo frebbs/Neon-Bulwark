@@ -33,6 +33,11 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
+Keyboard keys for moving, firing, the special slots and pause can be changed in **Settings >
+Controls** (two keys per action; a key used elsewhere moves over; Backspace empties a slot). The
+menu keys (arrows, Enter, Esc) always work, and gamepad buttons are fixed. **How to play** on the
+title screen explains enemies, power-ups, specials, bonuses and bosses.
+
 **Developer cheats (Debug builds only)**, for testing later waves. Release builds don't contain
 them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 

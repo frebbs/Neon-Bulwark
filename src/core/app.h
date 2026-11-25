@@ -71,6 +71,10 @@ typedef struct App {
     Menu           settings_menu;
     Menu           achievements_menu;
     int            achievements_scroll;   /* first row shown on the achievements screen */
+    Menu           controls_menu;          /* M10: the controls screen */
+    int            controls_slot;          /* which of the two key slots is selected */
+    bool           controls_listening;     /* waiting for the new key */
+    int            help_page;              /* M10: the how-to-play page shown */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
 

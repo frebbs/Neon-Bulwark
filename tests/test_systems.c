@@ -178,15 +178,73 @@ static void test_menu(void)
     /* Left / right report events without moving the selection. */
     menu_input(&in, 0.0f, ACTION_COUNT);
     menu_update(&m, &in, dt);
-    in.move_x = 1.0f;
+    in.menu_x = 1.0f;   /* menus read the fixed menu keys (M10), not the rebindable move keys */
     CHECK(menu_update(&m, &in, dt) == MENU_EVENT_RIGHT);
     CHECK(m.selected == 0);
+}
+
+/* M10 key rebinding: the rules, the save round trip, and a real key event. */
+static void test_key_bindings(void)
+{
+    Input in;
+    input_init(&in);
+    CHECK(in.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE && in.keys[ACTION_USE][1] == SDL_SCANCODE_X);
+
+    /* X moves from USE to FIRE: a key does one thing. */
+    CHECK(input_bind_key(&in, ACTION_FIRE, 1, SDL_SCANCODE_X));
+    CHECK(in.keys[ACTION_FIRE][1] == SDL_SCANCODE_X && in.keys[ACTION_USE][1] == SDL_SCANCODE_UNKNOWN);
+    /* Menu keys can't be bound, and menu actions can't be rebound. */
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 0, SDL_SCANCODE_ESCAPE));
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 0, SDL_SCANCODE_RETURN));
+    CHECK(!input_bind_key(&in, ACTION_UP, 0, SDL_SCANCODE_J));
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 2, SDL_SCANCODE_J));   /* no third slot */
+    CHECK(in.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE);
+    /* Rebinding move never touches the menu keys (arrows stay menu left/right). */
+    CHECK(input_bind_key(&in, ACTION_MOVE_LEFT, 0, SDL_SCANCODE_J));
+    CHECK(in.keys[ACTION_MENU_LEFT][0] == SDL_SCANCODE_LEFT);
+    /* 0 empties a slot. */
+    CHECK(input_bind_key(&in, ACTION_MOVE_LEFT, 1, SDL_SCANCODE_UNKNOWN) && in.keys[ACTION_MOVE_LEFT][1] == 0);
+
+    /* A real key-down event: J now means MOVE LEFT, the old Left arrow doesn't. */
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_KEY_DOWN;
+    ev.key.scancode = SDL_SCANCODE_J;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_MOVE_LEFT] && in.last_key == SDL_SCANCODE_J);
+    CHECK(input_take_key(&in) == SDL_SCANCODE_J && input_take_key(&in) == SDL_SCANCODE_UNKNOWN);
+    SDL_zero(in.latched);
+    ev.key.scancode = SDL_SCANCODE_LEFT;
+    input_handle_event(&in, &ev);
+    CHECK(!in.latched[ACTION_MOVE_LEFT] && in.latched[ACTION_MENU_LEFT]);
+
+    input_reset_keys(&in);
+    CHECK(in.keys[ACTION_MOVE_LEFT][0] == SDL_SCANCODE_LEFT && in.keys[ACTION_USE][1] == SDL_SCANCODE_X);
+
+    /* Saved and loaded: defaults, a change, an empty slot, a bad value. */
+    SaveData a, b;
+    save_defaults(&a);
+    CHECK(a.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE);
+    a.settings.keys[ACTION_FIRE][0] = SDL_SCANCODE_J;
+    a.settings.keys[ACTION_USE][1]  = 0;
+    char text[4096];
+    CHECK(save_format(&a, text, sizeof text) > 0);
+    CHECK(SDL_strstr(text, "key_fire_1 = 13") != NULL);   /* SDL_SCANCODE_J is 13 */
+    save_defaults(&b);
+    save_parse(&b, text);
+    CHECK(b.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_J && b.settings.keys[ACTION_USE][1] == 0);
+    CHECK(b.settings.keys[ACTION_MOVE_RIGHT][0] == SDL_SCANCODE_RIGHT);
+    save_defaults(&b);
+    save_parse(&b, "key_fire_1 = 41\nkey_fire_2 = 99999\nkey_up_1 = 13\n");   /* Esc, nonsense, not rebindable */
+    CHECK(b.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE && b.settings.keys[ACTION_FIRE][1] == SDL_SCANCODE_Z);
+    CHECK(b.settings.keys[ACTION_UP][0] == SDL_SCANCODE_UP);
 }
 
 int main(void)
 {
     printf("test_systems\n");
     test_save_round_trip();
+    test_key_bindings();
     test_save_tolerant();
     test_save_file();
     test_menu();
