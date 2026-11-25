@@ -33,6 +33,19 @@ typedef enum ArtId {
     ART_BOSS_HELIX,
     ART_BOSS_STINGER,
     ART_BOSS_BASTION,
+    /* M9 power-ups: one icon per PickupType, IN PickupType ORDER (pickup.c
+     * finds a type's icon as ART_PU_RAPID + type). */
+    ART_PU_RAPID,
+    ART_PU_SPREAD,
+    ART_PU_LASER,
+    ART_PU_SHIELD,
+    ART_PU_DRONES,
+    ART_PU_BOMB,
+    ART_PU_SLOWMO,
+    ART_PU_REPAIR,
+    ART_PU_ONEUP,
+    ART_PU_MEDAL,
+    ART_CARRIER,     /* the bonus carrier's hull, side view */
     ART_NEBULA,      /* full-screen background layer under the starfield */
     ART_COUNT
 } ArtId;

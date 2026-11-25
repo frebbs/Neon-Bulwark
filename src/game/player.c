@@ -6,20 +6,88 @@
 
 #include <string.h>
 #include "core/config.h"
+#include "render/neon.h"
 
 /* Tuning values. These will move to data files and difficulty profiles later. */
+#define DRONE_OFFSET_X        78.0f    /* drones fly this far either side of the ship */
+#define DRONE_FOLLOW          10.0f    /* how quickly they catch up (higher = tighter) */
+#define DRONE_FIRE_INTERVAL    0.55f   /* seconds between two drone volleys */
+#define DRONE_SHOT_SPEED    1400.0f
+#define DRONE_MAX_SHOTS        6       /* drone shots on screen at once */
 #define PLAYER_SPEED          900.0f   /* units per second                     */
 #define PLAYER_HALF_WIDTH      44.0f   /* keeps the ship fully on screen       */
 #define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
-#define PLAYER_FIRE_COOLDOWN    0.18f  /* minimum seconds between shots            */
-#define PLAYER_MAX_SHOTS        3      /* player bullets allowed on screen at once */
-#define PLAYER_BULLET_SPEED  1500.0f
 
 void player_init(Player *p)
 {
     memset(p, 0, sizeof *p);
     p->pos      = vec2((float)GAME_WIDTH * 0.5f, PLAYER_Y);
     p->prev_pos = p->pos;
+    p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
+    p->weapon_level = 1;
+    p->mods = (PlayerMods){ .speed = 1.0f, .cooldown = 1.0f, .extra_shots = 0, .duration = 1.0f };
+}
+
+void player_launch_drones(Player *p)
+{
+    if (p->drone_time <= 0.0f) {
+        /* New drones start on the ship and glide out to their places. */
+        for (int i = 0; i < PLAYER_DRONES; i++) {
+            p->drone_pos[i]  = p->pos;
+            p->drone_prev[i] = p->pos;
+        }
+        p->drone_cooldown = 0.3f;
+    }
+    p->drone_time = DRONE_TIME * p->mods.duration;
+}
+
+/* Where drone 'i' wants to be: beside the ship, a little lower. */
+static Vec2 drone_home(const Player *p, int i)
+{
+    float side = (i == 0) ? -1.0f : 1.0f;
+    return vec2(p->pos.x + side * DRONE_OFFSET_X, p->pos.y + 10.0f);
+}
+
+/* Moves the drones after the ship and lets them fire. */
+static void update_drones(Player *p, BulletPool *bullets, float dt)
+{
+    if (p->drone_time <= 0.0f) return;
+    /* "Exponential smoothing": move a fixed FRACTION of the way to the
+     * target each tick, so they lag behind the ship and catch up smoothly.
+     * 1 - e^(-k dt) makes that fraction the same at any tick rate. */
+    float follow = 1.0f - SDL_expf(-DRONE_FOLLOW * dt);
+    for (int i = 0; i < PLAYER_DRONES; i++) {
+        p->drone_prev[i] = p->drone_pos[i];
+        p->drone_pos[i]  = vec2_lerp(p->drone_pos[i], drone_home(p, i), follow);
+    }
+    if (bullets == NULL) return;   /* not allowed to fire (wave intro): time stands still too */
+    p->drone_time     -= dt;
+    p->drone_cooldown -= dt;
+    if (p->drone_cooldown <= 0.0f && bullet_pool_count_kind(bullets, BULLET_DRONE) <= DRONE_MAX_SHOTS - PLAYER_DRONES) {
+        p->drone_cooldown = DRONE_FIRE_INTERVAL;
+        for (int i = 0; i < PLAYER_DRONES; i++) {
+            Bullet *b = bullet_spawn(bullets, vec2(p->drone_pos[i].x, p->drone_pos[i].y - 16.0f),
+                                     vec2(0.0f, -DRONE_SHOT_SPEED));
+            if (b == NULL) break;
+            b->kind        = BULLET_DRONE;
+            b->counts_miss = false;   /* the drones' misses aren't the player's */
+        }
+    }
+    if (p->drone_time <= 0.0f) p->drone_time = 0.0f;
+}
+
+void player_give_weapon(Player *p, WeaponType weapon)
+{
+    if (weapon <= WEAPON_BASIC || weapon >= WEAPON_COUNT) {
+        return;   /* not a power-up weapon: nothing to give */
+    }
+    if (p->weapon == weapon) {
+        p->weapon_level = SDL_min(p->weapon_level + 1, WEAPON_MAX_LEVEL);
+    } else {
+        p->weapon       = weapon;
+        p->weapon_level = 1;
+    }
+    p->weapon_time = WEAPON_TIME * p->mods.duration;
 }
 
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
@@ -31,22 +99,36 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     }
 
     /* Movement: analog-friendly, since move_x can be anywhere from -1 to +1. */
-    p->pos.x += input->move_x * PLAYER_SPEED * dt;
+    p->pos.x += input->move_x * PLAYER_SPEED * p->mods.speed * dt;
     p->pos.x  = clampf(p->pos.x, PLAYER_HALF_WIDTH, (float)GAME_WIDTH - PLAYER_HALF_WIDTH);
 
-    /* Firing: one shot per button PRESS (holding does nothing extra), with a
-     * short cooldown and a cap on shots in flight, so every shot counts.
-     * Rapid fire is planned as a power-up. */
+    update_drones(p, bullets, dt);
+
+    /* A power-up weapon runs down only while firing is allowed
+     * ('bullets' not NULL), then it's back to the basic gun. */
+    if (bullets != NULL && p->weapon != WEAPON_BASIC) {
+        p->weapon_time -= dt;
+        if (p->weapon_time <= 0.0f) {
+            p->weapon       = WEAPON_BASIC;
+            p->weapon_level = 1;
+            p->weapon_time  = 0.0f;
+        }
+    }
+
+    /* Firing. The basic gun fires once per button PRESS (holding does
+     * nothing extra), with a short cooldown and a cap on shots in flight,
+     * so every shot counts. Auto-fire weapons (rapid fire) keep firing
+     * while the button is HELD. The numbers come from the weapon table. */
     if (p->fire_cooldown > 0.0f) {
         p->fire_cooldown -= dt;
     }
-    if (bullets != NULL && input_pressed(input, ACTION_FIRE) && p->fire_cooldown <= 0.0f &&
-        bullet_pool_count(bullets) < PLAYER_MAX_SHOTS) {
+    const WeaponLevel *lv = weapon_level(p->weapon, p->weapon_level);
+    bool trigger = lv->auto_fire ? input_down(input, ACTION_FIRE) : input_pressed(input, ACTION_FIRE);
+    if (bullets != NULL && trigger && p->fire_cooldown <= 0.0f) {
         Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
-        /* We don't need the returned pointer here; if the pool is full,
-         * bullet_spawn returns NULL and nothing happens. */
-        if (bullet_spawn(bullets, muzzle, vec2(0.0f, -PLAYER_BULLET_SPEED)) != NULL) {
-            p->fire_cooldown = PLAYER_FIRE_COOLDOWN;
+        int extra = (p->weapon == WEAPON_BASIC) ? p->mods.extra_shots : 0;
+        if (weapon_fire(p->weapon, p->weapon_level, bullets, muzzle, extra) > 0) {
+            p->fire_cooldown = lv->cooldown * p->mods.cooldown;
             return true;
         }
     }
@@ -77,6 +159,35 @@ static Vec2 ship_sprite_size(const Texture *tex, float scale)
     return vec2(w, h);
 }
 
+/* The shield bubble round the ship and the two drones (M9 stage 2), drawn
+ * as vectors: a shimmering ring of 24 segments and small diamonds. */
+static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
+{
+    if (p->shield) {
+        const Color blue = { 0.35f, 0.55f, 1.0f, 0.55f + 0.2f * SDL_sinf(p->anim_time * 6.0f) };
+        enum { SEGMENTS = 24 };
+        for (int i = 0; i < SEGMENTS; i++) {
+            float a0 = (float)i / (float)SEGMENTS * 2.0f * SDL_PI_F, a1 = (float)(i + 1) / (float)SEGMENTS * 2.0f * SDL_PI_F;
+            /* An ellipse (wider than tall) hugging the ship. */
+            Vec2 p0 = vec2(o.x + SDL_cosf(a0) * 64.0f, o.y - 4.0f + SDL_sinf(a0) * 52.0f);
+            Vec2 p1 = vec2(o.x + SDL_cosf(a1) * 64.0f, o.y - 4.0f + SDL_sinf(a1) * 52.0f);
+            neon_line(r, p0, p1, 2.5f, blue);
+        }
+    }
+    if (p->drone_time > 0.0f) {
+        /* In their last 3 seconds they blink, like the weapon bar. */
+        bool hide = p->drone_time < 3.0f && ((int)(p->drone_time * 8.0f) % 2) == 1;
+        const Color sky = { 0.3f, 0.9f, 1.0f, 1.0f };
+        for (int i = 0; i < PLAYER_DRONES && !hide; i++) {
+            Vec2 d = vec2_lerp(p->drone_prev[i], p->drone_pos[i], alpha);
+            d.y += 4.0f * SDL_sinf(p->anim_time * 5.0f + (float)i * 3.1f);   /* a gentle bob, out of step */
+            const Vec2 diamond[4] = { { 0.0f, -14.0f }, { 10.0f, 0.0f }, { 0.0f, 12.0f }, { -10.0f, 0.0f } };
+            neon_poly(r, diamond, 4, d, 2.5f, sky);
+            renderer_rect(r, d, 4.0f, 4.0f, (Color){ 2.0f, 2.2f, 2.4f, 1.0f });   /* hot core */
+        }
+    }
+}
+
 void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
 {
     /* Draw BETWEEN the last two ticks' positions, so movement looks smooth
@@ -89,6 +200,8 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     if (p->invuln_timer > 0.0f && ((int)(p->invuln_timer * 10.0f) % 2) == 1) {
         return;
     }
+
+    draw_specials(p, r, o, alpha);
 
     const Color hull      = { 0.1f, 0.95f, 1.0f, 1.0f };   /* neon cyan    */
     const Color cutout    = { 0.02f, 0.01f, 0.06f, 1.0f }; /* background   */

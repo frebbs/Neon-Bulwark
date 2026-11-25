@@ -12,6 +12,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "game/wavegen.h"
+#include "game/world_internal.h"   /* helpers shared with world_powerups.c */
 
 #define WAVE_INTRO_TIME     1.8f
 #define PLAYER_DEAD_TIME    1.6f
@@ -109,6 +110,8 @@ static void set_phase(World *w, WorldPhase phase)
         hazards_clear(&w->hazards);
         bullet_pool_clear(&w->player_bullets);
         bullet_pool_clear(&w->enemy_bullets);
+        pickups_clear(&w->pickups);
+        w->carrier.active = false;
     }
 }
 
@@ -194,7 +197,7 @@ static void load_wave_def(World *w)
 /* Fresh walls for the current wave (none on a NO COVER wave). */
 static void reset_walls(World *w)
 {
-    barriers_reset(&w->barriers, WORLD_BARRIER_Y, profile(w)->barrier_hp);
+    barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w));   /* + TOUGHER WALLS */
     if (w->wave_def.modifiers & WAVE_MOD_NO_COVER) {
         memset(&w->barriers, 0, sizeof w->barriers);   /* all-zero Barriers = no walls at all */
     }
@@ -214,6 +217,7 @@ static void start_wave(World *w)
         spawn_formation(w);
     }
     reset_walls(w);   /* fresh walls every wave */
+    powerups_wave_started(w);
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -240,9 +244,16 @@ static void start_new_game(World *w)
         Uint64 low  = rng_u32(&w->rng);
         w->wave_seed = (high << 32) | low;
     }
+    /* The drop stream follows the game's seed (stream 2, so it never
+     * matches the gameplay stream): a Daily run drops the same capsules
+     * for the same kills every attempt. */
+    rng_seed(&w->drop_rng, w->wave_seed, 2);
+    w->kills_since_drop = 0;
+    powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
+    powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
 }
@@ -257,6 +268,36 @@ static void add_score(World *w, int points)
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
+    powerups_check_extra_life(w);   /* after SCORE_CHANGED, so the events read in order */
+}
+
+/* ---------------------------------------------------------------------------
+ * Helpers shared with world_powerups.c (declared in world_internal.h). Thin
+ * wrappers: inside this file the short static names stay in use.
+ * --------------------------------------------------------------------------- */
+
+void world_emit(World *w, EventType type, int value, float x) { emit(w, type, value, x); }
+void world_add_score(World *w, int points)                    { add_score(w, points); }
+void world_add_trauma(World *w, float amount)                 { add_trauma(w, amount); }
+const DifficultyProfile *world_profile(const World *w)       { return profile(w); }
+
+void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool can_drop)
+{
+    particles_explosion(&w->particles, pos, enemy_color(e->type));
+    emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
+    add_trauma(w, 0.25f);
+    /* The combo multiplies kill points (only kill points). */
+    add_score(w, enemy_score(e->type, state) * powerups_register_kill(w));
+    if (can_drop) {
+        powerups_maybe_drop(w, pos, e->type);
+    }
+    if (e->type == ENEMY_SPLITTER) {
+        Enemy *parts[2];
+        int made = formation_split(&w->formation, pos, parts);
+        for (int p = 0; p < made; p++) {
+            emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
+        }
+    }
 }
 
 void world_start(World *w, const GameSetup *setup)
@@ -551,11 +592,23 @@ static void emit_trails(World *w, const BulletPool *pool, Color color, float lif
  * screen, and nothing else removes player shots at this point (collisions
  * come later), so "alive before minus alive after" is the number of shots
  * that missed. */
+/* Only bullets that still "count as a miss" (counts_miss) are counted: the
+ * outer shots of a spread and a laser bolt that already hit something
+ * don't spoil a perfect wave. */
+static int count_missable(const BulletPool *pool)
+{
+    int n = 0;
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        if (pool->items[i].alive && pool->items[i].counts_miss) n++;
+    }
+    return n;
+}
+
 static void update_player_bullets(World *w, float dt)
 {
-    int before = bullet_pool_count(&w->player_bullets);
+    int before = count_missable(&w->player_bullets);
     bullet_pool_update(&w->player_bullets, dt);
-    int missed = before - bullet_pool_count(&w->player_bullets);
+    int missed = before - count_missable(&w->player_bullets);
     for (int i = 0; i < missed; i++) {
         w->wave_shots_missed++;
         emit(w, EVT_SHOT_MISSED, 0, CENTER_X);
@@ -638,6 +691,10 @@ static void update_boss(World *w, float dt, bool attack)
         particles_sparks(&w->particles, boss_core_pos(&w->boss), BOSS_SPARK, 30, 0.0f);
         emit(w, EVT_BOSS_PHASE, a.new_phase, w->boss.pos.x);
         add_trauma(w, 0.3f);
+        /* Every phase change shakes a capsule loose (after the M9
+         * stage-1 playtest): always, and not limited by PICKUP_MAX_FALLING,
+         * a reward for getting the boss this far. */
+        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));
     }
     float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
     if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
@@ -695,7 +752,7 @@ static bool collide_boss_laser(World *w)
 /* A player shot 'b' against the boss. Returns true if the boss took it
  * (the shot is then gone). */
 /* The boss's health ran out (from a core or a hull hit). */
-static void boss_defeated(World *w)
+void world_boss_defeated(World *w)
 {
     /* Clear the danger so the victory isn't spoiled by a stray shot. */
     bullet_pool_clear(&w->enemy_bullets);
@@ -707,6 +764,7 @@ static void boss_defeated(World *w)
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
     add_score(w, BOSS_KILL_SCORE * w->boss.tier);
+    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));   /* the prize: always a capsule */
     add_trauma(w, 1.0f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
 }
@@ -726,7 +784,7 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
     case BOSS_PART_HULL:     /* the hull: less damage the further from the core */
         particles_sparks(&w->particles, b->pos, BOSS_SPARK, 2 + 2 * damage, 1.0f);
         emit(w, EVT_BOSS_DAMAGED, 2, b->pos.x);
-        if (destroyed) boss_defeated(w);
+        if (destroyed) world_boss_defeated(w);
         break;
     case BOSS_PART_TURRET:
         particles_sparks(&w->particles, b->pos, BOSS_FIRE, 8, 1.0f);
@@ -742,7 +800,7 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
         particles_sparks(&w->particles, b->pos, SPARK_CYAN, 10, 1.0f);
         emit(w, EVT_BOSS_DAMAGED, 0, b->pos.x);
         add_trauma(w, 0.05f);
-        if (destroyed) boss_defeated(w);
+        if (destroyed) world_boss_defeated(w);
         break;
     }
     b->alive = false;
@@ -801,23 +859,28 @@ static void erase_barriers_under_enemies(World *w)
 
 static void collide_player_bullets(World *w)
 {
-    const Vec2 bullet_size = vec2(BULLET_HIT_W, BULLET_HIT_H);
+    const Vec2 shot_size = vec2(BULLET_HIT_W, BULLET_HIT_H);   /* enemy shots are always this size */
 
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->player_bullets.items[i];
         if (!b->alive) continue;
+        const Vec2 bullet_size = bullet_hit_size(b);
+        /* A laser bolt (M9) goes THROUGH shots, bombs, missiles and mines,
+         * destroying them, and pierces enemies; walls and the boss stop it. */
+        const bool laser = (b->kind == BULLET_LASER);
 
         /* Player bullets can shoot down enemy bullets. */
         for (int j = 0; j < BULLET_POOL_SIZE; j++) {
             Bullet *eb = &w->enemy_bullets.items[j];
-            if (eb->alive && aabb_overlap(b->pos, bullet_size, eb->pos, bullet_size)) {
+            if (eb->alive && aabb_overlap(b->pos, bullet_size, eb->pos, shot_size)) {
                 /* Sparks where the two shots met (halfway between them). */
                 Vec2 mid = vec2_lerp(b->pos, eb->pos, 0.5f);
                 particles_sparks(&w->particles, mid, SPARK_ORANGE, 8, 0.0f);
                 particles_sparks(&w->particles, mid, SPARK_CYAN, 6, 0.0f);
                 emit(w, EVT_SHOT_CLASH, 0, mid.x);
                 add_trauma(w, 0.12f);
-                b->alive  = false;
+                b->alive  = laser;   /* a laser keeps going */
+                b->counts_miss = false;
                 eb->alive = false;
                 add_score(w, 5);
                 break;
@@ -841,7 +904,8 @@ static void collide_player_bullets(World *w)
                 particles_sparks(&w->particles, bomb->pos, SPARK_PINK, 12, 0.0f);
                 emit(w, EVT_BOMB_SHOT, 0, bomb->pos.x);   /* its own event: "Bullet Ballet" counts enemy SHOTS only */
                 add_trauma(w, 0.12f);
-                b->alive    = false;
+                b->alive    = laser;
+                b->counts_miss = false;
                 bomb->alive = false;
                 add_score(w, 10);
                 break;
@@ -858,7 +922,8 @@ static void collide_player_bullets(World *w)
                 particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
                 emit(w, EVT_BOMB_SHOT, 1, m->pos.x);
                 add_trauma(w, 0.12f);
-                b->alive = false;
+                b->alive = laser;
+                b->counts_miss = false;
                 m->alive = false;
                 add_score(w, MISSILE_SCORE);
             }
@@ -868,13 +933,15 @@ static void collide_player_bullets(World *w)
             Mine *m = &w->hazards.mines[j];
             if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, mine_size)) {
                 emit(w, EVT_BOMB_SHOT, 2, m->pos.x);
-                b->alive = false;
+                b->alive = laser;
+                b->counts_miss = false;
                 add_score(w, MINE_SCORE);
                 explode_mine(w, m);
             }
         }
         if (!b->alive) continue;
 
+        if (powerups_shoot_carrier(w, b, bullet_size)) continue;
         if (shoot_boss(w, b, bullet_size)) continue;
 
         for (int k = 0; k < FORMATION_CAPACITY; k++) {
@@ -882,8 +949,18 @@ static void collide_player_bullets(World *w)
             if (!e->alive) continue;
             Vec2 enemy_pos = formation_enemy_pos(&w->formation, e);
             if (!aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_hit_size(e->type))) continue;
+            if (k == b->last_hit) continue;   /* a laser still passing through this one */
 
-            b->alive = false;   /* one bullet, one hit */
+            /* One bullet, one hit, unless it can pierce: then it goes on
+             * through, remembering this enemy so the next ticks (while it
+             * still overlaps) don't hit it again. */
+            b->counts_miss = false;
+            if (b->pierce > 0) {
+                b->pierce--;
+                b->last_hit = k;
+            } else {
+                b->alive = false;
+            }
             EnemyState state = e->state;   /* read before the hit: formation_hit may kill it */
             if (!formation_hit(&w->formation, e)) {
                 /* Only the shield took it. */
@@ -892,18 +969,7 @@ static void collide_player_bullets(World *w)
                 add_trauma(w, 0.08f);
                 break;
             }
-            particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
-            emit(w, EVT_ENEMY_KILLED, (int)e->type, enemy_pos.x);
-            add_trauma(w, 0.25f);
-            add_score(w, enemy_score(e->type, state));
-
-            if (e->type == ENEMY_SPLITTER) {
-                Enemy *parts[2];
-                int made = formation_split(&w->formation, enemy_pos, parts);
-                for (int p = 0; p < made; p++) {
-                    emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
-                }
-            }
+            world_enemy_destroyed(w, e, enemy_pos, state, true);
             break;
         }
     }
@@ -985,6 +1051,7 @@ static void respawn_player(World *w)
 {
     float x = w->player.pos.x;
     player_init(&w->player);
+    powerups_apply_upgrades(w);          /* upgrades survive deaths */
     w->player.pos.x = x;                 /* respawn where you died */
     w->player.prev_pos = w->player.pos;
     w->player.invuln_timer = profile(w)->respawn_invuln;
@@ -1005,7 +1072,18 @@ static void kill_player(World *w, int cause)
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
+    powerups_on_death(w);
     set_phase(w, PHASE_PLAYER_DEAD);
+}
+
+/* The ship was hit by a shot, a rammer, a hazard or a beam: the shield
+ * (M9) takes it if it's up, otherwise the ship is destroyed. (Invaders
+ * landing go straight to kill_player: a shield can't stop that.) */
+static void player_hit(World *w, int cause)
+{
+    if (!powerups_absorb_hit(w)) {
+        kill_player(w, cause);
+    }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1069,6 +1147,7 @@ void world_update(World *w, const Input *input, float dt)
     switch (w->phase) {
     case PHASE_WAVE_INTRO:
         player_update(&w->player, input, NULL, dt);   /* NULL: can move, can't fire */
+        powerups_update(w, input, dt, true, false);    /* capsules can still be caught; no USE yet */
         formation_update(&w->formation, dt, false);
         update_boss(w, dt, false);                     /* flies in */
         if (w->phase_time >= WAVE_INTRO_TIME) {
@@ -1076,20 +1155,35 @@ void world_update(World *w, const Input *input, float dt)
         }
         break;
 
-    case PHASE_PLAYING:
+    case PHASE_PLAYING: {
+        WeaponType weapon_before = w->player.weapon;
+        bool       drones_before = w->player.drone_time > 0.0f;
         if (player_update(&w->player, input, &w->player_bullets, dt)) {
             Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
             particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
-            emit(w, EVT_SHOT_FIRED, 0, muzzle.x);
+            emit(w, EVT_SHOT_FIRED, (int)w->player.weapon, muzzle.x);
         }
-        formation_update(&w->formation, dt, true);
-        update_dives(w, dt);
-        update_diver_bombs(w, dt);
-        update_boss(w, dt, true);
-        update_hazards(w, dt);
-        update_enemy_fire(w, dt);
+        /* Timed power-ups that just ran out (their timers live in the Player). */
+        if (weapon_before != WEAPON_BASIC && w->player.weapon == WEAPON_BASIC) {
+            emit(w, EVT_POWERUP_EXPIRED, (int)pickup_for_weapon(weapon_before), w->player.pos.x);
+        }
+        if (drones_before && w->player.drone_time <= 0.0f) {
+            emit(w, EVT_POWERUP_EXPIRED, PICKUP_DRONES, w->player.pos.x);
+        }
+        powerups_update(w, input, dt, true, true);
+
+        /* Everything on the enemy side runs on 'edt': slower during slow-mo
+         * (M9). The player, their shots and the effects keep real time. */
+        float edt = powerups_enemy_dt(w, dt);
+        formation_update(&w->formation, edt, true);
+        update_dives(w, edt);
+        update_diver_bombs(w, edt);
+        update_boss(w, edt, true);
+        powerups_update_carrier(w, edt);
+        update_hazards(w, edt);
+        update_enemy_fire(w, edt);
         update_player_bullets(w, dt);
-        bullet_pool_update(&w->enemy_bullets, dt);
+        bullet_pool_update(&w->enemy_bullets, edt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, ENEMY_TRAIL_LIFE);
 
@@ -1106,7 +1200,12 @@ void world_update(World *w, const Input *input, float dt)
             add_score(w, (int)((float)(WAVE_CLEAR_BONUS * w->wave) * bonus + 0.5f));
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
-            start_wave(w);
+            /* After a boss: pick an upgrade first (M9), then the next wave. */
+            if (w->wave_def.kind == WAVE_BOSS && powerups_offer_upgrades(w)) {
+                set_phase(w, PHASE_UPGRADE);
+            } else {
+                start_wave(w);
+            }
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: it costs a life.
              * With lives left, the same wave starts again from the top of
@@ -1116,15 +1215,16 @@ void world_update(World *w, const Input *input, float dt)
             kill_player(w, 1);   /* 1 = the invaders landed */
             if (w->lives > 0) restart_wave(w);
         } else if (collide_enemy_bullets(w) || collide_enemy_bodies(w)) {
-            kill_player(w, 0);
+            player_hit(w, 0);
         } else if (collide_hazards(w)) {
-            kill_player(w, 2);
+            player_hit(w, 2);
         } else if (collide_boss_laser(w)) {
-            kill_player(w, 3);
+            player_hit(w, 3);
         } else {
             ground_free_enemies(w);
         }
         break;
+    }
 
     case PHASE_PLAYER_DEAD:
         formation_update(&w->formation, dt, false);
@@ -1133,6 +1233,7 @@ void world_update(World *w, const Input *input, float dt)
         collide_player_bullets(w);   /* shots already in flight still count */
         update_boss(w, dt, false);   /* keeps moving (or finishes blowing up), holds fire */
         update_hazards(w, dt);       /* blasts finish their animation */
+        powerups_update(w, input, dt, false, false); /* capsules keep falling; a wreck can't catch them */
         ground_free_enemies(w);
         if (w->phase_time >= PLAYER_DEAD_TIME) {
             if (w->lives > 0) {
@@ -1142,6 +1243,13 @@ void world_update(World *w, const Input *input, float dt)
                 set_phase(w, PHASE_GAME_OVER);
                 emit(w, EVT_GAME_OVER, 0, CENTER_X);
             }
+        }
+        break;
+
+    case PHASE_UPGRADE:
+        /* Everything waits (capsules too) while the player chooses. */
+        if (powerups_update_upgrade_pick(w, input)) {
+            start_wave(w);
         }
         break;
 

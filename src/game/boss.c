@@ -827,6 +827,15 @@ static int hull_damage(const Boss *b, float x)
     return 1 + (int)SDL_roundf((float)(BOSS_CORE_DAMAGE - 2) * near * near);
 }
 
+bool boss_damage(Boss *b, int damage)
+{
+    bool destroyed = false;
+    if (b->state == BOSS_FIGHTING && damage > 0) {
+        damage_core(b, damage, &destroyed);
+    }
+    return destroyed;
+}
+
 BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed, int *damage)
 {
     *destroyed = false;

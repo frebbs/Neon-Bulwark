@@ -2,8 +2,8 @@
  * game/world.h: everything that exists in one play session
  *
  * The World OWNS the player, the bullet pools, the enemy formation, the
- * particle system, the hazards (bombs and blasts), the barriers and the
- * random number generator. They are plain struct members (not pointers), so
+ * particle system, the hazards (bombs and blasts), the barriers, the
+ * power-up capsules and the random number generators. They are plain struct members (not pointers), so
  * their memory is part of the World itself: no separate allocations,
  * nothing to free.
  *
@@ -18,6 +18,8 @@
  *                                                    GAME_OVER
  *                             |
  *                  (press FIRE) -> new game -> WAVE_INTRO
+ *
+ * After a BOSS wave is cleared (M9): PLAYING -> UPGRADE (pick 1 of 3) -> WAVE_INTRO
  * ============================================================================= */
 #pragma once
 
@@ -33,6 +35,10 @@
 #include "game/hazard.h"
 #include "game/barrier.h"
 #include "game/boss.h"
+#include "game/pickup.h"
+#include "game/storage.h"
+#include "game/carrier.h"
+#include "game/upgrade.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
@@ -48,6 +54,7 @@ typedef enum WorldPhase {
     PHASE_PLAYING,
     PHASE_PLAYER_DEAD,
     PHASE_GAME_OVER,
+    PHASE_UPGRADE,       /* M9: after a boss, the game waits while the player picks an upgrade */
 } WorldPhase;
 
 /* Everything needed to start a game, in one struct so world_start doesn't
@@ -82,7 +89,28 @@ typedef struct World {
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
     Boss       boss;             /* the boss on boss waves (state BOSS_NONE otherwise) */
     float      beam_reach;       /* the Prism's sweeping beam: how far it reaches (stops at walls) */
+    Pickups    pickups;          /* falling power-up capsules (M9) */
     Rng        rng;              /* gameplay randomness */
+    Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never
+                                  * change which enemy fires or dives (and vice versa) */
+    int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
+    Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
+    float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
+
+    /* Bonuses (M9 stage 3). */
+    Carrier    carrier;          /* the bonus carrier (inactive most of the time) */
+    float      carrier_timer;    /* seconds of play until this wave's carrier comes; < 0: none this wave */
+    int        combo;            /* score multiplier for kills, 1..COMBO_MAX */
+    int        combo_kills;      /* kills in the current chain (each within COMBO_WINDOW of the last) */
+    float      combo_timer;      /* seconds left to make the next kill before the chain breaks */
+    int        medal_chain;      /* medals caught in a row (a missed one resets it) */
+    int        next_life_score;  /* the score that earns the next extra life */
+
+    /* Upgrades (M9 stage 4): what this run owns, and the pick on offer. */
+    Upgrades   upgrades;
+    UpgradeId  offer[UPGRADE_OFFER];
+    int        offer_count;      /* 0..UPGRADE_OFFER */
+    int        offer_selected;   /* the card the player is on */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;

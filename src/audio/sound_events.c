@@ -7,6 +7,7 @@
 #include "audio/audio.h"
 #include "core/config.h"
 #include "core/math.h"
+#include "game/pickup.h"   /* WeaponType and PickupType, for sounds that depend on the value */
 
 /* One row per event type that makes a sound. Events not listed (score
  * changes, missed shots...) are silent. The volumes are the ones tuned in
@@ -47,6 +48,24 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_PLAYER_HIT]    = { true, SFX_PLAYER_EXPLODE, 1.0f },
     [EVT_WAVE_STARTED]  = { true, SFX_WAVE_START,     0.8f },
     [EVT_WAVE_CLEARED]  = { true, SFX_WAVE_CLEAR,     0.9f },
+    [EVT_PICKUP_DROPPED]    = { true, SFX_PICKUP_DROP, 0.8f },
+    [EVT_POWERUP_COLLECTED] = { true, SFX_POWERUP,     1.0f },
+    [EVT_POWERUP_EXPIRED]   = { true, SFX_POWER_DOWN,  0.9f },
+    /* EVT_SPECIAL_STORED and EVT_STORAGE_FULL are silent: the catch already chimes. */
+    [EVT_SLOT_SELECTED]     = { true, SFX_MENU_MOVE,   0.9f },
+    [EVT_SPECIAL_USED]      = { true, SFX_SPECIAL_USE, 1.0f },
+    [EVT_SPECIAL_DENIED]    = { true, SFX_DENIED,      1.0f },
+    [EVT_SHIELD_BROKEN]     = { true, SFX_SHIELD_BREAK, 1.0f },
+    [EVT_COMBO_CHANGED]     = { true, SFX_COMBO_UP,    0.8f },   /* silent when it breaks (value 1): see below */
+    [EVT_EXTRA_LIFE]        = { true, SFX_EXTRA_LIFE,  1.0f },
+    [EVT_MEDAL_COLLECTED]   = { true, SFX_MEDAL,       0.9f },
+    [EVT_MEDAL_LOST]        = { true, SFX_GROUND_FIZZLE, 0.6f },
+    [EVT_CARRIER_APPEARED]  = { true, SFX_CARRIER,     0.9f },
+    [EVT_CARRIER_DAMAGED]   = { true, SFX_SHIELD_HIT,  0.9f },
+    [EVT_CARRIER_DESTROYED] = { true, SFX_ENEMY_EXPLODE, 1.0f },
+    [EVT_UPGRADE_OFFERED]   = { true, SFX_ACHIEVEMENT, 0.8f },
+    [EVT_UPGRADE_SELECTED]  = { true, SFX_MENU_MOVE,   1.0f },
+    [EVT_UPGRADE_CHOSEN]    = { true, SFX_POWERUP,     1.0f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
@@ -54,8 +73,23 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
     if (e->type < 0 || e->type >= EVT_COUNT || !EVENT_SOUNDS[e->type].has_sound) {
         return false;
     }
+    if (e->type == EVT_COMBO_CHANGED && e->value <= 1) {
+        return false;   /* only a RISING combo chimes; a broken chain is silent */
+    }
     *id     = EVENT_SOUNDS[e->type].id;
     *volume = EVENT_SOUNDS[e->type].volume;
+    /* The one event whose sound depends on its value: the shot sound
+     * follows the weapon (M9). Rapid fire is quieter, since it fires
+     * many times a second. The smart bomb and slow-mo have their own. */
+    if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_BOMB) {
+        *id = SFX_SMART_BOMB;            /* these two specials have sounds of their own */
+    } else if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_SLOWMO) {
+        *id = SFX_SLOWMO;
+    } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
+        *id = SFX_PLAYER_LASER;
+    } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_RAPID) {
+        *volume *= 0.6f;
+    }
     /* x 0..GAME_WIDTH -> pan -1..+1 */
     *pan    = clampf(e->x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f);
     return true;

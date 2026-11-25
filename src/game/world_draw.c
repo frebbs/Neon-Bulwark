@@ -159,6 +159,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
     draw_missile_marks(w, r);
+    carrier_draw(&w->carrier, r, art, alpha);
     formation_draw(&w->formation, r, art, alpha);
     /* Each boss type's hull image, in BossType order. */
     static const ArtId BOSS_ART[BOSS_TYPE_COUNT] = {
@@ -167,17 +168,26 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     };
     boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
     hazards_draw(&w->hazards, r, alpha, w->tick);
+    pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
     bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
 
     /* The ship is hidden while dead; its explosion is made of particles. */
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE) {
         player_draw(&w->player, r, art, alpha);
     }
 
     /* Particles on top of everything except the HUD. */
     particles_draw(&w->particles, r, alpha);
+
+    /* Slow-mo (M9): a faint violet veil over the play area, fading out
+     * over its last second, so it's obvious time is slowed. */
+    if (w->slowmo_time > 0.0f) {
+        float a = 0.06f * clampf(w->slowmo_time, 0.0f, 1.0f);
+        renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                      (float)GAME_WIDTH + 80.0f, (float)GAME_HEIGHT + 80.0f, (Color){ 0.45f, 0.2f, 0.9f, a });
+    }
 
     /* ...but the HUD stays still, so the score is always readable. */
     renderer_set_offset(r, vec2(0.0f, 0.0f));

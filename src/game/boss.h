@@ -231,6 +231,10 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
 #define BOSS_CORE_DAMAGE 4
 BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed, int *damage);
 
+/* Direct damage to the core, not from a shot (the smart bomb, M9). Only
+ * while it's fighting. Returns true if that destroyed it (it starts dying). */
+bool boss_damage(Boss *b, int damage);
+
 bool  boss_active(const Boss *b);            /* there is a boss on screen (any state but NONE) */
 /* The lowest point of the hull's drawing at screen x, or -1e9 if the hull
  * doesn't reach that x (from its silhouette, BOSS_PROFILES). */

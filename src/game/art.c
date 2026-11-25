@@ -26,6 +26,17 @@ static const char *const ART_PATHS[ART_COUNT] = {
     [ART_BOSS_HELIX]   = "assets/sprites/boss_helix.png",
     [ART_BOSS_STINGER] = "assets/sprites/boss_stinger.png",
     [ART_BOSS_BASTION] = "assets/sprites/boss_bastion.png",
+    [ART_PU_RAPID]  = "assets/sprites/pu_rapid.png",
+    [ART_PU_SPREAD] = "assets/sprites/pu_spread.png",
+    [ART_PU_LASER]  = "assets/sprites/pu_laser.png",
+    [ART_PU_SHIELD] = "assets/sprites/pu_shield.png",
+    [ART_PU_DRONES] = "assets/sprites/pu_drones.png",
+    [ART_PU_BOMB]   = "assets/sprites/pu_bomb.png",
+    [ART_PU_SLOWMO] = "assets/sprites/pu_slowmo.png",
+    [ART_PU_REPAIR] = "assets/sprites/pu_repair.png",
+    [ART_PU_ONEUP]  = "assets/sprites/pu_oneup.png",
+    [ART_PU_MEDAL]  = "assets/sprites/pu_medal.png",
+    [ART_CARRIER]   = "assets/sprites/carrier.png",
     [ART_NEBULA] = "assets/backgrounds/nebula.png",
 };
 

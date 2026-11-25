@@ -77,17 +77,21 @@ event = shot_clash
 count = 10
 scope = game
 
+# The score targets were doubled in M9 (10000 -> 20000, 50000 -> 100000):
+# the combo, medals and carrier made a test bot score 1.55-1.75x as much by
+# the same wave (and it doesn't even use specials). The ids keep their old
+# numbers on purpose: the progress file is keyed by id (see the top).
 [score_10k]
 name      = HIGH ROLLER
-desc      = SCORE 10000 POINTS IN ONE GAME
+desc      = SCORE 20000 POINTS IN ONE GAME
 event     = score_changed
-min_score = 10000
+min_score = 20000
 
 [score_50k]
 name      = NEON DREAMER
-desc      = SCORE 50000 POINTS IN ONE GAME
+desc      = SCORE 100000 POINTS IN ONE GAME
 event     = score_changed
-min_score = 50000
+min_score = 100000
 
 [hardened]
 name           = HARDENED

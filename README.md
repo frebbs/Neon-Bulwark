@@ -24,7 +24,9 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Move | ← → or A D | D-pad / left stick |
-| Fire (one shot per press, max 3 on screen) | Space or Z | A (bottom face button) / right shoulder |
+| Fire (one shot per press, max 3 on screen; rapid fire and level-3 weapons: hold) | Space or Z | A (bottom face button) / right shoulder |
+| Use the selected stored special | Left Shift or X | X (left face button) |
+| Choose a special slot (left / right) | Q / E | Left shoulder / Y |
 | Pause (in game) | Esc | Start |
 | Menus: choose / change a value | ↑ ↓ / ← → (or W S / A D) | D-pad / left stick |
 | Menus: confirm | Enter, Space or Z | A |
@@ -47,6 +49,24 @@ The game opens on the title screen (start, mode, difficulty, settings, achieveme
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
+**Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
+(hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
+left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
+**Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
+seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
+a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold
+**carrier** sometimes crosses the top of the screen: two hits bring it down for 500 points and a
+capsule. **Extra lives** at 20,000 points and every 50,000 after (up to 2 more than you start
+with), and the rare **1** capsule is a 1-UP. Defeating a boss always drops a capsule.
+**Upgrades:** after every boss you choose 1 of 3 upgrades (left / right, then fire) that last the
+rest of the run: faster ship, quicker shots, one more shot, longer power-ups, magnet, tougher walls,
+bigger storage (a 4th slot), lucky (more capsules), start shielded, medal value. Most can be taken
+up to 2 or 3 times; the tags at the top right show what you have.
+**Specials** go into the 3 slots at the bottom right and are used when you choose (Shift / X):
+**O** shield (takes one hit for you), **D** drones (two helpers that fire for 15 s), **B** smart bomb
+(clears every enemy shot and hits every enemy once), **T** slow-mo (enemies at 40% speed for 6 s),
+**W** repair (rebuilds the walls). Stored specials survive losing a life; active ones don't. With
+all slots full, a caught special is worth 250 points.
 If the invaders reach the bottom you lose a life and the wave starts again (with fresh walls).
 Losing window focus pauses the game. Settings and the hi-score per mode and difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to

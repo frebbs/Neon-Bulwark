@@ -32,6 +32,7 @@ typedef struct DifficultyProfile {
     float wavegen_budget;      /* generated waves: how much the budget buys (more = tougher enemy mix) */
     int   pressure_head_start; /* harder levels start this many waves further along the wave curve */
     float pressure_scale;      /* x the wave curve (Easy climbs less high) */
+    float drop_rate;           /* x the chance that a destroyed enemy drops a power-up (M9) */
 } DifficultyProfile;
 
 /* How much later waves press the player, from 0 towards 1: it rises

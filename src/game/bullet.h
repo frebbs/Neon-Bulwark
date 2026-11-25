@@ -16,11 +16,25 @@
 #include "core/math.h"
 #include "render/renderer.h"
 
+/* What kind of bullet (M9: the laser power-up fires a different one). */
+typedef enum BulletKind {
+    BULLET_SHOT,     /* an ordinary shot: gone after one hit */
+    BULLET_LASER,    /* the player's laser bolt: longer, and pierces enemies */
+    BULLET_DRONE,    /* a shot from the player's drones (M9): small, and doesn't count
+                      * towards the gun's on-screen limit */
+} BulletKind;
+
 typedef struct Bullet {
     Vec2 pos;        /* position this tick                           */
     Vec2 prev_pos;   /* position last tick (for smooth interpolation) */
     Vec2 vel;        /* units per second                             */
     bool alive;
+    /* Player shots only (enemy shots keep the defaults bullet_spawn sets): */
+    BulletKind kind;
+    int  pierce;       /* enemies it may still pass through (0: the next hit stops it) */
+    int  last_hit;     /* index of the enemy it last went through, -1 none: a bolt
+                        * overlaps an enemy for a few ticks and must hit it only once */
+    bool counts_miss;  /* flying off the top counts as a missed shot ("perfect" waves) */
 } Bullet;
 
 enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and rings */
@@ -28,6 +42,11 @@ enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and ring
 /* Collision size of a bullet (a thin vertical box). */
 #define BULLET_HIT_W  6.0f
 #define BULLET_HIT_H 26.0f
+#define LASER_HIT_W   8.0f   /* the laser bolt is longer */
+#define LASER_HIT_H  64.0f
+
+/* The collision box of 'b' (depends on its kind). */
+Vec2 bullet_hit_size(const Bullet *b);
 
 typedef struct BulletPool {
     Bullet items[BULLET_POOL_SIZE];   /* the whole array lives INSIDE the struct */
@@ -42,6 +61,7 @@ void bullet_pool_clear(BulletPool *pool);
 Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel);
 
 int  bullet_pool_count(const BulletPool *pool);   /* number of live bullets */
+int  bullet_pool_count_kind(const BulletPool *pool, BulletKind kind);   /* live bullets of one kind */
 void bullet_pool_update(BulletPool *pool, float dt);
 
 /* 'color' may be HDR (channels above 1.0) to make the shots glow. */

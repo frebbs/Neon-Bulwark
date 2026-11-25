@@ -31,7 +31,7 @@ typedef enum EventType {
     EVT_GAME_STARTED,    /* a new game began (also after "play again") */
     EVT_WAVE_STARTED,    /* wave 'wave' is about to start (value 1: it starts again after the invaders landed) */
     EVT_WAVE_CLEARED,    /* every enemy of wave 'wave' destroyed; see flawless/perfect */
-    EVT_SHOT_FIRED,      /* the player fired */
+    EVT_SHOT_FIRED,      /* the player fired; value = the WeaponType (0 = basic gun) */
     EVT_SHOT_MISSED,     /* a player shot left the top of the screen */
     EVT_ENEMY_FIRED,     /* an enemy fired; value = its EnemyType, or ENEMY_TYPE_COUNT for the boss */
     EVT_ENEMY_KILLED,    /* value = the EnemyType */
@@ -62,6 +62,29 @@ typedef enum EventType {
     EVT_BOSS_DEFEATED,   /* its core was destroyed; value = tier */
     EVT_MISSILE_LAUNCHED, /* a boss fired a homing missile */
     EVT_MINE_DROPPED,    /* a boss dropped a mine */
+    /* Power-ups (M9, game/pickup.h, game/weapon.h). */
+    EVT_PICKUP_DROPPED,  /* a capsule dropped from a destroyed enemy; value = its PickupType */
+    EVT_POWERUP_COLLECTED, /* the ship caught a capsule; value = its PickupType */
+    EVT_POWERUP_EXPIRED, /* a timed power-up ran out; value = its PickupType (a weapon, or DRONES / SLOWMO) */
+    EVT_SPECIAL_STORED,  /* a caught special went into a storage slot; value = its PickupType */
+    EVT_STORAGE_FULL,    /* a special was caught with every slot full: points instead; value = PickupType */
+    EVT_SLOT_SELECTED,   /* the player chose another slot; value = the slot index */
+    EVT_SPECIAL_USED,    /* the player used a stored special; value = its PickupType */
+    EVT_SPECIAL_DENIED,  /* USE pressed but it can't be used now (empty, or shield already up) */
+    EVT_SHIELD_BROKEN,   /* the shield took a hit and popped (the ship survived) */
+    /* Bonuses (M9 stage 3). */
+    EVT_COMBO_CHANGED,   /* the kill multiplier changed; value = the new one (1 = the chain broke) */
+    EVT_EXTRA_LIFE,      /* a life was gained; value 0 = score threshold, 1 = a 1-UP capsule */
+    EVT_MEDAL_COLLECTED, /* a medal was caught; value = the points it gave (before difficulty) */
+    EVT_MEDAL_LOST,      /* a medal hit the ground and broke the medal chain */
+    EVT_CARRIER_APPEARED, /* the bonus carrier entered the screen */
+    EVT_CARRIER_DAMAGED, /* a shot hit the carrier without bringing it down */
+    EVT_CARRIER_DESTROYED, /* the carrier was shot down (points and a capsule) */
+    EVT_CARRIER_ESCAPED, /* the carrier got across */
+    /* Upgrades (M9 stage 4). */
+    EVT_UPGRADE_OFFERED, /* the pick screen opened after a boss; value = cards offered */
+    EVT_UPGRADE_SELECTED, /* the player moved to another card; value = its index */
+    EVT_UPGRADE_CHOSEN,  /* an upgrade was taken; value = its UpgradeId */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT
@@ -87,7 +110,10 @@ typedef struct GameEvent {
  * The queue: events of ONE tick
  * -------------------------------------------------------------------------- */
 
-enum { EVENT_QUEUE_MAX = 64 };   /* far more than one tick ever produces */
+/* Far more than one tick normally produces. The smart bomb (M9) is the
+ * worst case: a full wave destroyed at once is ~2 events per enemy (kill +
+ * points) plus splits: about 150. */
+enum { EVENT_QUEUE_MAX = 256 };
 
 typedef struct EventQueue {
     GameEvent items[EVENT_QUEUE_MAX];

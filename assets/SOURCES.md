@@ -77,6 +77,41 @@ sprite style prefix turned "nebula" into neon arcade cabinets.
 **Processing:** `magick <generated.png> -depth 8 -resize 1920x1080 assets/backgrounds/nebula.png`
 (plain Lanczos upscale; it's soft and dim, so RealESRGAN wasn't needed). Drawn at 0.65 brightness.
 
+## Power-up icons and the carrier (M9 stage 5, `assets/sprites/pu_*.png`, `carrier.png`)
+
+Z-Image-Turbo via `/usr/bin/python3 ~/ai/artkit.py gen neon_invaders <key> --prompt "<prompt>"` (artkit project
+`~/projects/neon_invaders`, style prefix from its project.json, 16-bit output; the seed comes from the key).
+Three candidates per sprite (`_a/_b/_c`) were compared in `review/m9-sprites/`; picks below.
+Processed with `~/ai/ComfyUI/.venv/bin/python -I tools/process_sprite.py <out.png> assets/sprites/<name>.png --size N`
+(alpha from brightness, trim, resize).
+
+| File | Key | Seed | Size |
+|---|---|---|---|
+| `pu_rapid.png` | `pu_rapid_c` | 6289779133358058350 | 1024x1024, --size 128 |
+| `pu_spread.png` | `pu_spread_b` | 5764552247985072235 | 1024x1024, --size 128 |
+| `pu_laser.png` | `pu_laser_b` | 8806085797554377688 | 1024x1024, --size 128 |
+| `pu_shield.png` | `pu_shield_b` | 7455241060439938639 | 1024x1024, --size 128 |
+| `pu_drones.png` | `pu_drones_c` | 6742128176138335612 | 1024x1024, --size 128 |
+| `pu_bomb.png` | `pu_bomb_b` | 5445515905036427474 | 1024x1024, --size 128 |
+| `pu_slowmo.png` | `pu_slowmo_c` | 3483091290409388013 | 1024x1024, --size 128 |
+| `pu_repair.png` | `pu_repair_b` | 4917013877412871795 | 1024x1024, --size 128 |
+| `pu_oneup.png` | `pu_oneup_b` | 1595771742723337505 | 1024x1024, --size 128 |
+| `pu_medal.png` | `pu_medal_a` | 7724873001707722091 | 1024x1024, --size 128 |
+| `carrier.png` | `carrier_b` | 9119324247512371215 | 1280x720, --size 320 |
+
+Prompts (after the project's style prefix):
+- `pu_rapid`: a power-up emblem icon: three stacked upward-pointing chevron arrows like fast bullets, amber yellow neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_spread`: a power-up emblem icon: five thin glowing rays fanning upward from one point at the bottom like an open fan, bright green neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_laser`: a power-up emblem icon: one long straight vertical laser beam with a bright white core and a small diamond flare at its base, magenta pink neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_shield`: a power-up emblem icon: a round energy shield bubble with a faint hexagon pattern inside, royal blue neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_drones`: a power-up emblem icon: two small identical diamond-shaped drone craft side by side, each with a glowing core, sky blue cyan neon outlines, seen from directly above, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_bomb`: a power-up emblem icon: a round bomb with a short fuse and a spiky starburst explosion ring around it, red and orange neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_slowmo`: a power-up emblem icon: an hourglass with glowing sand, violet purple neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_repair`: a power-up emblem icon: a wrench lying diagonally across a small segmented brick wall, white and pale mint neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_oneup`: a power-up emblem icon: a heart shape with a small arrowhead spaceship inside it, hot pink neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `pu_medal`: a faceted diamond gemstone shaped like a tall rhombus with facet lines, gold neon outlines, seen straight on, perfectly symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+- `carrier`: a long flat alien cargo carrier spaceship seen exactly from the side, wide elongated hexagonal hull, a small raised bridge on top, a row of small running lights along the hull, a glowing cargo pod hanging underneath the middle, gold and amber neon outlines, perfectly level, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image, no text
+
 ## Music (`assets/music/`)
 
 **ACE-Step 1.5** turbo (`acestep_v1.5_turbo`, text encoders `qwen_0.6b_ace15` + `qwen_4b_ace15`,

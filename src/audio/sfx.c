@@ -172,6 +172,92 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_NOISE, .freq_start = 5000, .freq_end = 2000, .duration = 0.6f,
           .attack = 0.005f, .decay_power = 0.8f, .volume = 0.14f,
           .filter_start = 0.5f, .filter_end = 0.25f } } },
+    /* M9 power-ups. A drop is a quiet "ting-ting" (a fifth up), so the
+     * player notices a capsule without it being a big moment. */
+    [SFX_PICKUP_DROP] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 1175, .freq_end = 1175, .duration = 0.22f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 2, .step_ratio = 1.5f } } },
+    /* Caught: six quick notes climbing a whole tone each (x1.122), with a
+     * square on top and a triangle an octave down for body. */
+    [SFX_POWERUP] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.36f,
+          .attack = 0.002f, .decay_power = 0.6f, .volume = 0.16f, .duty = 0.25f,
+          .filter_start = 0.55f, .filter_end = 0.45f, .steps = 6, .step_ratio = 1.122f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 262, .freq_end = 262, .duration = 0.36f,
+          .attack = 0.002f, .decay_power = 0.8f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 6, .step_ratio = 1.122f } } },
+    /* Ran out: two notes going DOWN (step ratio below 1), soft and short. */
+    [SFX_POWER_DOWN] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 660, .freq_end = 660, .duration = 0.3f,
+          .attack = 0.003f, .decay_power = 0.9f, .volume = 0.15f, .duty = 0.5f,
+          .filter_start = 0.4f, .filter_end = 0.3f, .steps = 2, .step_ratio = 0.667f } } },
+    /* Laser: a fast downward sweep from very high, sine plus a little noise. */
+    [SFX_PLAYER_LASER] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 3200, .freq_end = 500, .duration = 0.14f,
+          .attack = 0.001f, .decay_power = 1.3f, .volume = 0.30f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 3000, .duration = 0.06f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
+          .filter_start = 0.6f, .filter_end = 0.4f } } },
+    /* M9 stage 2: specials. */
+    [SFX_SPECIAL_USE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 800, .freq_end = 6000, .duration = 0.35f,
+          .attack = 0.05f, .decay_power = 1.2f, .volume = 0.18f,
+          .filter_start = 0.2f, .filter_end = 0.7f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 660, .freq_end = 660, .duration = 0.4f,
+          .attack = 0.002f, .decay_power = 0.7f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 1.335f } } },
+    [SFX_SMART_BOMB] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 2500, .freq_end = 40, .duration = 1.8f,
+          .attack = 0.002f, .decay_power = 1.1f, .volume = 0.7f,
+          .filter_start = 0.9f, .filter_end = 0.04f },
+        { .wave = WAVE_SINE, .freq_start = 120, .freq_end = 25, .duration = 1.4f,
+          .attack = 0.002f, .decay_power = 0.9f, .volume = 0.7f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_SLOWMO] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 900, .freq_end = 90, .duration = 0.9f,
+          .attack = 0.01f, .decay_power = 0.8f, .volume = 0.22f,
+          .filter_start = 0.5f, .filter_end = 0.15f } } },
+    [SFX_SHIELD_BREAK] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 9000, .freq_end = 2500, .duration = 0.3f,
+          .attack = 0.001f, .decay_power = 1.6f, .volume = 0.3f,
+          .filter_start = 0.9f, .filter_end = 0.5f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 1800, .freq_end = 600, .duration = 0.25f,
+          .attack = 0.001f, .decay_power = 1.4f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_COMBO_UP] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 988, .freq_end = 988, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 0.8f, .volume = 0.13f, .duty = 0.25f,
+          .filter_start = 0.5f, .filter_end = 0.5f, .steps = 2, .step_ratio = 1.335f } } },
+    /* Extra life: eight notes up a major arpeggio-ish ladder, held at the end. */
+    [SFX_EXTRA_LIFE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.9f,
+          .attack = 0.003f, .decay_power = 0.4f, .volume = 0.17f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.4f, .steps = 8, .step_ratio = 1.19f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 262, .freq_end = 262, .duration = 0.9f,
+          .attack = 0.003f, .decay_power = 0.5f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.26f } } },
+    [SFX_MEDAL] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 2093, .freq_end = 2093, .duration = 0.18f,
+          .attack = 0.001f, .decay_power = 1.4f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 2, .step_ratio = 1.5f },
+        { .wave = WAVE_NOISE, .freq_start = 9000, .freq_end = 6000, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.05f,
+          .filter_start = 0.8f, .filter_end = 0.6f } } },
+    /* Carrier: a triangle climbing in six small steps (a semitone each, x1.06)
+     * like a rising siren, over a low filtered saw for the engine hum. */
+    [SFX_CARRIER] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 440, .freq_end = 440, .duration = 1.0f,
+          .attack = 0.05f, .decay_power = 0.6f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 6, .step_ratio = 1.06f },
+        { .wave = WAVE_SAW, .freq_start = 80, .freq_end = 90, .duration = 1.0f,
+          .attack = 0.08f, .decay_power = 0.7f, .volume = 0.14f,
+          .filter_start = 0.25f, .filter_end = 0.2f } } },
+    [SFX_DENIED] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 140, .freq_end = 130, .duration = 0.12f,
+          .attack = 0.003f, .decay_power = 0.8f, .volume = 0.14f, .duty = 0.5f,
+          .filter_start = 0.3f, .filter_end = 0.3f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -301,6 +387,19 @@ const char *sfx_name(SfxId id)
         [SFX_BOSS_HIT]       = "boss_hit",
         [SFX_LASER_CHARGE]   = "laser_charge",
         [SFX_LASER_FIRE]     = "laser_fire",
+        [SFX_PICKUP_DROP]    = "pickup_drop",
+        [SFX_POWERUP]        = "powerup",
+        [SFX_POWER_DOWN]     = "power_down",
+        [SFX_PLAYER_LASER]   = "player_laser",
+        [SFX_SPECIAL_USE]    = "special_use",
+        [SFX_SMART_BOMB]     = "smart_bomb",
+        [SFX_SLOWMO]         = "slowmo",
+        [SFX_SHIELD_BREAK]   = "shield_break",
+        [SFX_DENIED]         = "denied",
+        [SFX_COMBO_UP]       = "combo_up",
+        [SFX_EXTRA_LIFE]     = "extra_life",
+        [SFX_MEDAL]          = "medal",
+        [SFX_CARRIER]        = "carrier",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }
