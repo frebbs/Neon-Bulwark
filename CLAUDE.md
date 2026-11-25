@@ -50,6 +50,7 @@ Update docs **as part of the change**, not afterwards:
 ## Git workflow
 - **Never work on `main` directly.** Each feature or milestone gets its own branch (`feature/m1-skeleton`, ...).
 - When a feature is finished **and the author approves it**, commit the branch. Merging to main needs the author's go-ahead.
+- After a branch is merged into main, **delete it** (`git branch -d`). Merged branches are never kept.
 - **Remote: the author's self-hosted GitLab only. Never GitHub** (no GitHub remotes, no `gh`). Don't push unless asked.
 - Commit messages end with the Co-Authored-By attribution line.
 
