@@ -165,7 +165,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 4 ✅ | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
 | 5 ✅ | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 ✅ | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
-| 7 | **Variety** | More enemy types, destructible cover, first boss. |
+| 7 ✅ | **Variety** | More enemy types, destructible cover, first boss. |
 | 8 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. |
 | 9 | **Power-ups and upgrades** | Power-up modules, roguelite picks. |
 | 10 | **Co-op, adaptive music, polish** | ... |
