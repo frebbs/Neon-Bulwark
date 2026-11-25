@@ -181,6 +181,20 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     snprintf(text, sizeof text, "%07d", w->score);
     font_draw_text(r, text, vec2(40.0f, 54.0f), 34.0f, FONT_ALIGN_LEFT, VALUE);
 
+    /* Combo and medal chain (M9 stage 3), small, beside the score (above
+     * the carrier's flight line). The combo's bar drains over its 2-second
+     * window. */
+    if (w->combo > 1) {
+        snprintf(text, sizeof text, "COMBO X%d", w->combo);
+        font_draw_text(r, text, vec2(300.0f, 30.0f), 20.0f, FONT_ALIGN_LEFT, BANNER);
+        float left = SDL_min(w->combo_timer / 2.0f, 1.0f);
+        renderer_rect(r, vec2(300.0f + 70.0f * left, 57.0f), 140.0f * left, 4.0f, BANNER);
+    }
+    if (w->medal_chain > 0) {
+        snprintf(text, sizeof text, "MEDAL %d", 100 * SDL_min(w->medal_chain + 1, 20));   /* the NEXT medal's value */
+        font_draw_text(r, text, vec2(300.0f, 66.0f), 20.0f, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
+    }
+
     /* Hi-score (centre). */
     font_draw_text(r, "HI SCORE", vec2(center_x, 24.0f), 20.0f, FONT_ALIGN_CENTER, LABEL);
     snprintf(text, sizeof text, "%07d", w->hi_score);

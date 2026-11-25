@@ -69,6 +69,7 @@ add_library(neon_core STATIC
         src/game/weapon.c
         src/game/pickup.c
         src/game/storage.c
+        src/game/carrier.c
         src/game/world_powerups.c
         src/core/paths.c
         src/systems/kvfile.c

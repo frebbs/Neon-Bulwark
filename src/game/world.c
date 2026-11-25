@@ -111,6 +111,7 @@ static void set_phase(World *w, WorldPhase phase)
         bullet_pool_clear(&w->player_bullets);
         bullet_pool_clear(&w->enemy_bullets);
         pickups_clear(&w->pickups);
+        w->carrier.active = false;
     }
 }
 
@@ -216,6 +217,7 @@ static void start_wave(World *w)
         spawn_formation(w);
     }
     reset_walls(w);   /* fresh walls every wave */
+    powerups_wave_started(w);
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -247,9 +249,7 @@ static void start_new_game(World *w)
      * for the same kills every attempt. */
     rng_seed(&w->drop_rng, w->wave_seed, 2);
     w->kills_since_drop = 0;
-    pickups_clear(&w->pickups);
-    storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
-    w->slowmo_time = 0.0f;
+    powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
@@ -267,6 +267,7 @@ static void add_score(World *w, int points)
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
+    powerups_check_extra_life(w);   /* after SCORE_CHANGED, so the events read in order */
 }
 
 /* ---------------------------------------------------------------------------
@@ -284,7 +285,8 @@ void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool 
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
     add_trauma(w, 0.25f);
-    add_score(w, enemy_score(e->type, state));
+    /* The combo multiplies kill points (only kill points). */
+    add_score(w, enemy_score(e->type, state) * powerups_register_kill(w));
     if (can_drop) {
         powerups_maybe_drop(w, pos, e->type);
     }
@@ -761,6 +763,7 @@ void world_boss_defeated(World *w)
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
     add_score(w, BOSS_KILL_SCORE * w->boss.tier);
+    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));   /* the prize: always a capsule */
     add_trauma(w, 1.0f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
 }
@@ -937,6 +940,7 @@ static void collide_player_bullets(World *w)
         }
         if (!b->alive) continue;
 
+        if (powerups_shoot_carrier(w, b, bullet_size)) continue;
         if (shoot_boss(w, b, bullet_size)) continue;
 
         for (int k = 0; k < FORMATION_CAPACITY; k++) {
@@ -1173,6 +1177,7 @@ void world_update(World *w, const Input *input, float dt)
         update_dives(w, edt);
         update_diver_bombs(w, edt);
         update_boss(w, edt, true);
+        powerups_update_carrier(w, edt);
         update_hazards(w, edt);
         update_enemy_fire(w, edt);
         update_player_bullets(w, dt);

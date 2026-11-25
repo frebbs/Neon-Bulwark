@@ -52,6 +52,12 @@ BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss v
 **Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
 (hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
 left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
+**Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
+seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
+a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold
+**carrier** sometimes crosses the top of the screen: two hits bring it down for 500 points and a
+capsule. **Extra lives** at 20,000 points and every 50,000 after (up to 2 more than you start
+with), and the rare **1** capsule is a 1-UP. Defeating a boss always drops a capsule.
 **Specials** go into the 3 slots at the bottom right and are used when you choose (Shift / X):
 **O** shield (takes one hit for you), **D** drones (two helpers that fire for 15 s), **B** smart bomb
 (clears every enemy shot and hits every enemy once), **T** slow-mo (enemies at 40% speed for 6 s),

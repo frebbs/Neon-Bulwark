@@ -24,7 +24,24 @@
 #define SHIELD_POP_INVULN    1.2f      /* seconds of safety after the shield pops */
 #define SMART_BOMB_BOSS      0.12f     /* the smart bomb takes this share of a boss's health */
 
+/* Bonuses (stage 3, numbers agreed). */
+#define COMBO_WINDOW         2.0f      /* seconds allowed between two kills of a chain */
+#define COMBO_STEP           4         /* kills per step up of the multiplier */
+#define COMBO_MAX            8
+#define FIRST_LIFE_SCORE     20000
+#define LIFE_SCORE_STEP      50000     /* then every 50,000 */
+#define EXTRA_LIVES_MAX      2         /* lives can go up to the starting number + this */
+#define ONE_UP_AT_CAP_SCORE  1000      /* a 1-UP caught with lives already at the cap */
+#define MEDAL_CHANCE         0.10f     /* per kill */
+#define MEDAL_MAX_FALLING    3
+#define MEDAL_VALUE          100       /* x the chain: 100, 200, 300... */
+#define MEDAL_CHAIN_CAP      20        /* ...up to 2,000 a medal */
+#define CARRIER_CHANCE       0.65f     /* a formation wave has a carrier: about 2 waves in 3 */
+#define CARRIER_SCORE        500
+
 static const Color SPARK_WHITE = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+static void hit_carrier(World *w, Vec2 where);   /* below, with the other bonuses */
 
 bool powerups_drop(World *w, Vec2 pos)
 {
@@ -38,7 +55,13 @@ bool powerups_drop(World *w, Vec2 pos)
 
 void powerups_maybe_drop(World *w, Vec2 pos, EnemyType type)
 {
-    if (pickups_count(&w->pickups) >= PICKUP_MAX_FALLING) {
+    /* Medals have their own roll (and their own limit), before the capsule's. */
+    if (pickups_count_type(&w->pickups, PICKUP_MEDAL) < MEDAL_MAX_FALLING &&
+        rng_float01(&w->drop_rng) < MEDAL_CHANCE) {
+        pickups_spawn(&w->pickups, vec2(pos.x + 18.0f, pos.y), PICKUP_MEDAL);
+    }
+    int capsules = pickups_count(&w->pickups) - pickups_count_type(&w->pickups, PICKUP_MEDAL);
+    if (capsules >= PICKUP_MAX_FALLING) {
         return;   /* enough on screen already; this kill doesn't count towards the pity */
     }
     float chance = pickup_drop_chance(type) * world_profile(w)->drop_rate
@@ -57,8 +80,22 @@ static void catch_pickup(World *w, Pickup *c)
 {
     c->alive = false;
     particles_sparks(&w->particles, c->pos, pickup_color(c->type), 16, 0.0f);
-    world_emit(w, EVT_POWERUP_COLLECTED, (int)c->type, c->pos.x);
-    if (!pickup_is_special(c->type)) {
+    if (c->type != PICKUP_MEDAL) {   /* medals have their own event and sound */
+        world_emit(w, EVT_POWERUP_COLLECTED, (int)c->type, c->pos.x);
+    }
+    if (c->type == PICKUP_MEDAL) {
+        w->medal_chain = SDL_min(w->medal_chain + 1, 999);
+        int points = MEDAL_VALUE * SDL_min(w->medal_chain, MEDAL_CHAIN_CAP);
+        world_emit(w, EVT_MEDAL_COLLECTED, points, c->pos.x);
+        world_add_score(w, points);
+    } else if (c->type == PICKUP_ONE_UP) {
+        if (w->lives < world_profile(w)->lives + EXTRA_LIVES_MAX) {
+            w->lives++;
+            world_emit(w, EVT_EXTRA_LIFE, 1, c->pos.x);   /* 1 = from a capsule */
+        } else {
+            world_add_score(w, ONE_UP_AT_CAP_SCORE);
+        }
+    } else if (!pickup_is_special(c->type)) {
         player_give_weapon(&w->player, pickup_weapon(c->type));
     } else if (storage_add(&w->storage, c->type)) {
         world_emit(w, EVT_SPECIAL_STORED, (int)c->type, c->pos.x);
@@ -92,6 +129,9 @@ static void smart_bomb(World *w)
         } else {
             world_emit(w, EVT_ENEMY_DAMAGED, (int)e->type, pos.x);
         }
+    }
+    if (w->carrier.active) {
+        hit_carrier(w, w->carrier.pos);
     }
     if (w->boss.state == BOSS_FIGHTING) {
         int damage = SDL_max((int)((float)w->boss.max_hp * SMART_BOMB_BOSS), 1);
@@ -145,7 +185,11 @@ static void use_special(World *w, PickupType type)
 
 void powerups_update(World *w, const Input *input, float dt, bool can_collect, bool can_use)
 {
-    pickups_update(&w->pickups, dt, WORLD_GROUND_Y);
+    int missed = pickups_update(&w->pickups, dt, WORLD_GROUND_Y);
+    if (missed > 0 && w->medal_chain > 0) {
+        w->medal_chain = 0;   /* a medal hit the ground: the chain is broken */
+        world_emit(w, EVT_MEDAL_LOST, 0, w->player.pos.x);
+    }
 
     if (can_collect) {
         const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
@@ -177,6 +221,19 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
             use_special(w, type);
         } else {
             world_emit(w, EVT_SPECIAL_DENIED, 0, w->player.pos.x);
+        }
+    }
+
+    /* The combo chain breaks if no kill comes in time. */
+    if (w->combo_timer > 0.0f) {
+        w->combo_timer -= dt;
+        if (w->combo_timer <= 0.0f) {
+            w->combo_timer = 0.0f;
+            w->combo_kills = 0;
+            if (w->combo > 1) {
+                w->combo = 1;
+                world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
+            }
         }
     }
 
@@ -212,4 +269,122 @@ float powerups_enemy_dt(const World *w, float dt)
 void powerups_on_death(World *w)
 {
     w->slowmo_time = 0.0f;   /* the shield, drones and weapon go with the Player (player_init on respawn) */
+    /* A death breaks the combo chain too. */
+    w->combo_kills = 0;
+    w->combo_timer = 0.0f;
+    if (w->combo > 1) {
+        w->combo = 1;
+        world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Stage 3: bonuses
+ * --------------------------------------------------------------------------- */
+
+void powerups_new_game(World *w)
+{
+    pickups_clear(&w->pickups);
+    storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
+    w->slowmo_time     = 0.0f;
+    w->combo           = 1;
+    w->combo_kills     = 0;
+    w->combo_timer     = 0.0f;
+    w->medal_chain     = 0;
+    w->next_life_score = FIRST_LIFE_SCORE;
+    w->carrier         = (Carrier){0};
+    w->carrier_timer   = -1.0f;
+}
+
+void powerups_wave_started(World *w)
+{
+    w->carrier.active = false;   /* last wave's carrier (if any) is gone */
+    w->carrier_timer  = -1.0f;
+    if (w->wave_def.kind != WAVE_FORMATION) {
+        return;   /* no carrier on boss waves */
+    }
+    /* Both draws always happen (whatever the first gives), so the drop
+     * stream stays in step from wave to wave. */
+    bool  comes = rng_float01(&w->drop_rng) < CARRIER_CHANCE;
+    float when  = rng_float_range(&w->drop_rng, 10.0f, 25.0f);
+    if (comes) {
+        w->carrier_timer = when;
+    }
+}
+
+int powerups_register_kill(World *w)
+{
+    /* Within the window: the chain goes on. Otherwise this kill starts a new one. */
+    w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
+    w->combo_timer = COMBO_WINDOW;
+    int level = SDL_min(1 + w->combo_kills / COMBO_STEP, COMBO_MAX);
+    if (level != w->combo) {
+        w->combo = level;
+        world_emit(w, EVT_COMBO_CHANGED, level, w->player.pos.x);
+    }
+    return w->combo;
+}
+
+void powerups_check_extra_life(World *w)
+{
+    /* 'while', not 'if': one big score jump could pass two thresholds. */
+    while (w->score >= w->next_life_score) {
+        w->next_life_score += LIFE_SCORE_STEP;
+        if (w->lives < world_profile(w)->lives + EXTRA_LIVES_MAX) {
+            w->lives++;
+            world_emit(w, EVT_EXTRA_LIFE, 0, w->player.pos.x);   /* 0 = from the score */
+        }
+    }
+}
+
+/* The carrier went down: points, a guaranteed capsule, a show. */
+static void carrier_destroyed(World *w)
+{
+    Vec2 at = w->carrier.pos;
+    particles_explosion(&w->particles, at, (Color){ 1.0f, 0.78f, 0.3f, 1.0f });
+    particles_sparks(&w->particles, at, SPARK_WHITE, 20, 0.0f);
+    world_emit(w, EVT_CARRIER_DESTROYED, 0, at.x);
+    world_add_trauma(w, 0.35f);
+    world_add_score(w, CARRIER_SCORE);
+    /* The cargo: always dropped, even past the usual 2-capsule limit. */
+    powerups_drop(w, vec2(at.x, at.y + 30.0f));
+}
+
+/* One hit on the carrier from anything (a shot or the smart bomb). */
+static void hit_carrier(World *w, Vec2 where)
+{
+    if (carrier_hit(&w->carrier)) {
+        carrier_destroyed(w);
+    } else {
+        particles_sparks(&w->particles, where, SPARK_WHITE, 8, 1.0f);
+        world_emit(w, EVT_CARRIER_DAMAGED, 0, where.x);
+    }
+}
+
+bool powerups_shoot_carrier(World *w, Bullet *b, Vec2 bullet_size)
+{
+    if (!w->carrier.active ||
+        !aabb_overlap(b->pos, bullet_size, w->carrier.pos, vec2(CARRIER_HIT_W, CARRIER_HIT_H))) {
+        return false;
+    }
+    b->alive = false;   /* even a laser stops here: it's a big armoured hull */
+    b->counts_miss = false;
+    hit_carrier(w, b->pos);
+    return true;
+}
+
+void powerups_update_carrier(World *w, float enemy_dt)
+{
+    if (w->carrier_timer > 0.0f) {
+        w->carrier_timer -= enemy_dt;
+        if (w->carrier_timer <= 0.0f) {
+            w->carrier_timer = -1.0f;
+            float dir = rng_float01(&w->drop_rng) < 0.5f ? 1.0f : -1.0f;
+            carrier_launch(&w->carrier, dir);
+            world_emit(w, EVT_CARRIER_APPEARED, 0, w->carrier.pos.x);
+        }
+    }
+    if (carrier_update(&w->carrier, enemy_dt)) {
+        world_emit(w, EVT_CARRIER_ESCAPED, 0, w->carrier.pos.x);
+    }
 }

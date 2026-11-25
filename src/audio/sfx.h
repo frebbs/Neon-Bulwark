@@ -47,6 +47,11 @@ typedef enum SfxId {
     SFX_SLOWMO,           /* slow-mo: a long falling "tape slowing down" sweep */
     SFX_SHIELD_BREAK,     /* the shield popped: a glassy crack */
     SFX_DENIED,           /* can't use that now: a short low buzz */
+    /* M9 stage 3: bonuses */
+    SFX_COMBO_UP,         /* the combo multiplier went up: a quick bright blip pair */
+    SFX_EXTRA_LIFE,       /* an extra life: a longer triumphant arpeggio */
+    SFX_MEDAL,            /* a medal caught: a sparkly ping */
+    SFX_CARRIER,          /* the carrier arrives: a warbling two-tone hum */
     SFX_COUNT
 } SfxId;
 

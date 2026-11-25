@@ -17,17 +17,21 @@ typedef struct PickupInfo {
     Color       color;
     WeaponType  weapon;   /* the weapon it gives (WEAPON_BASIC: not a weapon) */
     int         weight;   /* how likely it is to drop, relative to the others */
+    bool        special;  /* stored for later (true) or acts when caught (false) */
 } PickupInfo;
 
 static const PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
-    [PICKUP_RAPID]  = { "RAPID",  'R', { 1.0f, 0.85f, 0.15f, 1.0f }, WEAPON_RAPID,  16 },   /* amber   */
-    [PICKUP_SPREAD] = { "SPREAD", 'S', { 0.3f, 1.0f, 0.35f, 1.0f },  WEAPON_SPREAD, 16 },   /* green   */
-    [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14 },   /* magenta */
-    [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12 },   /* blue: a bubble */
-    [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10 },   /* sky     */
-    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   7 },   /* red     */
-    [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10 },   /* violet: T for time */
-    [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8 },   /* white: W for walls */
+    [PICKUP_RAPID]  = { "RAPID",  'R', { 1.0f, 0.85f, 0.15f, 1.0f }, WEAPON_RAPID,  16, false },   /* amber   */
+    [PICKUP_SPREAD] = { "SPREAD", 'S', { 0.3f, 1.0f, 0.35f, 1.0f },  WEAPON_SPREAD, 16, false },   /* green   */
+    [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14, false },   /* magenta */
+    [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12, true },   /* blue: a bubble */
+    [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10, true },   /* sky     */
+    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   7, true },   /* red     */
+    [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10, true },   /* violet: T for time */
+    [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8, true },   /* white: W for walls */
+    /* Weight 1 of about 95: roughly one capsule in a hundred is a 1-UP. */
+    [PICKUP_ONE_UP] = { "1-UP",   '1', { 1.0f, 0.4f, 0.7f, 1.0f },   WEAPON_BASIC,   1, false },   /* pink    */
+    [PICKUP_MEDAL]  = { "MEDAL",  '*', { 1.0f, 0.85f, 0.35f, 1.0f }, WEAPON_BASIC,   0, false },   /* gold    */
 };
 
 /* Out-of-range types (a bug) read row 0 instead of memory past the table. */
@@ -40,7 +44,7 @@ const char *pickup_name(PickupType type)   { return info(type)->name; }
 char        pickup_letter(PickupType type) { return info(type)->letter; }
 Color       pickup_color(PickupType type)  { return info(type)->color; }
 WeaponType  pickup_weapon(PickupType type) { return info(type)->weapon; }
-bool        pickup_is_special(PickupType type) { return info(type)->weapon == WEAPON_BASIC; }
+bool        pickup_is_special(PickupType type) { return info(type)->special; }
 
 PickupType pickup_for_weapon(WeaponType weapon)
 {
@@ -70,8 +74,9 @@ Pickup *pickups_spawn(Pickups *p, Vec2 pos, PickupType type)
     return NULL;
 }
 
-void pickups_update(Pickups *p, float dt, float ground_y)
+int pickups_update(Pickups *p, float dt, float ground_y)
 {
+    int medals_missed = 0;
     const float rest_y = ground_y - PICKUP_SIZE * 0.5f;   /* lying ON the ground line */
     for (int i = 0; i < PICKUP_MAX; i++) {
         Pickup *c = &p->items[i];
@@ -85,6 +90,9 @@ void pickups_update(Pickups *p, float dt, float ground_y)
             c->pos.y += PICKUP_FALL_SPEED * dt;
             c->pos.x += SDL_cosf(c->age * 3.0f) * 42.0f * dt;
             if (c->pos.y > rest_y) c->pos.y = rest_y;
+        } else if (c->type == PICKUP_MEDAL) {
+            c->alive = false;      /* a medal on the ground is a missed medal */
+            medals_missed++;
         } else {
             c->ground += dt;
             if (c->ground >= PICKUP_GROUND_TIME) {
@@ -92,6 +100,16 @@ void pickups_update(Pickups *p, float dt, float ground_y)
             }
         }
     }
+    return medals_missed;
+}
+
+int pickups_count_type(const Pickups *p, PickupType type)
+{
+    int n = 0;
+    for (int i = 0; i < PICKUP_MAX; i++) {
+        if (p->items[i].alive && p->items[i].type == type) n++;
+    }
+    return n;
 }
 
 int pickups_count(const Pickups *p)
@@ -156,6 +174,17 @@ void pickups_draw(const Pickups *p, Renderer *r, float alpha)
         float pulse = 1.0f + 0.2f * SDL_sinf(c->age * 7.0f);
         Color line  = { col.r * pulse, col.g * pulse, col.b * pulse, 1.0f };
         Color fill  = { col.r * 0.18f, col.g * 0.18f, col.b * 0.18f, 0.85f };
+
+        if (c->type == PICKUP_MEDAL) {
+            /* A medal is a small spinning gem, not a capsule: a diamond
+             * whose width follows a cosine, so it looks like it turns. */
+            float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
+            const Vec2 gem[4] = { { 0.0f, -16.0f }, { 13.0f * spin, 0.0f }, { 0.0f, 16.0f }, { -13.0f * spin, 0.0f } };
+            renderer_triangle(r, vec2_add(o, gem[0]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
+            renderer_triangle(r, vec2_add(o, gem[2]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
+            neon_poly(r, gem, 4, o, 2.5f, line);
+            continue;
+        }
 
         /* The capsule: an elongated hexagon (pointy ends left and right),
          * filled dark so the letter stands out, outlined in neon. Six

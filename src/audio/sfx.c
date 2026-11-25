@@ -226,6 +226,34 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_TRIANGLE, .freq_start = 1800, .freq_end = 600, .duration = 0.25f,
           .attack = 0.001f, .decay_power = 1.4f, .volume = 0.25f,
           .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_COMBO_UP] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 988, .freq_end = 988, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 0.8f, .volume = 0.13f, .duty = 0.25f,
+          .filter_start = 0.5f, .filter_end = 0.5f, .steps = 2, .step_ratio = 1.335f } } },
+    /* Extra life: eight notes up a major arpeggio-ish ladder, held at the end. */
+    [SFX_EXTRA_LIFE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.9f,
+          .attack = 0.003f, .decay_power = 0.4f, .volume = 0.17f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.4f, .steps = 8, .step_ratio = 1.19f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 262, .freq_end = 262, .duration = 0.9f,
+          .attack = 0.003f, .decay_power = 0.5f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.26f } } },
+    [SFX_MEDAL] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 2093, .freq_end = 2093, .duration = 0.18f,
+          .attack = 0.001f, .decay_power = 1.4f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 2, .step_ratio = 1.5f },
+        { .wave = WAVE_NOISE, .freq_start = 9000, .freq_end = 6000, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.05f,
+          .filter_start = 0.8f, .filter_end = 0.6f } } },
+    /* Carrier: a triangle climbing in six small steps (a semitone each, x1.06)
+     * like a rising siren, over a low filtered saw for the engine hum. */
+    [SFX_CARRIER] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 440, .freq_end = 440, .duration = 1.0f,
+          .attack = 0.05f, .decay_power = 0.6f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 6, .step_ratio = 1.06f },
+        { .wave = WAVE_SAW, .freq_start = 80, .freq_end = 90, .duration = 1.0f,
+          .attack = 0.08f, .decay_power = 0.7f, .volume = 0.14f,
+          .filter_start = 0.25f, .filter_end = 0.2f } } },
     [SFX_DENIED] = { .layer_count = 1, .layers = {
         { .wave = WAVE_SQUARE, .freq_start = 140, .freq_end = 130, .duration = 0.12f,
           .attack = 0.003f, .decay_power = 0.8f, .volume = 0.14f, .duty = 0.5f,
@@ -368,6 +396,10 @@ const char *sfx_name(SfxId id)
         [SFX_SLOWMO]         = "slowmo",
         [SFX_SHIELD_BREAK]   = "shield_break",
         [SFX_DENIED]         = "denied",
+        [SFX_COMBO_UP]       = "combo_up",
+        [SFX_EXTRA_LIFE]     = "extra_life",
+        [SFX_MEDAL]          = "medal",
+        [SFX_CARRIER]        = "carrier",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

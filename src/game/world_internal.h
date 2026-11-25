@@ -40,3 +40,15 @@ bool powerups_absorb_hit(World *w);
 float powerups_enemy_dt(const World *w, float dt);
 /* The ship was destroyed: the active specials go with it (not the stored). */
 void powerups_on_death(World *w);
+
+/* Stage 3: bonuses. */
+void powerups_new_game(World *w);    /* combo, medals, extra-life threshold, storage, carrier */
+void powerups_wave_started(World *w); /* maybe schedules this wave's carrier */
+/* A kill was made: advances the combo and returns the multiplier for its points. */
+int  powerups_register_kill(World *w);
+/* Called after every score change: gives an extra life at each threshold. */
+void powerups_check_extra_life(World *w);
+/* A player bullet against the carrier. Returns true if the carrier took it. */
+bool powerups_shoot_carrier(World *w, Bullet *b, Vec2 bullet_size);
+/* Moves the carrier (on the enemy time step) and launches it when it's due. */
+void powerups_update_carrier(World *w, float enemy_dt);

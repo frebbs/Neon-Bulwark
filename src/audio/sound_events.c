@@ -56,12 +56,22 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_SPECIAL_USED]      = { true, SFX_SPECIAL_USE, 1.0f },
     [EVT_SPECIAL_DENIED]    = { true, SFX_DENIED,      1.0f },
     [EVT_SHIELD_BROKEN]     = { true, SFX_SHIELD_BREAK, 1.0f },
+    [EVT_COMBO_CHANGED]     = { true, SFX_COMBO_UP,    0.8f },   /* silent when it breaks (value 1): see below */
+    [EVT_EXTRA_LIFE]        = { true, SFX_EXTRA_LIFE,  1.0f },
+    [EVT_MEDAL_COLLECTED]   = { true, SFX_MEDAL,       0.9f },
+    [EVT_MEDAL_LOST]        = { true, SFX_GROUND_FIZZLE, 0.6f },
+    [EVT_CARRIER_APPEARED]  = { true, SFX_CARRIER,     0.9f },
+    [EVT_CARRIER_DAMAGED]   = { true, SFX_SHIELD_HIT,  0.9f },
+    [EVT_CARRIER_DESTROYED] = { true, SFX_ENEMY_EXPLODE, 1.0f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
 {
     if (e->type < 0 || e->type >= EVT_COUNT || !EVENT_SOUNDS[e->type].has_sound) {
         return false;
+    }
+    if (e->type == EVT_COMBO_CHANGED && e->value <= 1) {
+        return false;   /* only a RISING combo chimes; a broken chain is silent */
     }
     *id     = EVENT_SOUNDS[e->type].id;
     *volume = EVENT_SOUNDS[e->type].volume;

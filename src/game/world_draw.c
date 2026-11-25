@@ -159,6 +159,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
     draw_missile_marks(w, r);
+    carrier_draw(&w->carrier, r, art, alpha);
     formation_draw(&w->formation, r, art, alpha);
     /* Each boss type's hull image, in BossType order. */
     static const ArtId BOSS_ART[BOSS_TYPE_COUNT] = {

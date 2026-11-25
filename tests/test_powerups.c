@@ -11,6 +11,7 @@
 #include "core/config.h"
 #include "core/paths.h"
 #include "game/world.h"
+#include "game/world_internal.h"   /* white-box: the combo test calls powerups_register_kill directly */
 #include "audio/sound_events.h"
 
 static int g_failures = 0;
@@ -350,7 +351,9 @@ static void test_capsules(void)
     /* Every type has a name and a letter; weapons give a weapon, specials don't. */
     for (int i = 0; i < PICKUP_TYPE_COUNT; i++) {
         CHECK(pickup_name((PickupType)i)[0] != '\0' && pickup_letter((PickupType)i) != '\0');
-        CHECK((pickup_weapon((PickupType)i) != WEAPON_BASIC) == !pickup_is_special((PickupType)i));
+        bool bonus = (i == PICKUP_ONE_UP || i == PICKUP_MEDAL);
+        if (!bonus) CHECK((pickup_weapon((PickupType)i) != WEAPON_BASIC) == !pickup_is_special((PickupType)i));
+        else        CHECK(pickup_weapon((PickupType)i) == WEAPON_BASIC && !pickup_is_special((PickupType)i));
     }
     CHECK(pickup_for_weapon(WEAPON_LASER) == PICKUP_LASER && pickup_for_weapon(WEAPON_BASIC) == PICKUP_TYPE_COUNT);
 
@@ -446,7 +449,8 @@ static DropLog play_and_log_drops(Uint64 seed, Difficulty d, int seconds)
             }
             if (e->type == EVT_POWERUP_COLLECTED) log.caught++;
         }
-        log.max_in_play = SDL_max(log.max_in_play, pickups_count(&w.pickups));
+        log.max_in_play = SDL_max(log.max_in_play, pickups_count(&w.pickups) - pickups_count_type(&w.pickups, PICKUP_MEDAL));
+        CHECK(pickups_count_type(&w.pickups, PICKUP_MEDAL) <= 3);
         CHECK(w.events.dropped == 0);
     }
     return log;
@@ -500,6 +504,9 @@ static void test_boss_drops(void)
     }
     CHECK(phases == 2);
     CHECK(phase_drops == 2);
+    /* Stage 3: defeating it drops one more, for sure. */
+    CHECK(w.boss.hp == 0 && count_events(&w, EVT_BOSS_DEFEATED, -1) == 1);
+    CHECK(count_events(&w, EVT_PICKUP_DROPPED, -1) >= 1);
 }
 
 /* ---------------------------------------------------------------------------
@@ -736,6 +743,166 @@ static void test_slowmo_and_repair(void)
     CHECK(barriers_alive_count(&a.barriers) == full);
 }
 
+/* ---------------------------------------------------------------------------
+ * Stage 3: bonuses
+ * --------------------------------------------------------------------------- */
+
+/* Destroys grid enemy 'k' with a shot from right below it, in one tick. */
+static void kill_enemy(World *w, Input *in, int k)
+{
+    Enemy *e = &w->formation.enemies[k];
+    Vec2 p = formation_enemy_pos(&w->formation, e);
+    bullet_spawn(&w->player_bullets, vec2(p.x, p.y + 20.0f), vec2(0.0f, -1500.0f));
+    tick(w, in, false);
+}
+
+static void test_combo(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 71);
+    CHECK(w.combo == 1);
+    /* Rays in the bottom row (wave 1): 10 points each, x the combo. */
+    int k0 = 4 * FORMATION_COLS;
+    int points[8];
+    for (int i = 0; i < 8; i++) {
+        int before = w.score;
+        kill_enemy(&w, &in, k0 + i);
+        points[i] = w.score - before;
+    }
+    /* Kills 1-3 at x1, the 4th starts x2, the 8th x3. */
+    CHECK(points[0] == points[2] && points[3] == 2 * points[0] && points[7] == 3 * points[0]);
+    CHECK(w.combo == 3);
+    /* Waiting too long breaks the chain. */
+    int changed = 0;
+    for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
+        tick(&w, &in, false);
+        changed += count_events(&w, EVT_COMBO_CHANGED, 1);
+    }
+    CHECK(w.combo == 1 && changed == 1);
+    /* A death breaks it too. */
+    for (int i = 0; i < 4; i++) kill_enemy(&w, &in, 3 * FORMATION_COLS + i);
+    CHECK(w.combo == 2);
+    w.player.invuln_timer = 0.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    tick(&w, &in, false);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo == 1);
+    /* The combo never passes 8. */
+    for (int i = 0; i < 100; i++) powerups_register_kill(&w);
+    CHECK(w.combo == 8);
+    /* Sound only when it rises. */
+    SfxId id; float v, pan;
+    GameEvent up = { .type = EVT_COMBO_CHANGED, .value = 3 }, down = { .type = EVT_COMBO_CHANGED, .value = 1 };
+    CHECK(sound_for_event(&up, &id, &v, &pan) && id == SFX_COMBO_UP && !sound_for_event(&down, &id, &v, &pan));
+}
+
+static void test_extra_lives(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 73);
+    int start = w.lives;
+    w.score = 19995;
+    kill_enemy(&w, &in, 4 * FORMATION_COLS);   /* +10: passes 20,000 */
+    CHECK(w.lives == start + 1 && count_events(&w, EVT_EXTRA_LIFE, 0) == 1 && w.next_life_score == 70000);
+    w.score = 69995;
+    kill_enemy(&w, &in, 4 * FORMATION_COLS + 1);
+    CHECK(w.lives == start + 2 && w.next_life_score == 120000);
+    w.score = 119995;                           /* at the cap: no more lives, the threshold still moves */
+    kill_enemy(&w, &in, 4 * FORMATION_COLS + 2);
+    CHECK(w.lives == start + 2 && w.next_life_score == 170000 && count_events(&w, EVT_EXTRA_LIFE, -1) == 0);
+
+    /* A 1-UP capsule: a life, or 1,000 points at the cap. */
+    int score = w.score;
+    pickups_spawn(&w.pickups, w.player.pos, PICKUP_ONE_UP);
+    tick(&w, &in, false);
+    CHECK(w.lives == start + 2 && w.score == score + 1000);
+    w.lives = start;
+    pickups_spawn(&w.pickups, w.player.pos, PICKUP_ONE_UP);
+    tick(&w, &in, false);
+    CHECK(w.lives == start + 1 && count_events(&w, EVT_EXTRA_LIFE, 1) == 1);
+}
+
+static void test_medals(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 79);
+    int values[4] = { 0 };
+    for (int i = 0; i < 3; i++) {
+        pickups_spawn(&w.pickups, w.player.pos, PICKUP_MEDAL);
+        tick(&w, &in, false);
+        for (int k = 0; k < w.events.count; k++) {
+            if (w.events.items[k].type == EVT_MEDAL_COLLECTED) values[i] = w.events.items[k].value;
+        }
+    }
+    CHECK(values[0] == 100 && values[1] == 200 && values[2] == 300 && w.medal_chain == 3);
+    /* One that falls far away is missed: the chain breaks. */
+    pickups_spawn(&w.pickups, vec2(w.player.pos.x > 960.0f ? 200.0f : 1700.0f, 700.0f), PICKUP_MEDAL);
+    int lost = 0;
+    for (int t = 0; t < 4 * GAME_TICK_RATE; t++) {
+        tick(&w, &in, false);
+        lost += count_events(&w, EVT_MEDAL_LOST, -1);
+    }
+    CHECK(lost == 1 && w.medal_chain == 0 && pickups_count(&w.pickups) == 0);   /* gone at once, no lying around */
+    pickups_spawn(&w.pickups, w.player.pos, PICKUP_MEDAL);
+    tick(&w, &in, false);
+    CHECK(w.medal_chain == 1);
+    /* The value stops growing at 2,000. */
+    w.medal_chain = 40;
+    pickups_spawn(&w.pickups, w.player.pos, PICKUP_MEDAL);
+    tick(&w, &in, false);
+    for (int k = 0; k < w.events.count; k++) {
+        if (w.events.items[k].type == EVT_MEDAL_COLLECTED) CHECK(w.events.items[k].value == 2000);
+    }
+}
+
+static void test_carrier(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 83);
+    /* Make it come now. */
+    w.carrier_timer = 0.01f;
+    tick(&w, &in, false);
+    CHECK(w.carrier.active && count_events(&w, EVT_CARRIER_APPEARED, -1) == 1);
+    for (int t = 0; t < GAME_TICK_RATE; t++) tick(&w, &in, false);   /* well on screen */
+    int score = w.score;
+    bool destroyed = false, dropped = false;
+    for (int shot = 0; shot < CARRIER_HP && w.carrier.active; shot++) {
+        bullet_spawn(&w.player_bullets, vec2(w.carrier.pos.x, w.carrier.pos.y + 40.0f), vec2(0.0f, -1500.0f));
+        for (int t = 0; t < 5; t++) {
+            tick(&w, &in, false);
+            destroyed |= count_events(&w, EVT_CARRIER_DESTROYED, -1) > 0;
+            dropped   |= destroyed && count_events(&w, EVT_PICKUP_DROPPED, -1) > 0;
+        }
+    }
+    CHECK(destroyed && dropped && !w.carrier.active && w.score == score + 500);
+
+    /* One left alone gets across. */
+    w.carrier_timer = 0.01f;
+    int escaped = 0;
+    for (int t = 0; t < 15 * GAME_TICK_RATE; t++) {
+        tick(&w, &in, false);
+        hide_formation(&w);   /* nobody shoots it by accident */
+        escaped += count_events(&w, EVT_CARRIER_ESCAPED, -1);
+    }
+    CHECK(escaped == 1 && !w.carrier.active);
+
+    /* How often: about 2 formation waves in 3, never on a boss wave. */
+    start_game(&w, 89, DIFFICULTY_NORMAL, true);
+    int formation_waves = 0, with_carrier = 0;
+    for (int i = 0; i < 60; i++) {
+        bool boss = (w.wave_def.kind == WAVE_BOSS);
+        if (boss) CHECK(w.carrier_timer < 0.0f);
+        else { formation_waves++; with_carrier += (w.carrier_timer > 0.0f) ? 1 : 0; }
+        world_cheat_skip_wave(&w);
+    }
+    float share = (float)with_carrier / (float)formation_waves;
+    printf("  carrier on %d of %d formation waves (%.0f%%)\n", with_carrier, formation_waves, (double)(share * 100.0f));
+    CHECK(share > 0.45f && share < 0.85f);
+}
+
 /* The new events have names and the right sounds. */
 static void test_sounds(void)
 {
@@ -794,6 +961,10 @@ int main(void)
     test_drones();
     test_smart_bomb();
     test_slowmo_and_repair();
+    test_combo();
+    test_extra_lives();
+    test_medals();
+    test_carrier();
     test_sounds();
     if (g_failures == 0) {
         printf("All tests passed.\n");

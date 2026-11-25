@@ -72,6 +72,15 @@ typedef enum EventType {
     EVT_SPECIAL_USED,    /* the player used a stored special; value = its PickupType */
     EVT_SPECIAL_DENIED,  /* USE pressed but it can't be used now (empty, or shield already up) */
     EVT_SHIELD_BROKEN,   /* the shield took a hit and popped (the ship survived) */
+    /* Bonuses (M9 stage 3). */
+    EVT_COMBO_CHANGED,   /* the kill multiplier changed; value = the new one (1 = the chain broke) */
+    EVT_EXTRA_LIFE,      /* a life was gained; value 0 = score threshold, 1 = a 1-UP capsule */
+    EVT_MEDAL_COLLECTED, /* a medal was caught; value = the points it gave (before difficulty) */
+    EVT_MEDAL_LOST,      /* a medal hit the ground and broke the medal chain */
+    EVT_CARRIER_APPEARED, /* the bonus carrier entered the screen */
+    EVT_CARRIER_DAMAGED, /* a shot hit the carrier without bringing it down */
+    EVT_CARRIER_DESTROYED, /* the carrier was shot down (points and a capsule) */
+    EVT_CARRIER_ESCAPED, /* the carrier got across */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

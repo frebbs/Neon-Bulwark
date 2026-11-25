@@ -20,6 +20,8 @@
  *     BOMB    smart bomb: clears every enemy shot and hazard, hits every enemy once
  *     SLOWMO  enemies, their shots and hazards move at 40% speed for a while
  *     REPAIR  rebuilds the walls
+ *   PICKUP_ONE_UP                   an extra life, at once
+ *   PICKUP_MEDAL                    points: 100 x the medal chain (stage 3)
  * ============================================================================= */
 #pragma once
 
@@ -41,10 +43,14 @@ typedef enum PickupType {
     PICKUP_BOMB,
     PICKUP_SLOWMO,
     PICKUP_REPAIR,
+    /* Bonuses (M9 stage 3): act at once, like weapons. */
+    PICKUP_ONE_UP,   /* a rare extra life */
+    PICKUP_MEDAL,    /* a score medal: worth more for every one caught in a row (never
+                      * chosen by pickup_choose: medals have their own drop roll) */
     PICKUP_TYPE_COUNT
 } PickupType;
 
-enum { PICKUP_MAX = 6 };    /* capsules in play at once (the World keeps fewer falling) */
+enum { PICKUP_MAX = 10 };   /* capsules and medals in play at once (the World keeps fewer falling) */
 
 #define PICKUP_SIZE        44.0f   /* drawn size, and the catch box (generous on purpose) */
 #define PICKUP_FALL_SPEED 170.0f   /* units per second                                    */
@@ -70,10 +76,12 @@ void pickups_clear(Pickups *p);
 Pickup *pickups_spawn(Pickups *p, Vec2 pos, PickupType type);
 
 /* Falls, lands on 'ground_y', and disappears after lying there for
- * PICKUP_GROUND_TIME seconds. */
-void pickups_update(Pickups *p, float dt, float ground_y);
+ * PICKUP_GROUND_TIME seconds. A MEDAL that reaches the ground is gone at
+ * once (it was missed). Returns how many medals were missed this call. */
+int  pickups_update(Pickups *p, float dt, float ground_y);
 
 int  pickups_count(const Pickups *p);
+int  pickups_count_type(const Pickups *p, PickupType type);
 
 /* The weapon a pickup gives, or WEAPON_BASIC if it isn't a weapon. */
 WeaponType pickup_weapon(PickupType type);

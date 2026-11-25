@@ -35,6 +35,7 @@
 #include "game/boss.h"
 #include "game/pickup.h"
 #include "game/storage.h"
+#include "game/carrier.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
@@ -91,6 +92,15 @@ typedef struct World {
     int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
     Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
     float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
+
+    /* Bonuses (M9 stage 3). */
+    Carrier    carrier;          /* the bonus carrier (inactive most of the time) */
+    float      carrier_timer;    /* seconds of play until this wave's carrier comes; < 0: none this wave */
+    int        combo;            /* score multiplier for kills, 1..COMBO_MAX */
+    int        combo_kills;      /* kills in the current chain (each within COMBO_WINDOW of the last) */
+    float      combo_timer;      /* seconds left to make the next kill before the chain breaks */
+    int        medal_chain;      /* medals caught in a row (a missed one resets it) */
+    int        next_life_score;  /* the score that earns the next extra life */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;
