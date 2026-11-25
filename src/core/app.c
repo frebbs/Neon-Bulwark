@@ -87,6 +87,9 @@ bool app_init(App *app, const char *title)
         return false;
     }
 
+    /* Sound is optional: without a device the game just stays silent. */
+    audio_init(&app->audio);
+
     input_init(&app->input);
     /* Seed the game from the clock for now; a fixed seed would replay the same game. */
     world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter());
@@ -138,6 +141,7 @@ void app_shutdown(App *app)
      * needs a matching 'destroy'. Forgetting one is a leak, and ASan will
      * tell you about it when the program exits. */
     input_shutdown(&app->input);
+    audio_shutdown(&app->audio);   /* stops the audio thread before SDL_Quit */
 
     if (app->gpu != NULL) {
         /* Make sure the GPU has finished all submitted work before we
@@ -180,6 +184,11 @@ static void app_handle_events(App *app)
             app->renderer.postfx.bloom_enabled = !app->renderer.postfx.bloom_enabled;
             SDL_Log("Bloom %s", app->renderer.postfx.bloom_enabled ? "on" : "off");
         }
+        /* F3 toggles the CRT look (scanlines, colour fringing, vignette). */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F3) {
+            app->renderer.postfx.crt_enabled = !app->renderer.postfx.crt_enabled;
+            SDL_Log("CRT %s", app->renderer.postfx.crt_enabled ? "on" : "off");
+        }
         input_handle_event(&app->input, &event);
     }
 }
@@ -192,6 +201,12 @@ static void app_update(App *app, float dt)
         return;
     }
     world_update(&app->world, &app->input, dt);
+
+    /* Play the sounds the game rules asked for during this tick. */
+    for (int i = 0; i < app->world.cue_count; i++) {
+        const SoundCue *c = &app->world.cues[i];
+        audio_play(&app->audio, c->id, c->volume, c->pan);
+    }
 }
 
 static void app_render(App *app, float alpha)

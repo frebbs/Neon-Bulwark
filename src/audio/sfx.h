@@ -1,0 +1,39 @@
+/* =============================================================================
+ * audio/sfx.h: sound effect IDs and the built-in retro synthesiser
+ *
+ * Instead of loading recorded sound files, every effect is GENERATED when the
+ * game starts, from a handful of numbers: a waveform, a pitch sweep, a volume
+ * envelope and a filter. That's how early-80s arcade sound chips worked, and
+ * it's the idea behind tools like "sfxr". It suits the neon-retro look, needs
+ * no asset files, and a sound is easy to tweak by changing a number.
+ *
+ * This file has no SDL audio calls, so the game rules (which only need the
+ * SfxId names) and the tests can include it without opening a sound device.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+
+/* One entry per sound the game can play. */
+typedef enum SfxId {
+    SFX_PLAYER_SHOT,
+    SFX_ENEMY_SHOT,
+    SFX_ENEMY_EXPLODE,
+    SFX_PLAYER_EXPLODE,
+    SFX_BULLET_CLASH,     /* player shot hits an enemy shot */
+    SFX_GROUND_FIZZLE,    /* enemy shot hits the ground line */
+    SFX_WAVE_START,
+    SFX_WAVE_CLEAR,
+    SFX_COUNT
+} SfxId;
+
+/* Generates sound 'id' as mono float samples (-1..1) at 'sample_rate'.
+ *
+ * On success, '*out_samples' points to a NEW HEAP BUFFER of '*out_count'
+ * floats, and the CALLER OWNS it: it must be released with SDL_free().
+ * Returns false (and sets nothing) if memory runs out.
+ *
+ * 'float **out_samples' is a pointer to the caller's pointer variable. The
+ * function needs that extra level so it can make the caller's pointer point
+ * at the buffer it allocates. */
+bool sfx_generate(SfxId id, int sample_rate, float **out_samples, int *out_count);

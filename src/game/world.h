@@ -28,6 +28,7 @@
 #include "game/bullet.h"
 #include "game/formation.h"
 #include "game/particle.h"
+#include "audio/sfx.h"   /* only the SfxId names: the World never touches the sound device */
 
 typedef enum WorldPhase {
     PHASE_WAVE_INTRO,
@@ -37,6 +38,18 @@ typedef enum WorldPhase {
 } WorldPhase;
 
 enum { PLAYER_START_LIVES = 3 };
+
+/* A request to play a sound, recorded by the game rules during one tick.
+ * The App reads the list after world_update and passes it to the mixer.
+ * This keeps the rules free of audio code (so tests run without a sound
+ * card) and is a small first step towards the event bus planned for M6. */
+typedef struct SoundCue {
+    SfxId id;
+    float pan;      /* -1 left .. +1 right, from the x position */
+    float volume;   /* 0..1 */
+} SoundCue;
+
+enum { WORLD_MAX_CUES = 16 };
 
 typedef struct World {
     WorldPhase phase;
@@ -56,6 +69,15 @@ typedef struct World {
     float enemy_fire_timer;      /* seconds until the formation fires again */
     Vec2  death_pos;             /* where the player was destroyed (for the effect) */
     Uint64 tick;                 /* gameplay ticks since start */
+
+    /* "Juice" */
+    float  trauma;               /* 0..1: how hard the screen shakes; decays over time */
+    float  shake_strength;       /* setting: 0 = no shake, 1 = full (accessibility) */
+    int    hitstop_ticks;        /* > 0: the game is frozen for this many more ticks */
+
+    /* Sounds requested during the LAST world_update (cleared at its start). */
+    SoundCue cues[WORLD_MAX_CUES];
+    int      cue_count;
 } World;
 
 /* 'seed' drives all randomness. The same seed and same inputs give the same game. */

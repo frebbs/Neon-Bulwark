@@ -28,6 +28,7 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Restart (after game over) | Space or Z | A |
 | Quit | Esc | Start |
 | Toggle bloom (developer) | F2 | |
+| Toggle CRT effect (developer) | F3 | |
 
 ## Tests
 

@@ -73,6 +73,7 @@ typedef struct Renderer {
     Vertex               *vertices;      /* points INTO the mapped transfer buffer */
     Uint32                vertex_count;
     bool                  overflow_warned;
+    Vec2                  offset;        /* added to every vertex (screen shake); reset each frame */
 } Renderer;
 
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
@@ -82,6 +83,11 @@ void renderer_shutdown(Renderer *r);
  * don't call end_frame. */
 bool renderer_begin_frame(Renderer *r);
 void renderer_end_frame(Renderer *r);
+
+/* Shifts everything drawn AFTER this call by 'offset' logical units, until
+ * changed again or the frame ends. Used for screen shake: the game world is
+ * drawn shaken, then the offset is set back to zero for the HUD. */
+void renderer_set_offset(Renderer *r, Vec2 offset);
 
 void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color);
 /* Axis-aligned rectangle given by its CENTRE and full width and height. */

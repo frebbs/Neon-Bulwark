@@ -70,6 +70,7 @@ typedef struct PostFx {
 
     /* Settings (plain values, changeable at any time). */
     bool  bloom_enabled;
+    bool  crt_enabled;      /* scanlines + colour fringing + vignette (off by default) */
     float bloom_strength;   /* how much of the blurred image is added back */
     float bloom_threshold;  /* brightness (0..) below which pixels don't bloom */
     float exposure;         /* overall brightness before tone mapping      */

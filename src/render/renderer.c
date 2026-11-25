@@ -173,6 +173,7 @@ bool renderer_begin_frame(Renderer *r)
         return false;
     }
     r->vertex_count = 0;
+    r->offset       = vec2(0.0f, 0.0f);
     return true;
 }
 
@@ -270,6 +271,11 @@ void renderer_end_frame(Renderer *r)
  * Shapes
  * --------------------------------------------------------------------------- */
 
+void renderer_set_offset(Renderer *r, Vec2 offset)
+{
+    r->offset = offset;
+}
+
 /* Returns true if 'count' more vertices fit this frame. */
 static bool has_room(Renderer *r, Uint32 count)
 {
@@ -293,7 +299,7 @@ static void push_vertex(Renderer *r, Vec2 p, Color c)
      * Writing through 'v' writes straight into GPU-visible memory.
      * 'r->vertex_count++' uses the current value, THEN adds one. */
     Vertex *v = &r->vertices[r->vertex_count++];
-    v->x = p.x;  v->y = p.y;
+    v->x = p.x + r->offset.x;  v->y = p.y + r->offset.y;
     v->r = c.r;  v->g = c.g;  v->b = c.b;  v->a = c.a;
 }
 

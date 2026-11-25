@@ -54,6 +54,8 @@ add_library(neon_core STATIC
         src/game/particle.c
         src/game/formation.c
         src/game/hud.c
+        src/audio/sfx.c
+        src/audio/audio.c
 )
 # PUBLIC: anything linking neon_core also gets these include paths and SDL3.
 # This lets us write #include "core/app.h" from anywhere under src/.
@@ -75,8 +77,12 @@ add_executable(test_world tests/test_world.c src/core/sanitizer_suppressions.c)
 target_link_libraries(test_world PRIVATE neon_core)
 add_test(NAME world COMMAND test_world)
 
+add_executable(test_audio tests/test_audio.c src/core/sanitizer_suppressions.c)
+target_link_libraries(test_audio PRIVATE neon_core)
+add_test(NAME audio COMMAND test_audio)
+
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world)
+set(NEON_TARGETS neon_core neon_invaders test_world test_audio)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled

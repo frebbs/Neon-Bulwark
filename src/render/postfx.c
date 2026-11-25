@@ -26,7 +26,8 @@ typedef struct UpParams {
 typedef struct CompositeParams {
     float bloom_strength;
     float exposure;
-    float pad[2];
+    float crt;          /* 0 = off, 1 = on */
+    float scanlines;    /* number of scanlines across the image height */
 } CompositeParams;
 
 /* ---------------------------------------------------------------------------
@@ -350,6 +351,10 @@ void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
     CompositeParams p = {
         .bloom_strength = bloom ? fx->bloom_strength : 0.0f,
         .exposure       = fx->exposure,
+        .crt            = fx->crt_enabled ? 1.0f : 0.0f,
+        /* One scanline every 3 real pixels, whatever the window size, so
+         * the lines stay crisp instead of forming moire patterns. */
+        .scanlines      = SDL_max(viewport->h / 3.0f, 1.0f),
     };
     SDL_GPUTexture *inputs[2] = { fx->scene, bloom ? fx->bloom[0] : fx->scene };
     run_pass(fx, cmd, fx->composite_pipeline, output, SDL_GPU_LOADOP_CLEAR, viewport,

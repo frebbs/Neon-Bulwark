@@ -28,7 +28,7 @@ For how the code is actually structured today, see [ARCHITECTURE.md](ARCHITECTUR
 | Shaders | GLSL compiled to SPIR-V at build time | Uses `glslc`/`glslangValidator`; to be checked when we reach the renderer. |
 | Images | stb_image (vendored) | Loads PNG sprites. |
 | Fonts | stb_truetype or SDL3_ttf | For the HUD and menus. |
-| Audio | SDL3 audio streams plus a small mixer of our own (or SDL3_mixer) | Decided in milestone 3. |
+| Audio | SDL3 audio stream plus a small mixer of our own | Decided in M3 (SDL3_mixer isn't installed, and our own mixer is ~150 lines and a good lesson). |
 | Build | CMake | CLion opens it natively. Uses `.idea/` and `cmake-build-*/`, both ignored by git. |
 | Target refresh | Fixed 60 Hz simulation, render at display rate (vsync) | 60 Hz on the dev machine. Higher refresh works through interpolation. |
 
@@ -160,7 +160,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 0 ✅ | **Project setup** | git, CMake, CLion config, warnings and ASan, a window opens. |
 | 1 ✅ | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
 | 2 ✅ | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
-| 3 | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
+| 3 ✅ | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
 | 4 | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
 | 5 | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
@@ -174,9 +174,11 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Play area: logical 1920x1080, scaled with letterboxing (M1).
 - Text: our own neon vector stroke font, with no font library (M2).
 - Enemy roster v1: Ray (10 pts), Hex (20 pts), Shard (30 pts), all original neon outline designs (M2).
+- Audio: own mixer on an SDL audio stream; first SFX synthesised in code, sfxr-style (M3).
+- Juice: trauma-based screen shake (with a strength setting for accessibility) and hit-stop on big events only (M3).
+- CRT look is optional (off by default, F3 for now) (M3).
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions
 - Final game name.
-- SDL3_mixer vs our own mixer (milestone 3).
-- SFX model: plan is Stable Audio Open 1.0 (download at milestone 3/4); ACE-Step stays for music.
+- SFX model: plan is Stable Audio Open 1.0 (needs a Hugging Face licence acceptance + token, M4); ACE-Step stays for music. Until then SFX are synthesised in code.

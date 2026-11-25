@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 3 in progress (HDR + bloom, particles, MSAA done).
+Last updated: milestone 3 complete (bloom, MSAA, particles, shake, hit-stop, sound, CRT).
 
 ## Module map
 
@@ -14,6 +14,9 @@ src/
     rng.h/.c                PCG32 seeded RNG (state owned by the caller)
     app.h/.c                window, GPU device, main loop (fixed timestep), FPS in title
     sanitizer_suppressions.c  LeakSanitizer rules (GPU driver noise), ASan builds only
+  audio/
+    sfx.h/.c                SfxId list + retro synthesiser: generates every sound at start-up from a data table
+    audio.h/.c              software mixer: 24 voices, stereo panning, soft clip, SDL audio stream callback
   input/
     input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x)
   render/
@@ -36,7 +39,7 @@ assets/
     shape.vert|frag           batched coloured shapes
     fullscreen.vert           one screen-covering triangle (no vertex buffer)
     bloom_down|up.frag        bloom downsample (13 taps, threshold + Karis on pass 1) / upsample (3x3 tent)
-    composite.frag            scene + bloom * strength -> ACES tone map
+    composite.frag            scene + bloom * strength -> ACES tone map (+ optional CRT: aberration, scanlines, vignette)
 ~~~
 
 **Build targets:** `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
@@ -88,6 +91,9 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 - Player bullets can shoot down enemy bullets (+5). Enemy bullets vanish at the ground line.
 - **Player fire:** one shot per FIRE *press* (holding does nothing), 0.18 s cooldown, at most 3 player shots on screen. Rapid fire is planned as a power-up.
 - **Effects (particles):** `world.c` spawns them where things happen: enemy killed -> `particles_explosion` (enemy colour); player killed or invasion -> `particles_player_explosion`; player shot (`player_update` returns true) -> `particles_muzzle_flash`; enemy shot -> small downward sparks; bullet vs bullet -> sparks; enemy bullet hits the ground -> upward sparks; every live bullet leaves a trail segment each tick. `particles_update` runs first in every phase, so effects play out during death and game over. Particles use their **own RNG** (stream 2), so tuning effects never changes gameplay randomness.
+- **Screen shake:** hits add *trauma* (0..1: enemy kill 0.25, shot clash 0.12, wave clear 0.4, player death 0.85, invasion 1.0), which decays at 1.6/s. `world_draw` offsets the world by trauma² x 18 units x `shake_strength` (an accessibility setting, 1 by default) using sine waves of the tick counter, via `renderer_set_offset`; the background and HUD are drawn unshaken.
+- **Hit-stop:** `hitstop_ticks` > 0 freezes `world_update` completely (only trauma keeps decaying): 8 ticks on player death, 6 on wave clear. `world_draw` uses alpha = 1 while frozen. Ordinary kills don't hit-stop, so fire presses are never swallowed.
+- **Sound cues:** the rules record `SoundCue`s (id, pan from x, volume) in `World.cues[]` (max 16, cleared at the start of each `world_update`). `app_update` hands them to `audio_play` after each tick. The World includes only `audio/sfx.h` (the id enum), never the mixer.
 - Passing `NULL` as the bullet pool to `player_update` means "can't fire" (used in the wave intro).
 
 ## Memory & ownership
@@ -96,7 +102,9 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 |---|---|---|---|
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
-| `Renderer`, `Input`, `World` | embedded in App | App | `*_init` / `*_shutdown` |
+| `Renderer`, `Input`, `World`, `Audio` | embedded in App | App | `*_init` / `*_shutdown` |
+| `SDL_AudioStream` (+ its audio thread) | SDL | Audio | `audio_init` / `audio_shutdown` (destroyed BEFORE the sounds are freed) |
+| Sound sample buffers (one per SfxId) | heap (`SDL_calloc`, start-up only) | Audio | `sfx_generate` / `audio_shutdown` (`SDL_free`) |
 | Shape pipeline, vertex buffer, transfer buffer | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
 | `PostFx` | embedded in Renderer | Renderer | `postfx_init` (first in `renderer_init`: it picks the MSAA sample count the shape pipeline must match) / `postfx_shutdown` (last in `renderer_shutdown`) |
 | Post pipelines (down, up, composite), sampler | GPU | PostFx | `postfx_init` / `postfx_shutdown` |
@@ -129,12 +137,19 @@ scene --down(threshold+Karis)--> bloom[0] --down--> bloom[1] ... bloom[N-1]   (e
 bloom[N-1] --up(tent, additive blend)--> bloom[N-2] ... --> bloom[0]
 composite: aces((scene + bloom[0] * strength) * exposure) -> swapchain, letterbox viewport, bars cleared black
 ~~~
-Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles bloom at runtime (developer switch in `app_handle_events`).
+Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles bloom, **F3** the CRT look (developer switches in `app_handle_events`). CRT (in `composite.frag`): chromatic aberration growing towards the edges, scanlines every 3 output pixels (count passed as a uniform), vignette.
+- `renderer_set_offset` adds an offset to every vertex pushed afterwards (screen shake); `renderer_begin_frame` resets it.
 - `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
 
 Draw order in `world_draw`: background, starfield, ground line, formation, bullets, player (hidden while dead), particles, HUD.
 Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment samplers `set = 2`, fragment uniforms `set = 3`. Uniform blocks are padded to 16 bytes (std140) and mirrored by C structs in `postfx.c`.
+
+## Audio (`audio/`)
+
+- **Synth (`sfx.c`):** each sound is 1-2 layers from the `SFX_DEFS` table: oscillator (square/saw/triangle/sine/sample-and-hold noise) with an exponential pitch slide or stepped arpeggio -> one-pole low-pass (sweepable) -> attack + `(1-t)^power` decay. Generated once in `audio_init` (heap buffers, 48 kHz mono float); deterministic.
+- **Mixer (`audio.c`):** `SDL_OpenAudioDeviceStream` (F32 stereo 48 kHz) with a get-callback on SDL's audio thread. The callback mixes active voices into `mix_buffer` (inside `Audio`, no malloc) in 1024-frame chunks, applies master volume (0.6) and a cubic soft clip, and pushes it with `SDL_PutAudioStreamData`. SDL holds the stream lock during the callback; `audio_play` takes the same lock (`SDL_LockAudioStream`) while claiming a voice, stealing the longest-playing one if all 24 are busy. Panning is equal-power, limited to 60%.
+- No audio device -> `audio_init` logs and returns false; `audio_play` does nothing on a NULL stream.
 
 ## Input (`input/input.c`)
 
@@ -146,6 +161,8 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 ## Testing
 
 - Particle pool test: overfilling fails safely (NULL), `alive_count` matches a recount every tick, everything expires within 3 s, slots are reused. The session test checks particle counts stay in range and that effects appear.
+- `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan).
+- Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; wave 1 cues `SFX_WAVE_START`. The session test checks trauma and cue counts stay in range and that sounds were cued.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
 - Run: `ctest --test-dir build --output-on-failure`. Runs under ASan/UBSan in Debug.
 

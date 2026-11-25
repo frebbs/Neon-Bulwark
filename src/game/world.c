@@ -15,6 +15,12 @@
 #define GAME_OVER_INPUT_DELAY 1.2f   /* ignore FIRE briefly so a held button doesn't skip the screen */
 #define WAVE_CLEAR_BONUS    100      /* x wave number */
 
+/* Screen shake and hit-stop. */
+#define SHAKE_MAX_OFFSET    18.0f    /* logical units, at full trauma */
+#define TRAUMA_DECAY         1.6f    /* trauma lost per second */
+#define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
+#define HITSTOP_WAVE_CLEAR   6
+
 #define GROUND_Y ((float)GAME_HEIGHT - 50.0f)
 
 /* Effect colours. Shots are HDR (above 1.0): the brightest things on screen. */
@@ -34,6 +40,26 @@ static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
  * Phase and game flow helpers
  * --------------------------------------------------------------------------- */
 
+/* Shake: "trauma" adds up from hits and fades away. The visible shake is
+ * trauma SQUARED, so small bumps stay subtle while big hits really kick. */
+static void add_trauma(World *w, float amount)
+{
+    w->trauma = clampf(w->trauma + amount, 0.0f, 1.0f);
+}
+
+/* Records a sound request. 'x' is where it happened, for stereo panning.
+ * If the list is full the cue is dropped: a missing sound is harmless. */
+static void cue_sound(World *w, SfxId id, float x, float volume)
+{
+    if (w->cue_count >= WORLD_MAX_CUES) {
+        return;
+    }
+    SoundCue *c = &w->cues[w->cue_count++];
+    c->id     = id;
+    c->pan    = clampf(x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f);
+    c->volume = volume;
+}
+
 static void set_phase(World *w, WorldPhase phase)
 {
     w->phase      = phase;
@@ -47,6 +73,7 @@ static void start_wave(World *w)
     bullet_pool_clear(&w->enemy_bullets);
     formation_spawn(&w->formation, w->wave);
     w->enemy_fire_timer = 1.0f;
+    cue_sound(w, SFX_WAVE_START, (float)GAME_WIDTH * 0.5f, 0.8f);
     set_phase(w, PHASE_WAVE_INTRO);
 }
 
@@ -70,6 +97,7 @@ static void add_score(World *w, int points)
 void world_init(World *w, Uint64 seed)
 {
     memset(w, 0, sizeof *w);
+    w->shake_strength = 1.0f;
     rng_seed(&w->rng, seed, 1);
     particles_init(&w->particles, seed);
     start_new_game(w);
@@ -104,6 +132,7 @@ static void update_enemy_fire(World *w, float dt)
     Vec2 muzzle = vec2(from.x, from.y + 24.0f);
     if (bullet_spawn(&w->enemy_bullets, muzzle, vec2(0.0f, speed)) != NULL) {
         particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);   /* small downward puff */
+        cue_sound(w, SFX_ENEMY_SHOT, muzzle.x, 0.7f);
     }
 }
 
@@ -139,6 +168,8 @@ static void collide_player_bullets(World *w)
                 Vec2 mid = vec2_lerp(b->pos, eb->pos, 0.5f);
                 particles_sparks(&w->particles, mid, SPARK_ORANGE, 8, 0.0f);
                 particles_sparks(&w->particles, mid, SPARK_CYAN, 6, 0.0f);
+                cue_sound(w, SFX_BULLET_CLASH, mid.x, 0.9f);
+                add_trauma(w, 0.12f);
                 b->alive  = false;
                 eb->alive = false;
                 add_score(w, 5);
@@ -154,6 +185,8 @@ static void collide_player_bullets(World *w)
             if (aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_size)) {
                 b->alive = false;           /* one bullet, one kill */
                 particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
+                cue_sound(w, SFX_ENEMY_EXPLODE, enemy_pos.x, 1.0f);
+                add_trauma(w, 0.25f);
                 formation_kill(&w->formation, e);
                 add_score(w, enemy_score(e->type));
                 break;
@@ -176,6 +209,7 @@ static bool collide_enemy_bullets(World *w)
         if (!b->alive) continue;
         if (b->pos.y > GROUND_Y) {          /* bullets fizzle at the ground line */
             particles_sparks(&w->particles, vec2(b->pos.x, GROUND_Y), SPARK_ORANGE, 6, -1.0f);
+            cue_sound(w, SFX_GROUND_FIZZLE, b->pos.x, 0.6f);
             b->alive = false;
             continue;
         }
@@ -192,6 +226,9 @@ static void kill_player(World *w)
     w->lives--;
     w->death_pos = w->player.pos;
     particles_player_explosion(&w->particles, w->death_pos);
+    cue_sound(w, SFX_PLAYER_EXPLODE, w->death_pos.x, 1.0f);
+    add_trauma(w, 0.85f);
+    w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     set_phase(w, PHASE_PLAYER_DEAD);
 }
@@ -202,6 +239,17 @@ static void kill_player(World *w)
 
 void world_update(World *w, const Input *input, float dt)
 {
+    w->cue_count = 0;   /* last tick's sounds have been handed on by now */
+    w->trauma    = SDL_max(w->trauma - TRAUMA_DECAY * dt, 0.0f);
+
+    /* Hit-stop: freeze EVERYTHING for a few ticks so a big hit "lands".
+     * Only the shake keeps fading (above), which makes the freeze feel
+     * like an impact rather than a stutter. */
+    if (w->hitstop_ticks > 0) {
+        w->hitstop_ticks--;
+        return;
+    }
+
     w->tick++;
     w->phase_time += dt;
 
@@ -223,6 +271,7 @@ void world_update(World *w, const Input *input, float dt)
         if (player_update(&w->player, input, &w->player_bullets, dt)) {
             Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
             particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
+            cue_sound(w, SFX_PLAYER_SHOT, muzzle.x, 0.8f);
         }
         formation_update(&w->formation, dt, true);
         update_enemy_fire(w, dt);
@@ -235,12 +284,18 @@ void world_update(World *w, const Input *input, float dt)
 
         if (w->formation.alive_count == 0) {
             add_score(w, WAVE_CLEAR_BONUS * w->wave);
+            cue_sound(w, SFX_WAVE_CLEAR, (float)GAME_WIDTH * 0.5f, 0.9f);
+            add_trauma(w, 0.4f);
+            w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
             start_wave(w);
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: instant game over. */
             w->lives     = 0;
             w->death_pos = w->player.pos;
             particles_player_explosion(&w->particles, w->death_pos);
+            cue_sound(w, SFX_PLAYER_EXPLODE, w->death_pos.x, 1.0f);
+            add_trauma(w, 1.0f);
+            w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
             set_phase(w, PHASE_GAME_OVER);
         } else if (collide_enemy_bullets(w)) {
             kill_player(w);
@@ -306,12 +361,38 @@ static void draw_starfield(Renderer *r, Uint64 tick)
     }
 }
 
+/* The screen-shake offset for this frame. Two sine waves per axis at
+ * unrelated frequencies give a jittery, non-repeating wobble; using the
+ * tick counter (not a random number) keeps it smooth between frames and
+ * means drawing never changes any game state. */
+static Vec2 shake_offset(const World *w, float alpha)
+{
+    float amount = w->trauma * w->trauma * SHAKE_MAX_OFFSET * w->shake_strength;
+    if (amount <= 0.0f) {
+        return vec2(0.0f, 0.0f);
+    }
+    float t = ((float)w->tick + alpha) * GAME_TICK_DT;
+    float x = SDL_sinf(t * 47.0f) + 0.5f * SDL_sinf(t * 93.0f + 1.3f);
+    float y = SDL_sinf(t * 53.0f + 2.1f) + 0.5f * SDL_sinf(t * 101.0f + 0.7f);
+    return vec2(x * amount / 1.5f, y * amount / 1.5f);
+}
+
 void world_draw(const World *w, Renderer *r, float alpha)
 {
-    /* Background of the play area (the letterbox bars outside it stay black). */
+    /* During hit-stop nothing moves, so draw exactly at the current
+     * positions (interpolating would make frozen objects wobble). */
+    if (w->hitstop_ticks > 0) {
+        alpha = 1.0f;
+    }
+
+    /* Background of the play area (the letterbox bars outside it stay
+     * black). It's drawn unshaken, so its edges never show. */
     const Color space = { 0.02f, 0.01f, 0.06f, 1.0f };
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
                   (float)GAME_WIDTH, (float)GAME_HEIGHT, space);
+
+    /* Everything in the game world shakes... */
+    renderer_set_offset(r, shake_offset(w, alpha));
 
     draw_starfield(r, w->tick);
 
@@ -332,5 +413,7 @@ void world_draw(const World *w, Renderer *r, float alpha)
     /* Particles on top of everything except the HUD. */
     particles_draw(&w->particles, r, alpha);
 
+    /* ...but the HUD stays still, so the score is always readable. */
+    renderer_set_offset(r, vec2(0.0f, 0.0f));
     hud_draw(w, r);
 }

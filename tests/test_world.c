@@ -60,7 +60,7 @@ static void test_full_session(void)
     CHECK(w.formation.alive_count == FORMATION_MAX);
 
     bool saw_playing = false, saw_dead = false, saw_game_over = false, saw_restart = false;
-    int  max_wave = 0, max_score = 0, max_particles = 0;
+    int  max_wave = 0, max_score = 0, max_particles = 0, total_cues = 0;
     WorldPhase prev = w.phase;
 
     for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 600; t++) {   /* 10 simulated minutes */
@@ -85,6 +85,9 @@ static void test_full_session(void)
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
         CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
+        CHECK(w.trauma >= 0.0f && w.trauma <= 1.0f);
+        CHECK(w.cue_count >= 0 && w.cue_count <= WORLD_MAX_CUES);
+        total_cues += w.cue_count;
         if (particles_alive(&w.particles) > max_particles) max_particles = particles_alive(&w.particles);
 
         if (w.wave > max_wave)   max_wave = w.wave;
@@ -97,6 +100,7 @@ static void test_full_session(void)
     CHECK(saw_restart);
     CHECK(max_score > 0);
     CHECK(max_particles > 0);   /* kills and shots produced effects */
+    CHECK(total_cues > 0);      /* and sounds */
     printf("  session: best score %d, reached wave %d, peak particles %d\n",
            max_score, max_wave, max_particles);
 }
@@ -210,6 +214,35 @@ static void test_fire_needs_presses(void)
     }
 }
 
+static void test_juice(void)
+{
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    world_init(&w, 99);
+    CHECK(w.cue_count == 1 && w.cues[0].id == SFX_WAVE_START);   /* wave 1 announced */
+
+    /* Hit-stop freezes the game: the tick counter must not move. */
+    w.hitstop_ticks = 5;
+    Uint64 tick_before = w.tick;
+    for (int i = 0; i < 5; i++) {
+        fake_input(&in, false, 1.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.tick == tick_before);
+    CHECK(w.hitstop_ticks == 0);
+    fake_input(&in, false, 1.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(w.tick == tick_before + 1);   /* and runs again afterwards */
+
+    /* Trauma always fades back to zero. */
+    w.trauma = 1.0f;
+    for (int i = 0; i < GAME_TICK_RATE; i++) {
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.trauma == 0.0f);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -218,6 +251,7 @@ int main(void)
     test_full_session();
     test_determinism();
     test_fire_needs_presses();
+    test_juice();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

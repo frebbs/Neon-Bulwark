@@ -1,0 +1,185 @@
+/* =============================================================================
+ * audio/sfx.c: the retro sound synthesiser (see sfx.h)
+ *
+ * Each sound is made of one or two LAYERS mixed together. A layer is:
+ *
+ *   oscillator (square/saw/triangle/sine/noise) at a frequency that slides
+ *   from freq_start to freq_end   ->  low-pass filter  ->  volume envelope
+ *
+ * All values are plain data in the SFX_DEFS table below: to change how a
+ * sound feels, change its numbers, not the code.
+ * ============================================================================= */
+
+#include "audio/sfx.h"
+
+#include <SDL3/SDL.h>
+
+typedef enum Wave { WAVE_SQUARE, WAVE_SAW, WAVE_TRIANGLE, WAVE_SINE, WAVE_NOISE } Wave;
+
+typedef struct Layer {
+    Wave  wave;
+    float freq_start, freq_end;   /* Hz; slides exponentially (sounds even to the ear) */
+    float duration;               /* seconds */
+    float attack;                 /* seconds to fade in (avoids a click) */
+    float decay_power;            /* volume falls as (1 - t)^power: 1 = straight line,
+                                     >1 drops fast then tails off, <1 holds then drops */
+    float volume;
+    float duty;                   /* square only: fraction of the cycle spent "high" */
+    float filter_start, filter_end; /* low-pass amount, 1 = off, small = muffled */
+    int   steps;                  /* >1: jump the pitch in 'steps' notes (an arpeggio)... */
+    float step_ratio;             /* ...multiplying the frequency by this each note */
+} Layer;
+
+typedef struct SfxDef {
+    Layer layers[2];
+    int   layer_count;
+} SfxDef;
+
+/* Designated initialisers ([SFX_X] = ...) tie each entry to its enum value,
+ * so the table can't get out of order. Unmentioned fields are zero. */
+static const SfxDef SFX_DEFS[SFX_COUNT] = {
+    [SFX_PLAYER_SHOT] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 1400, .freq_end = 350, .duration = 0.11f,
+          .attack = 0.002f, .decay_power = 1.5f, .volume = 0.30f, .duty = 0.35f,
+          .filter_start = 0.6f, .filter_end = 0.3f } } },
+    [SFX_ENEMY_SHOT] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 420, .freq_end = 160, .duration = 0.16f,
+          .attack = 0.004f, .decay_power = 1.2f, .volume = 0.18f,
+          .filter_start = 0.35f, .filter_end = 0.2f } } },
+    [SFX_ENEMY_EXPLODE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 2400, .freq_end = 200, .duration = 0.38f,
+          .attack = 0.001f, .decay_power = 1.8f, .volume = 0.45f,
+          .filter_start = 0.9f, .filter_end = 0.15f },
+        { .wave = WAVE_SQUARE, .freq_start = 220, .freq_end = 55, .duration = 0.2f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.15f, .duty = 0.5f,
+          .filter_start = 0.4f, .filter_end = 0.2f } } },
+    [SFX_PLAYER_EXPLODE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 1800, .freq_end = 60, .duration = 1.3f,
+          .attack = 0.002f, .decay_power = 1.3f, .volume = 0.6f,
+          .filter_start = 0.8f, .filter_end = 0.05f },
+        { .wave = WAVE_SINE, .freq_start = 90, .freq_end = 30, .duration = 0.9f,
+          .attack = 0.002f, .decay_power = 1.0f, .volume = 0.6f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_BULLET_CLASH] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 2200, .freq_end = 3000, .duration = 0.07f,
+          .attack = 0.001f, .decay_power = 1.0f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 6000, .freq_end = 3000, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.12f,
+          .filter_start = 0.7f, .filter_end = 0.5f } } },
+    [SFX_GROUND_FIZZLE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 800, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 1.5f, .volume = 0.10f,
+          .filter_start = 0.5f, .filter_end = 0.3f } } },
+    [SFX_WAVE_START] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 220, .freq_end = 220, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.7f, .volume = 0.35f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 1.5f } } },
+    [SFX_WAVE_CLEAR] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.5f,
+          .attack = 0.003f, .decay_power = 0.6f, .volume = 0.22f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.5f, .steps = 4, .step_ratio = 1.26f } } },
+};
+
+/* A tiny "xorshift" random number generator for the noise waveform. A fixed
+ * starting value means every run generates exactly the same sounds. */
+static Uint32 noise_next(Uint32 *state)
+{
+    Uint32 x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+/* Renders one layer and ADDS it into 'out' (which holds 'count' samples). */
+static void render_layer(const Layer *L, int sample_rate, float *out, int count)
+{
+    Uint32 rng   = 0x9E3779B9u;
+    float  phase = 0.0f;        /* position in the current cycle, 0..1 */
+    float  noise = 0.0f;        /* current held noise value */
+    float  lp    = 0.0f;        /* low-pass filter memory (its last output) */
+    int    n     = (int)(L->duration * (float)sample_rate);
+    if (n > count) n = count;
+
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / (float)n;   /* 0..1 through the layer */
+
+        /* Pitch: exponential slide, optionally stepped into notes. */
+        float freq = L->freq_start * SDL_powf(L->freq_end / L->freq_start, t);
+        if (L->steps > 1) {
+            int step = (int)(t * (float)L->steps);
+            freq = L->freq_start * SDL_powf(L->step_ratio, (float)step);
+        }
+
+        /* Advance the oscillator. 'phase' counts cycles; we only keep the
+         * fractional part, so it always stays within 0..1. */
+        float prev_phase = phase;
+        phase += freq / (float)sample_rate;
+        phase -= SDL_floorf(phase);
+
+        float s = 0.0f;
+        switch (L->wave) {
+        case WAVE_SQUARE:   s = (phase < L->duty) ? 1.0f : -1.0f;           break;
+        case WAVE_SAW:      s = 2.0f * phase - 1.0f;                        break;
+        case WAVE_TRIANGLE: s = 1.0f - 4.0f * SDL_fabsf(phase - 0.5f);      break;
+        case WAVE_SINE:     s = SDL_sinf(phase * 2.0f * SDL_PI_F);          break;
+        case WAVE_NOISE:
+            /* Pick a new random value once per cycle ("sample and hold"):
+             * higher frequency = hissier, lower = rumblier. */
+            if (phase < prev_phase) {
+                noise = (float)(noise_next(&rng) & 0xFFFF) / 32767.5f - 1.0f;
+            }
+            s = noise;
+            break;
+        }
+
+        /* One-pole low-pass filter: move only part of the way towards the
+         * new sample each step, which smooths out the harsh high tones. */
+        float k = L->filter_start + (L->filter_end - L->filter_start) * t;
+        lp += k * (s - lp);
+
+        /* Volume envelope: quick fade-in, then the decay curve. */
+        float tsec = (float)i / (float)sample_rate;
+        float env  = SDL_powf(1.0f - t, L->decay_power);
+        if (L->attack > 0.0f && tsec < L->attack) {
+            env *= tsec / L->attack;
+        }
+        out[i] += lp * env * L->volume;
+    }
+}
+
+bool sfx_generate(SfxId id, int sample_rate, float **out_samples, int *out_count)
+{
+    const SfxDef *def = &SFX_DEFS[id];
+
+    /* The sound is as long as its longest layer. */
+    float longest = 0.0f;
+    for (int l = 0; l < def->layer_count; l++) {
+        longest = SDL_max(longest, def->layers[l].duration);
+    }
+    int count = (int)(longest * (float)sample_rate);
+    if (count <= 0) {
+        return false;
+    }
+
+    /* SDL_calloc allocates 'count' floats and sets every byte to zero, so
+     * the layers can simply be ADDED in. This runs at start-up only, never
+     * during gameplay. */
+    float *samples = SDL_calloc((size_t)count, sizeof *samples);
+    if (samples == NULL) {
+        return false;
+    }
+    for (int l = 0; l < def->layer_count; l++) {
+        render_layer(&def->layers[l], sample_rate, samples, count);
+    }
+    /* Make sure layers adding up can never go past full scale. */
+    for (int i = 0; i < count; i++) {
+        samples[i] = SDL_clamp(samples[i], -1.0f, 1.0f);
+    }
+
+    *out_samples = samples;   /* hand ownership to the caller */
+    *out_count   = count;
+    return true;
+}
