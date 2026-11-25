@@ -11,15 +11,28 @@
 #define PLAYER_SPEED          900.0f   /* units per second                     */
 #define PLAYER_HALF_WIDTH      44.0f   /* keeps the ship fully on screen       */
 #define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
-#define PLAYER_FIRE_COOLDOWN    0.18f  /* minimum seconds between shots            */
-#define PLAYER_MAX_SHOTS        3      /* player bullets allowed on screen at once */
-#define PLAYER_BULLET_SPEED  1500.0f
 
 void player_init(Player *p)
 {
     memset(p, 0, sizeof *p);
     p->pos      = vec2((float)GAME_WIDTH * 0.5f, PLAYER_Y);
     p->prev_pos = p->pos;
+    p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
+    p->weapon_level = 1;
+}
+
+void player_give_weapon(Player *p, WeaponType weapon)
+{
+    if (weapon <= WEAPON_BASIC || weapon >= WEAPON_COUNT) {
+        return;   /* not a power-up weapon: nothing to give */
+    }
+    if (p->weapon == weapon) {
+        p->weapon_level = SDL_min(p->weapon_level + 1, WEAPON_MAX_LEVEL);
+    } else {
+        p->weapon       = weapon;
+        p->weapon_level = 1;
+    }
+    p->weapon_time = WEAPON_TIME;
 }
 
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
@@ -34,19 +47,30 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     p->pos.x += input->move_x * PLAYER_SPEED * dt;
     p->pos.x  = clampf(p->pos.x, PLAYER_HALF_WIDTH, (float)GAME_WIDTH - PLAYER_HALF_WIDTH);
 
-    /* Firing: one shot per button PRESS (holding does nothing extra), with a
-     * short cooldown and a cap on shots in flight, so every shot counts.
-     * Rapid fire is planned as a power-up. */
+    /* A power-up weapon runs down only while firing is allowed
+     * ('bullets' not NULL), then it's back to the basic gun. */
+    if (bullets != NULL && p->weapon != WEAPON_BASIC) {
+        p->weapon_time -= dt;
+        if (p->weapon_time <= 0.0f) {
+            p->weapon       = WEAPON_BASIC;
+            p->weapon_level = 1;
+            p->weapon_time  = 0.0f;
+        }
+    }
+
+    /* Firing. The basic gun fires once per button PRESS (holding does
+     * nothing extra), with a short cooldown and a cap on shots in flight,
+     * so every shot counts. Auto-fire weapons (rapid fire) keep firing
+     * while the button is HELD. The numbers come from the weapon table. */
     if (p->fire_cooldown > 0.0f) {
         p->fire_cooldown -= dt;
     }
-    if (bullets != NULL && input_pressed(input, ACTION_FIRE) && p->fire_cooldown <= 0.0f &&
-        bullet_pool_count(bullets) < PLAYER_MAX_SHOTS) {
+    const WeaponLevel *lv = weapon_level(p->weapon, p->weapon_level);
+    bool trigger = lv->auto_fire ? input_down(input, ACTION_FIRE) : input_pressed(input, ACTION_FIRE);
+    if (bullets != NULL && trigger && p->fire_cooldown <= 0.0f) {
         Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
-        /* We don't need the returned pointer here; if the pool is full,
-         * bullet_spawn returns NULL and nothing happens. */
-        if (bullet_spawn(bullets, muzzle, vec2(0.0f, -PLAYER_BULLET_SPEED)) != NULL) {
-            p->fire_cooldown = PLAYER_FIRE_COOLDOWN;
+        if (weapon_fire(p->weapon, p->weapon_level, bullets, muzzle) > 0) {
+            p->fire_cooldown = lv->cooldown;
             return true;
         }
     }

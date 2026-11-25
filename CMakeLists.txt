@@ -66,6 +66,8 @@ add_library(neon_core STATIC
         src/game/boss_shapes.c
         src/game/wave.c
         src/game/wavegen.c
+        src/game/weapon.c
+        src/game/pickup.c
         src/core/paths.c
         src/systems/kvfile.c
         src/systems/save.c
@@ -125,10 +127,14 @@ add_test(NAME wavegen COMMAND test_wavegen)
 add_executable(test_bosses tests/test_bosses.c src/core/sanitizer_suppressions.c)
 target_link_libraries(test_bosses PRIVATE neon_core)
 add_test(NAME bosses COMMAND test_bosses)
+
+add_executable(test_powerups tests/test_powerups.c src/core/sanitizer_suppressions.c)
+target_link_libraries(test_powerups PRIVATE neon_core)
+add_test(NAME powerups COMMAND test_powerups)
 add_dependencies(test_bosses neon_assets)   # reads the real data/waves/classic.txt
 
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements test_wavegen test_bosses)
+set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements test_wavegen test_bosses test_powerups)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled

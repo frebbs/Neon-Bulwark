@@ -24,7 +24,7 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Move | ← → or A D | D-pad / left stick |
-| Fire (one shot per press, max 3 on screen) | Space or Z | A (bottom face button) / right shoulder |
+| Fire (one shot per press, max 3 on screen; rapid fire and level-3 weapons: hold) | Space or Z | A (bottom face button) / right shoulder |
 | Pause (in game) | Esc | Start |
 | Menus: choose / change a value | ↑ ↓ / ← → (or W S / A D) | D-pad / left stick |
 | Menus: confirm | Enter, Space or Z | A |
@@ -47,6 +47,9 @@ The game opens on the title screen (start, mode, difficulty, settings, achieveme
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
+**Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
+(hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
+left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
 If the invaders reach the bottom you lose a life and the wave starts again (with fresh walls).
 Losing window focus pauses the game. Settings and the hi-score per mode and difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to

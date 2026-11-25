@@ -8,6 +8,7 @@
 #include "render/renderer.h"
 #include "game/bullet.h"
 #include "game/art.h"
+#include "game/weapon.h"
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */
@@ -23,9 +24,23 @@ typedef struct Player {
     float fire_cooldown;  /* seconds until the next shot is allowed */
     float anim_time;      /* running clock for small animations (engine flicker) */
     float invuln_timer;   /* > 0: can't be hit (after respawning); the ship blinks */
+
+    /* The gun (M9). WEAPON_BASIC, level 1 after player_init. A power-up
+     * weapon runs out after weapon_time seconds (counted only while the
+     * player may fire, so a wave intro doesn't eat it). */
+    WeaponType weapon;
+    int        weapon_level;   /* 1..WEAPON_MAX_LEVEL */
+    float      weapon_time;    /* seconds left; unused for the basic gun */
 } Player;
 
+/* A fresh ship in the middle, with the basic gun. Also used on respawn:
+ * that's how a death takes the power-up weapon away. */
 void player_init(Player *p);
+
+/* Gives the ship a weapon power-up. The same weapon again goes up a level
+ * (to WEAPON_MAX_LEVEL); a different one replaces it at level 1. Either
+ * way the timer is refilled. */
+void player_give_weapon(Player *p, WeaponType weapon);
 
 /* The player READS input (const) and WRITES to the bullet pool (it spawns
  * bullets).
@@ -35,7 +50,9 @@ void player_init(Player *p);
  * the function MUST check before using the pointer: following a NULL
  * pointer crashes the program. */
 /* Returns true if the player fired a shot this tick (the World uses that to
- * add a muzzle flash; the player module knows nothing about particles). */
+ * add a muzzle flash; the player module knows nothing about particles).
+ * When a power-up weapon's time runs out the ship goes back to the basic
+ * gun here; the World notices the change and reports it. */
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt);
 /* 'art' may be NULL: then the ship is drawn as its vector shape. */
 void player_draw(const Player *p, Renderer *r, const Art *art, float alpha);

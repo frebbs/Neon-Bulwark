@@ -2,8 +2,8 @@
  * game/world.h: everything that exists in one play session
  *
  * The World OWNS the player, the bullet pools, the enemy formation, the
- * particle system, the hazards (bombs and blasts), the barriers and the
- * random number generator. They are plain struct members (not pointers), so
+ * particle system, the hazards (bombs and blasts), the barriers, the
+ * power-up capsules and the random number generators. They are plain struct members (not pointers), so
  * their memory is part of the World itself: no separate allocations,
  * nothing to free.
  *
@@ -33,6 +33,7 @@
 #include "game/hazard.h"
 #include "game/barrier.h"
 #include "game/boss.h"
+#include "game/pickup.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
@@ -82,7 +83,11 @@ typedef struct World {
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
     Boss       boss;             /* the boss on boss waves (state BOSS_NONE otherwise) */
     float      beam_reach;       /* the Prism's sweeping beam: how far it reaches (stops at walls) */
+    Pickups    pickups;          /* falling power-up capsules (M9) */
     Rng        rng;              /* gameplay randomness */
+    Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never
+                                  * change which enemy fires or dives (and vice versa) */
+    int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;

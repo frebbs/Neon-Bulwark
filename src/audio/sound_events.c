@@ -7,6 +7,7 @@
 #include "audio/audio.h"
 #include "core/config.h"
 #include "core/math.h"
+#include "game/weapon.h"   /* WeaponType, for the shot sound */
 
 /* One row per event type that makes a sound. Events not listed (score
  * changes, missed shots...) are silent. The volumes are the ones tuned in
@@ -47,6 +48,9 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_PLAYER_HIT]    = { true, SFX_PLAYER_EXPLODE, 1.0f },
     [EVT_WAVE_STARTED]  = { true, SFX_WAVE_START,     0.8f },
     [EVT_WAVE_CLEARED]  = { true, SFX_WAVE_CLEAR,     0.9f },
+    [EVT_PICKUP_DROPPED]    = { true, SFX_PICKUP_DROP, 0.8f },
+    [EVT_POWERUP_COLLECTED] = { true, SFX_POWERUP,     1.0f },
+    [EVT_POWERUP_EXPIRED]   = { true, SFX_POWER_DOWN,  0.9f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
@@ -56,6 +60,14 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
     }
     *id     = EVENT_SOUNDS[e->type].id;
     *volume = EVENT_SOUNDS[e->type].volume;
+    /* The one event whose sound depends on its value: the shot sound
+     * follows the weapon (M9). Rapid fire is quieter, since it fires
+     * many times a second. */
+    if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
+        *id = SFX_PLAYER_LASER;
+    } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_RAPID) {
+        *volume *= 0.6f;
+    }
     /* x 0..GAME_WIDTH -> pan -1..+1 */
     *pan    = clampf(e->x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f);
     return true;

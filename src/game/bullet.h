@@ -16,11 +16,23 @@
 #include "core/math.h"
 #include "render/renderer.h"
 
+/* What kind of bullet (M9: the laser power-up fires a different one). */
+typedef enum BulletKind {
+    BULLET_SHOT,     /* an ordinary shot: gone after one hit */
+    BULLET_LASER,    /* the player's laser bolt: longer, and pierces enemies */
+} BulletKind;
+
 typedef struct Bullet {
     Vec2 pos;        /* position this tick                           */
     Vec2 prev_pos;   /* position last tick (for smooth interpolation) */
     Vec2 vel;        /* units per second                             */
     bool alive;
+    /* Player shots only (enemy shots keep the defaults bullet_spawn sets): */
+    BulletKind kind;
+    int  pierce;       /* enemies it may still pass through (0: the next hit stops it) */
+    int  last_hit;     /* index of the enemy it last went through, -1 none: a bolt
+                        * overlaps an enemy for a few ticks and must hit it only once */
+    bool counts_miss;  /* flying off the top counts as a missed shot ("perfect" waves) */
 } Bullet;
 
 enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and rings */
@@ -28,6 +40,11 @@ enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and ring
 /* Collision size of a bullet (a thin vertical box). */
 #define BULLET_HIT_W  6.0f
 #define BULLET_HIT_H 26.0f
+#define LASER_HIT_W   8.0f   /* the laser bolt is longer */
+#define LASER_HIT_H  64.0f
+
+/* The collision box of 'b' (depends on its kind). */
+Vec2 bullet_hit_size(const Bullet *b);
 
 typedef struct BulletPool {
     Bullet items[BULLET_POOL_SIZE];   /* the whole array lives INSIDE the struct */

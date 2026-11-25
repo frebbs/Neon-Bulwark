@@ -25,10 +25,21 @@ Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel)
             b->prev_pos = pos;   /* same as pos: otherwise the first frame would
                                     interpolate from wherever the old bullet was */
             b->vel      = vel;
+            /* Defaults: an ordinary shot. The caller changes these for
+             * special bullets (weapon.c does for the laser). */
+            b->kind        = BULLET_SHOT;
+            b->pierce      = 0;
+            b->last_hit    = -1;
+            b->counts_miss = true;
             return b;
         }
     }
     return NULL;   /* pool full: the shot simply doesn't happen */
+}
+
+Vec2 bullet_hit_size(const Bullet *b)
+{
+    return b->kind == BULLET_LASER ? vec2(LASER_HIT_W, LASER_HIT_H) : vec2(BULLET_HIT_W, BULLET_HIT_H);
 }
 
 int bullet_pool_count(const BulletPool *pool)
@@ -66,7 +77,14 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
         if (!b->alive) continue;
 
         Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
-        if (b->vel.x == 0.0f) {
+        if (b->kind == BULLET_LASER) {
+            /* A laser bolt: a long magenta streak with a white-hot core.
+             * Twice as bright as a shot (HDR), so the bloom flares it. */
+            const Color outer = { 2.6f, 0.5f, 2.2f, 1.0f };
+            const Color core  = { 2.5f, 2.2f, 2.6f, 1.0f };
+            renderer_rect(r, p, 8.0f, LASER_HIT_H, outer);
+            renderer_rect(r, p, 3.0f, LASER_HIT_H - 8.0f, core);
+        } else if (b->vel.x == 0.0f) {
             renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
         } else {
             /* An angled shot (Gunner): a 28-unit streak along its direction.

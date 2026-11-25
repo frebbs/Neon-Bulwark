@@ -74,6 +74,36 @@ static void draw_boss_bar(const Boss *b, Renderer *r)
     }
 }
 
+/* The power-up weapon (M9), bottom left under the ground line: its name in
+ * its capsule colour, one pip per level, and a bar for the time left that
+ * blinks in the last 3 seconds. Nothing is shown for the basic gun. */
+static void draw_weapon(const Player *p, Renderer *r)
+{
+    if (p->weapon == WEAPON_BASIC) return;
+    /* The weapon's capsule colour: find the pickup that gives this weapon. */
+    Color col = VALUE;
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
+        if (pickup_weapon((PickupType)t) == p->weapon) col = pickup_color((PickupType)t);
+    }
+    const float y = 1044.0f, x = 40.0f;
+    const char *name = weapon_def(p->weapon)->name;
+    font_draw_text(r, name, vec2(x, y), 20.0f, FONT_ALIGN_LEFT, col);
+    float px = x + font_text_width(name, 20.0f) + 22.0f;
+    for (int i = 0; i < WEAPON_MAX_LEVEL; i++) {
+        /* A small diamond per level: filled up to the current level, else dim. */
+        Color pip = (i < p->weapon_level) ? col : color_with_alpha(col, 0.25f);
+        Vec2 c = vec2(px + (float)i * 22.0f, y + 10.0f);
+        renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x + 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
+        renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x - 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
+    }
+    float left = p->weapon_time / WEAPON_TIME;   /* 1 = full .. 0 = empty */
+    bool  blink = p->weapon_time < 3.0f && ((int)(p->weapon_time * 6.0f) % 2) == 1;
+    if (!blink) {
+        const float bar_x = px + 3.0f * 22.0f + 10.0f, bar_w = 160.0f;
+        renderer_rect(r, vec2(bar_x + bar_w * left * 0.5f, y + 10.0f), bar_w * left, 6.0f, col);
+    }
+}
+
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
@@ -109,6 +139,10 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     if (w->cheated) {
         const char *label = w->cheat_infinite_lives ? "DEV: INFINITE LIVES" : "DEV: CHEATED";
         font_draw_text(r, label, vec2(center_x, 100.0f), 18.0f, FONT_ALIGN_CENTER, CHEAT);
+    }
+
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
+        draw_weapon(&w->player, r);
     }
 
     /* The boss's health bar, across the top under the scores. */

@@ -37,6 +37,11 @@ typedef enum SfxId {
     SFX_BOSS_HIT,         /* a shot hurts the boss: a deep metallic thud */
     SFX_LASER_CHARGE,     /* the boss laser warming up: a rising whine */
     SFX_LASER_FIRE,       /* the beam: a harsh buzzing roar */
+    /* M9 power-ups */
+    SFX_PICKUP_DROP,      /* a capsule dropped: a soft two-note chime */
+    SFX_POWERUP,          /* a capsule caught: a fast rising sparkle */
+    SFX_POWER_DOWN,       /* a power-up weapon ran out: two falling notes */
+    SFX_PLAYER_LASER,     /* the laser weapon's shot: a bright zap */
     SFX_COUNT
 } SfxId;
 
