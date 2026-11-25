@@ -494,6 +494,32 @@ static void test_boss_sizes(void)
     }
 }
 
+/* Review P4-03: with the enemy bullet pool full, a boss volley can't spawn,
+ * so there must be no volley sound (EVT_ENEMY_FIRED, value ENEMY_TYPE_COUNT). */
+static void test_full_pool_volleys(void)
+{
+    static World w;
+    static WaveSet set;
+    Input in;
+    memset(&in, 0, sizeof in);
+    for (int full = 1; full >= 0; full--) {
+        start_boss(&w, &set, "helix", DIFFICULTY_HARD, 131);
+        int volleys = 0;
+        for (int t = 0; t < GAME_TICK_RATE * 10; t++) {
+            w.player.invuln_timer = 1000.0f;
+            /* Fill every free slot with a still shot in the top-left corner
+             * (no wall, ground or ship there, so nothing removes it). */
+            for (int i = 0; full && i < BULLET_POOL_SIZE; i++) {
+                if (!w.enemy_bullets.items[i].alive) bullet_spawn(&w.enemy_bullets, vec2(4.0f, 4.0f), vec2(0.0f, 0.0f));
+            }
+            tick(&w, &in);
+            volleys += saw(&w, EVT_ENEMY_FIRED, ENEMY_TYPE_COUNT) ? 1 : 0;
+        }
+        if (full) CHECK(volleys == 0);
+        else      CHECK(volleys > 5);
+    }
+}
+
 int main(void)
 {
     printf("test_bosses\n");
@@ -506,6 +532,7 @@ int main(void)
     test_prism_beam_and_walls();
     test_drones();
     test_classic_bosses();
+    test_full_pool_volleys();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

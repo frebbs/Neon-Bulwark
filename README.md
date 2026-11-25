@@ -91,8 +91,10 @@ The build copies `data/` next to the executable; edit the file and rebuild to ch
 ctest --test-dir build --output-on-failure
 ```
 
-Four headless test programs: `world` (game rules and events), `audio`, `systems` (save file,
-menus) and `achievements` (event bus, achievement rules, the shipped data file).
+Seven headless test programs: `world` (game rules and events), `audio`, `systems` (save file,
+menus), `achievements` (event bus, achievement rules, the shipped data file), `wavegen` (wave
+file and generator, modes, modifiers), `bosses` (the six bosses) and `powerups` (weapons,
+capsules, specials, bonuses, upgrades).
 
 Also requires `glslc` (Arch package `shaderc`) to compile shaders.
 

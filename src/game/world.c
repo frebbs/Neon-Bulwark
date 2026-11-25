@@ -176,6 +176,7 @@ static void restart_wave(World *w)
 {
     spawn_formation(w);
     reset_walls(w);
+    powerups_wave_restarted(w);   /* carrier and START SHIELDED, like a wave start (review P4-01) */
     emit(w, EVT_WAVE_STARTED, 1, CENTER_X);
 }
 
@@ -651,11 +652,18 @@ static void update_boss(World *w, float dt, bool attack)
     boss_update(&w->boss, dt, w->player.pos, attack, profile(w)->enemy_fire_rate, &w->rng, &a);
 
     float speed = BOSS_SHOT_SPEED * profile(w)->enemy_bullet_speed;
+    /* Sound and sparks only for shots that really exist: with the bullet
+     * pool full, bullet_spawn returns NULL and the shot doesn't happen
+     * (review P4-03: a volley used to be heard with no bullets). */
+    int fired = 0;
     for (int i = 0; i < a.shot_count; i++) {
-        bullet_spawn(&w->enemy_bullets, a.shot_pos[i], vec2_scale(a.shot_dir[i], speed * a.shot_speed[i]));
-        if (i % 4 == 0) particles_sparks(&w->particles, a.shot_pos[i], BOSS_FIRE, 3, 1.0f);
+        if (bullet_spawn(&w->enemy_bullets, a.shot_pos[i], vec2_scale(a.shot_dir[i], speed * a.shot_speed[i])) == NULL) {
+            continue;
+        }
+        if (fired % 4 == 0) particles_sparks(&w->particles, a.shot_pos[i], BOSS_FIRE, 3, 1.0f);
+        fired++;
     }
-    if (a.shot_count > 0 && a.volley_sound) {
+    if (fired > 0 && a.volley_sound) {
         emit(w, EVT_ENEMY_FIRED, ENEMY_TYPE_COUNT, w->boss.pos.x);   /* one sound per volley */
     }
     for (int i = 0; i < a.drone_count; i++) {
@@ -1104,7 +1112,8 @@ void world_cheat_skip_wave(World *w)
         return;
     }
     w->cheated = true;
-    if (w->phase == PHASE_PLAYER_DEAD) {
+    bool was_dead = (w->phase == PHASE_PLAYER_DEAD);
+    if (was_dead) {
         /* Skipping while the wreck is still burning: bring the ship back
          * (with at least one life, or the next death would end the game
          * instantly) instead of waiting for the respawn. */
@@ -1115,6 +1124,9 @@ void world_cheat_skip_wave(World *w)
      * start_wave clears the bullets, builds the next formation and emits
      * EVT_WAVE_STARTED, exactly as after a real clear. */
     start_wave(w);
+    if (was_dead) {
+        powerups_on_respawn(w);   /* the phase is WAVE_INTRO now: deferred extra life, if any */
+    }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1239,6 +1251,7 @@ void world_update(World *w, const Input *input, float dt)
             if (w->lives > 0) {
                 respawn_player(w);
                 set_phase(w, PHASE_PLAYING);
+                powerups_on_respawn(w);   /* AFTER the phase change: owed wave shield, deferred extra life */
             } else {
                 set_phase(w, PHASE_GAME_OVER);
                 emit(w, EVT_GAME_OVER, 0, CENTER_X);

@@ -787,7 +787,8 @@ static void test_combo(void)
     bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
     tick(&w, &in, false);
     CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo == 1);
-    /* The combo never passes 8. */
+    /* The combo never passes 8 (in play: a wreck's kills start no chain, review P4-02). */
+    while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
     for (int i = 0; i < 100; i++) powerups_register_kill(&w);
     CHECK(w.combo == 8);
     /* Sound only when it rises. */
@@ -1092,6 +1093,101 @@ static void test_upgrade_effects(void)
     CHECK(ratio > 1.6f && ratio < 1.9f);
 }
 
+/* ---------------------------------------------------------------------------
+ * Review pass 4: phase seams
+ * --------------------------------------------------------------------------- */
+
+/* P4-01: a landing restart redoes the carrier like a wave start, and START
+ * SHIELDED reaches the respawned ship. */
+static void test_landing_restart(void)
+{
+    World w;
+    Input in;
+    game_with_upgrade(&w, &in, UPG_SHIELD_START, 1);
+    w.player.shield = false;
+    w.carrier_timer = 0.01f;
+    tick(&w, &in, false);
+    CHECK(w.carrier.active);
+    int lives = w.lives;
+    for (int k = 0; k < 200 && formation_lowest_y(&w.formation) < w.player.pos.y; k++) w.formation.origin.y += 10.0f;
+    w.formation.prev_origin = w.formation.origin;
+    w.player.invuln_timer = 0.0f;
+    bool restarted = false;
+    for (int t = 0; t < 3 && !restarted; t++) {
+        tick(&w, &in, false);
+        restarted = count_events(&w, EVT_WAVE_STARTED, 1) > 0;
+    }
+    CHECK(restarted && w.lives == lives - 1 && w.phase == PHASE_PLAYER_DEAD);
+    CHECK(!w.carrier.active);                                                    /* the old carrier is gone */
+    CHECK(w.carrier_timer < 0.0f || (w.carrier_timer >= 10.0f && w.carrier_timer <= 25.0f));   /* rescheduled */
+    while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
+    CHECK(w.phase == PHASE_PLAYING && w.player.shield);                           /* the owed shield */
+    /* An ordinary death (not a landing) owes nothing. */
+    w.player.shield = false;
+    w.player.invuln_timer = 0.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    tick(&w, &in, false);
+    while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
+    CHECK(!w.player.shield);
+}
+
+/* Kills a ship with an enemy shot while one of its own shots is about to
+ * hit a Ray: the kill lands while the ship is a wreck. */
+static void posthumous_kill(World *w, Input *in)
+{
+    /* Five shots under five Rays of the bottom row: enough kills to start a
+     * combo chain (4 kills) if anything let one start. */
+    for (int i = 0; i < 5; i++) {
+        Enemy *e = &w->formation.enemies[4 * FORMATION_COLS + 2 + i];
+        Vec2 p = formation_enemy_pos(&w->formation, e);
+        bullet_spawn(&w->player_bullets, vec2(p.x, p.y + 60.0f), vec2(0.0f, -1500.0f));   /* hits in ~2 ticks */
+    }
+    w->player.invuln_timer = 0.0f;
+    w->player.shield = false;
+    bullet_spawn(&w->enemy_bullets, w->player.pos, vec2(0.0f, 10.0f));             /* hits now */
+    tick(w, in, false);
+}
+
+/* P4-02: shots in flight after the killing hit still score, but can't give
+ * a life, start a combo or drop random capsules / medals. */
+static void test_posthumous_kills(void)
+{
+    World w;
+    Input in;
+    /* Last life, 5 points short of the first extra life. */
+    playing_game(&w, &in, 109);
+    w.lives = 1;
+    w.score = 19995;
+    w.kills_since_drop = 100000;   /* without the gate, this kill would surely drop a capsule */
+    posthumous_kill(&w, &in);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.lives == 0);
+    int kills = 0, drops = 0, lives_gained = 0, combos = 0;
+    for (int t = 0; t < 3 * GAME_TICK_RATE && w.phase != PHASE_GAME_OVER; t++) {
+        tick(&w, &in, false);
+        kills        += count_events(&w, EVT_ENEMY_KILLED, -1);
+        drops        += count_events(&w, EVT_PICKUP_DROPPED, -1);
+        lives_gained += count_events(&w, EVT_EXTRA_LIFE, -1);
+        combos       += count_events(&w, EVT_COMBO_CHANGED, -1);
+        CHECK(w.lives == 0 && w.combo == 1);
+    }
+    CHECK(kills == 5 && w.score >= 20005);          /* the kills still score (plainly, x1)... */
+    CHECK(drops == 0 && lives_gained == 0 && combos == 0 && pickups_count(&w.pickups) == 0);
+    CHECK(w.phase == PHASE_GAME_OVER);              /* ...and the game still ends */
+
+    /* With lives left, the life isn't lost: it's paid when the ship returns. */
+    playing_game(&w, &in, 109);
+    w.lives = 2;
+    w.score = 19995;
+    posthumous_kill(&w, &in);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.lives == 1);
+    lives_gained = 0;
+    while (w.phase == PHASE_PLAYER_DEAD) {
+        tick(&w, &in, false);
+        lives_gained += count_events(&w, EVT_EXTRA_LIFE, -1);
+    }
+    CHECK(w.phase == PHASE_PLAYING && w.lives == 2 && lives_gained == 1 && w.next_life_score == 70000);
+}
+
 /* The new events have names and the right sounds. */
 static void test_sounds(void)
 {
@@ -1157,6 +1253,8 @@ int main(void)
     test_upgrade_offers();
     test_upgrade_pick();
     test_upgrade_effects();
+    test_landing_restart();
+    test_posthumous_kills();
     test_sounds();
     if (g_failures == 0) {
         printf("All tests passed.\n");

@@ -102,7 +102,10 @@ static void test_save_tolerant(void)
 static void test_save_file(void)
 {
     char path[1024];
-    CHECK(asset_path(path, sizeof path, "test_save.cfg"));
+    if (!asset_path(path, sizeof path, "test_save.cfg")) {   /* no usable path: stop this test cleanly */
+        CHECK(false);
+        return;
+    }
     SDL_RemovePath(path);   /* left over from an earlier run? */
 
     SaveData loaded;

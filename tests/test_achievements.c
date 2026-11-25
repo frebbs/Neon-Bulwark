@@ -242,7 +242,10 @@ static void test_progress_round_trip(void)
 
     /* Real file write + read, next to the test binary. */
     char path[1024];
-    CHECK(asset_path(path, sizeof path, "test_achievements.cfg"));
+    if (!asset_path(path, sizeof path, "test_achievements.cfg")) {   /* no usable path: stop this test cleanly */
+        CHECK(false);
+        return;
+    }
     CHECK(achievements_write_progress(&a, path));
     CHECK(!a.dirty);
     Achievements c;
@@ -258,7 +261,10 @@ static void test_progress_round_trip(void)
 static void test_real_data_file(void)
 {
     char path[1024];
-    CHECK(asset_path(path, sizeof path, "data/achievements.txt"));
+    if (!asset_path(path, sizeof path, "data/achievements.txt")) {   /* no usable path: stop this test cleanly */
+        CHECK(false);
+        return;
+    }
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
     CHECK(a.count == 19);
@@ -312,7 +318,10 @@ static void test_real_data_file(void)
 static void test_bot_session(void)
 {
     char path[1024];
-    CHECK(asset_path(path, sizeof path, "data/achievements.txt"));
+    if (!asset_path(path, sizeof path, "data/achievements.txt")) {   /* no usable path: stop this test cleanly */
+        CHECK(false);
+        return;
+    }
     static Achievements a;   /* static: keep the ~6 KB off the stack */
     achievements_load_defs(&a, path);
     EventBus bus;

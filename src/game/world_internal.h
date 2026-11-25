@@ -43,7 +43,13 @@ void powerups_on_death(World *w);
 
 /* Stage 3: bonuses. */
 void powerups_new_game(World *w);    /* combo, medals, extra-life threshold, storage, carrier */
-void powerups_wave_started(World *w); /* maybe schedules this wave's carrier */
+void powerups_wave_started(World *w); /* START SHIELDED, and maybe schedules this wave's carrier */
+/* The invaders landed and the wave starts again: the carrier is redone like a
+ * normal start, and START SHIELDED is owed until the ship respawns. */
+void powerups_wave_restarted(World *w);
+/* The ship came back after a death (after player_init): pays an owed wave
+ * shield and any extra life deferred while it was a wreck. */
+void powerups_on_respawn(World *w);
 /* A kill was made: advances the combo and returns the multiplier for its points. */
 int  powerups_register_kill(World *w);
 /* Called after every score change: gives an extra life at each threshold. */

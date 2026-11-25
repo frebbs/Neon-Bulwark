@@ -48,6 +48,14 @@ static const Color SPARK_WHITE = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 static void hit_carrier(World *w, Vec2 where);   /* below, with the other bonuses */
 
+/* True while the ship is destroyed or the game is over: shots still in
+ * flight may still score, but must not change the run (review P4-02: a
+ * posthumous kill crossing 20,000 used to give a life and undo the game over). */
+static bool run_paused(const World *w)
+{
+    return w->phase == PHASE_PLAYER_DEAD || w->phase == PHASE_GAME_OVER;
+}
+
 bool powerups_drop(World *w, Vec2 pos)
 {
     PickupType what = pickup_choose(&w->drop_rng);
@@ -60,6 +68,9 @@ bool powerups_drop(World *w, Vec2 pos)
 
 void powerups_maybe_drop(World *w, Vec2 pos, EnemyType type)
 {
+    if (run_paused(w)) {
+        return;   /* no random capsules or medals from posthumous kills */
+    }
     /* Medals have their own roll (and their own limit), before the capsule's. */
     if (pickups_count_type(&w->pickups, PICKUP_MEDAL) < MEDAL_MAX_FALLING &&
         rng_float01(&w->drop_rng) < MEDAL_CHANCE) {
@@ -316,14 +327,15 @@ void powerups_new_game(World *w)
     w->carrier         = (Carrier){0};
     w->carrier_timer   = -1.0f;
     w->upgrades        = (Upgrades){0};
+    w->wave_shield_owed = false;
     w->offer_count     = 0;
 }
 
-void powerups_wave_started(World *w)
+/* This wave's carrier: the old one (if any) is gone, and maybe a new one
+ * is scheduled. Shared by a normal wave start and a landing restart
+ * (review P4-01), so both use the drop stream the same way. */
+static void schedule_carrier(World *w)
 {
-    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0) {
-        w->player.shield = true;   /* START SHIELDED: a fresh bubble every wave */
-    }
     w->carrier.active = false;   /* last wave's carrier (if any) is gone */
     w->carrier_timer  = -1.0f;
     if (w->wave_def.kind != WAVE_FORMATION) {
@@ -338,8 +350,39 @@ void powerups_wave_started(World *w)
     }
 }
 
+void powerups_wave_started(World *w)
+{
+    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0) {
+        w->player.shield = true;   /* START SHIELDED: a fresh bubble every wave */
+    }
+    schedule_carrier(w);
+}
+
+void powerups_wave_restarted(World *w)
+{
+    /* The ship is a wreck right now (the landing cost a life) and
+     * player_init on respawn would wipe a shield given now, so START
+     * SHIELDED is OWED and paid in powerups_on_respawn. */
+    w->wave_shield_owed = upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0;
+    schedule_carrier(w);
+}
+
+void powerups_on_respawn(World *w)
+{
+    if (w->wave_shield_owed) {
+        w->player.shield   = true;
+        w->wave_shield_owed = false;
+    }
+    /* An extra-life threshold crossed while the ship was a wreck was
+     * deferred (review P4-02): pay it now that the ship is back. */
+    powerups_check_extra_life(w);
+}
+
 int powerups_register_kill(World *w)
 {
+    if (run_paused(w)) {
+        return 1;   /* a posthumous kill scores plainly and starts no chain */
+    }
     /* Within the window: the chain goes on. Otherwise this kill starts a new one. */
     w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
     w->combo_timer = COMBO_WINDOW;
@@ -353,6 +396,9 @@ int powerups_register_kill(World *w)
 
 void powerups_check_extra_life(World *w)
 {
+    if (run_paused(w)) {
+        return;   /* deferred: the threshold isn't used up; powerups_on_respawn checks again */
+    }
     /* 'while', not 'if': one big score jump could pass two thresholds. */
     while (w->score >= w->next_life_score) {
         w->next_life_score += LIFE_SCORE_STEP;
