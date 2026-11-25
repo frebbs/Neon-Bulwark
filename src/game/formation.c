@@ -218,7 +218,60 @@ static void draw_shard(Renderer *r, Vec2 p, float t, Color c)
     neon_line(r, vec2(p.x - 22.0f, p.y), vec2(p.x - 36.0f, p.y - 8.0f + spike), 2.5f, c);
 }
 
-void formation_draw(const Formation *f, Renderer *r, float alpha)
+/* ---------------------------------------------------------------------------
+ * Drawing with sprites (generated images). The images are still, so a bit
+ * of code-driven motion stands in for the vector shapes' animation:
+ * Rays flap (squash and stretch), Hexes pulse brighter, Shards rock.
+ * --------------------------------------------------------------------------- */
+
+/* Which image each enemy type uses. */
+static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
+    [ENEMY_RAY]   = ART_RAY,
+    [ENEMY_HEX]   = ART_HEX,
+    [ENEMY_SHARD] = ART_SHARD,
+};
+
+/* On-screen width of each enemy sprite in logical units (the hitbox is
+ * ENEMY_HIT_W x ENEMY_HIT_H and doesn't change). The height follows from
+ * the image's proportions. */
+static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
+    [ENEMY_RAY]   = 88.0f,
+    [ENEMY_HEX]   = 74.0f,
+    [ENEMY_SHARD] = 78.0f,
+};
+/* Sprites are multiplied by this (HDR) so their bright lines bloom like
+ * the vector outlines do. */
+#define ENEMY_SPRITE_GLOW 1.3f
+
+static void draw_enemy_sprite(Renderer *r, const Texture *tex, EnemyType type, Vec2 p, float t)
+{
+    float w = ENEMY_SPRITE_WIDTH[type];
+    /* Keep the image's own proportions: height = width x (rows / columns). */
+    float h = w * (float)tex->height / (float)tex->width;
+    float angle = 0.0f;
+    float glow  = ENEMY_SPRITE_GLOW;
+
+    switch (type) {
+    case ENEMY_RAY: {
+        float flap = SDL_sinf(t * 6.0f);
+        w *= 1.0f + 0.08f * flap;   /* wings spread...      */
+        h *= 1.0f - 0.06f * flap;   /* ...as the body flattens */
+        break;
+    }
+    case ENEMY_HEX:
+        glow *= 0.85f + 0.2f * SDL_sinf(t * 5.0f);   /* its core is very bright already */
+        break;
+    case ENEMY_SHARD:
+        angle = 0.12f * SDL_sinf(t * 3.0f);   /* radians: about +/- 7 degrees */
+        break;
+    case ENEMY_TYPE_COUNT:
+        break;
+    }
+    Color tint = { glow, glow, glow, 1.0f };
+    renderer_sprite(r, tex, p, w, h, angle, tint);
+}
+
+void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha)
 {
     Vec2 origin = vec2_lerp(f->prev_origin, f->origin, alpha);
 
@@ -233,6 +286,13 @@ void formation_draw(const Formation *f, Renderer *r, float alpha)
          * don't all move in perfect unison. */
         float t = f->anim_time + (float)i * 0.37f;
         p.y += 3.0f * SDL_sinf(t * 2.0f);   /* gentle bob */
+
+        /* A sprite if there is one for this type, else the vector shape. */
+        const Texture *tex = art_get(art, ENEMY_ART[e->type]);
+        if (tex != NULL) {
+            draw_enemy_sprite(r, tex, e->type, p, t);
+            continue;
+        }
 
         switch (e->type) {
         case ENEMY_RAY:   draw_ray(r, p, t, c);   break;

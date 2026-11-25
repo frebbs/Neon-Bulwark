@@ -29,6 +29,14 @@ static void app_update(App *app, float dt);
 static void app_render(App *app, float alpha);
 static void app_update_fps(App *app, Uint64 now_ns);
 
+/* Music loops, loaded into the mixer's music slots 0, 1, 2. */
+enum { APP_MUSIC_COUNT = 3 };
+static const char *const APP_MUSIC_PATHS[APP_MUSIC_COUNT] = {
+    "assets/music/dark_120.ogg",
+    "assets/music/dark_128.ogg",
+    "assets/music/dark_136.ogg",
+};
+
 bool app_init(App *app, const char *title)
 {
     /* Start from a known state. 'memset' writes zero into every byte of the
@@ -87,8 +95,26 @@ bool app_init(App *app, const char *title)
         return false;
     }
 
+    app->music_track = 1;   /* start with dark_128 */
+
+    /* Images are optional too: any that fail to load are drawn as vectors. */
+    art_load(&app->art, app->gpu);
+
     /* Sound is optional: without a device the game just stays silent. */
-    audio_init(&app->audio);
+    if (audio_init(&app->audio)) {
+        /* Music candidates (F6 cycles them while we pick one). Any that
+         * fail to load are skipped. */
+        for (int i = 0; i < APP_MUSIC_COUNT; i++) {
+            audio_load_music(&app->audio, i, APP_MUSIC_PATHS[i]);
+        }
+        audio_play_music(&app->audio, app->music_track);
+
+        /* Sound effects use the retro synth (set 0, the default): the
+         * generated Stable Audio candidates were compared in M4 and the
+         * synth won. To try generated sounds again, put WAVs in
+         * assets/sfx/<dir>/ and call audio_load_sfx_set(&app->audio, 1, "<dir>")
+         * here; F7 then switches sets and keys 1-8 audition the sounds. */
+    }
 
     input_init(&app->input);
     /* Seed the game from the clock for now; a fixed seed would replay the same game. */
@@ -147,6 +173,7 @@ void app_shutdown(App *app)
         /* Make sure the GPU has finished all submitted work before we
          * release resources it might still be using. */
         SDL_WaitForGPUIdle(app->gpu);
+        art_release(&app->art, app->gpu);   /* loaded after the renderer, released before it */
         renderer_shutdown(&app->renderer);
         if (app->window != NULL) {
             SDL_ReleaseWindowFromGPUDevice(app->gpu, app->window);
@@ -189,6 +216,38 @@ static void app_handle_events(App *app)
             app->renderer.postfx.crt_enabled = !app->renderer.postfx.crt_enabled;
             SDL_Log("CRT %s", app->renderer.postfx.crt_enabled ? "on" : "off");
         }
+        /* F7 cycles the sound set: 0 = retro synth, 1.. = loaded sample sets. */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F7) {
+            int set = (app->audio.sfx_set + 1) % AUDIO_MAX_SFX_SETS;
+            audio_set_sfx_set(&app->audio, set);
+            SDL_Log("Sound set %d%s (sounds a set doesn't have play from the synth)", set,
+                    set == AUDIO_SFX_SET_RETRO ? " (retro synth)" : "");
+        }
+        /* Keys 1-8 play each sound once (to audition a set without having
+         * to make it happen in the game). SDLK_1 .. SDLK_8 are consecutive
+         * numbers, so 'key - SDLK_1' is 0 for '1', 1 for '2', ... */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+            event.key.key >= SDLK_1 && event.key.key < SDLK_1 + SFX_COUNT) {
+            SfxId id = (SfxId)(event.key.key - SDLK_1);
+            audio_play(&app->audio, id, 1.0f, 0.0f);
+            SDL_Log("Sound %d: %s", (int)id + 1, sfx_name(id));
+        }
+        /* F6 switches to the next music track (comparing candidates). */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F6) {
+            app->music_track = (app->music_track + 1) % APP_MUSIC_COUNT;
+            audio_play_music(&app->audio, app->music_track);
+            SDL_Log("Music: %s", APP_MUSIC_PATHS[app->music_track]);
+        }
+        /* F4 switches between generated sprites and the vector shapes,
+         * F5 toggles the nebula background (to compare the looks). */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F4) {
+            app->art.sprites_enabled = !app->art.sprites_enabled;
+            SDL_Log("Sprites %s", app->art.sprites_enabled ? "on" : "off (vectors)");
+        }
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F5) {
+            app->art.background_enabled = !app->art.background_enabled;
+            SDL_Log("Nebula background %s", app->art.background_enabled ? "on" : "off");
+        }
         input_handle_event(&app->input, &event);
     }
 }
@@ -214,7 +273,7 @@ static void app_render(App *app, float alpha)
     if (!renderer_begin_frame(&app->renderer)) {
         return;
     }
-    world_draw(&app->world, &app->renderer, alpha);
+    world_draw(&app->world, &app->renderer, &app->art, alpha);
     renderer_end_frame(&app->renderer);
 }
 

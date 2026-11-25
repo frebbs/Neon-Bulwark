@@ -183,3 +183,18 @@ bool sfx_generate(SfxId id, int sample_rate, float **out_samples, int *out_count
     *out_count   = count;
     return true;
 }
+
+const char *sfx_name(SfxId id)
+{
+    static const char *const NAMES[SFX_COUNT] = {
+        [SFX_PLAYER_SHOT]    = "player_shot",
+        [SFX_ENEMY_SHOT]     = "enemy_shot",
+        [SFX_ENEMY_EXPLODE]  = "enemy_explode",
+        [SFX_PLAYER_EXPLODE] = "player_explode",
+        [SFX_BULLET_CLASH]   = "bullet_clash",
+        [SFX_GROUND_FIZZLE]  = "ground_fizzle",
+        [SFX_WAVE_START]     = "wave_start",
+        [SFX_WAVE_CLEAR]     = "wave_clear",
+    };
+    return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
+}

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "render/renderer.h"
+#include "game/art.h"
 
 /* A FORWARD DECLARATION: it tells the compiler "a struct called World exists"
  * without including world.h. That's enough to use POINTERS to it, because
@@ -11,4 +12,5 @@
  * circular include (world.c includes hud.h; hud.c includes world.h). */
 struct World;
 
-void hud_draw(const struct World *w, Renderer *r);
+/* 'art' (may be NULL) picks sprite or vector icons for the lives. */
+void hud_draw(const struct World *w, Renderer *r, const Art *art);

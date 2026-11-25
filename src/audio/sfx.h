@@ -37,3 +37,7 @@ typedef enum SfxId {
  * function needs that extra level so it can make the caller's pointer point
  * at the buffer it allocates. */
 bool sfx_generate(SfxId id, int sample_rate, float **out_samples, int *out_count);
+
+/* A short lowercase name for each sound ("player_shot"...), used for file
+ * names of the generated sample sets (assets/sfx/<set>/<name>.wav). */
+const char *sfx_name(SfxId id);

@@ -5,6 +5,12 @@
 #include "audio/audio.h"
 
 #include <string.h>   /* memset */
+#include "audio/wav.h"
+
+/* Generated samples are normalised loud (-18 dBFS RMS); this brings them
+ * near the synth sounds' level, so the per-sound volumes in world.c suit
+ * both sets. */
+#define AUDIO_SAMPLE_GAIN 0.5f
 
 /* ---------------------------------------------------------------------------
  * Audio thread
@@ -32,6 +38,21 @@ static void mix(Audio *a, float *out, int frames)
         voice->pos += n;
         if (voice->pos >= s->count) {
             voice->active = false;   /* finished: the slot is free again */
+        }
+    }
+
+    /* Music: one looping stereo track. When it reaches the end, it wraps
+     * back to frame 0 (the loop file is cut so that's seamless). */
+    if (a->music_current >= 0) {
+        const Music *m = &a->music[a->music_current];
+        const float scale = a->music_volume / 32768.0f;   /* 16-bit -> -1..1, then volume */
+        for (int i = 0; i < frames; i++) {
+            out[i * 2 + 0] += (float)m->frames[a->music_pos * 2 + 0] * scale;
+            out[i * 2 + 1] += (float)m->frames[a->music_pos * 2 + 1] * scale;
+            a->music_pos++;
+            if (a->music_pos >= m->frame_count) {
+                a->music_pos = 0;
+            }
         }
     }
 
@@ -73,10 +94,13 @@ bool audio_init(Audio *a)
 {
     memset(a, 0, sizeof *a);
     a->master_volume = 0.6f;
+    a->music_volume  = 0.3f;    /* background level; loops are normalised to a -3 dBFS peak */
+    a->music_current = -1;
 
     /* 1. Generate every sound (heap memory, start-up only). */
     for (int i = 0; i < SFX_COUNT; i++) {
-        if (!sfx_generate((SfxId)i, AUDIO_SAMPLE_RATE, &a->sounds[i].samples, &a->sounds[i].count)) {
+        Sound *s = &a->sound_sets[AUDIO_SFX_SET_RETRO][i];
+        if (!sfx_generate((SfxId)i, AUDIO_SAMPLE_RATE, &s->samples, &s->count)) {
             SDL_Log("Generating sound %d failed", i);
             audio_shutdown(a);
             return false;
@@ -108,10 +132,17 @@ void audio_shutdown(Audio *a)
         SDL_DestroyAudioStream(a->stream);
         a->stream = NULL;
     }
-    for (int i = 0; i < SFX_COUNT; i++) {
-        SDL_free(a->sounds[i].samples);   /* SDL_free(NULL) is allowed and does nothing */
-        a->sounds[i].samples = NULL;
-        a->sounds[i].count   = 0;
+    for (int i = 0; i < AUDIO_MAX_MUSIC; i++) {
+        music_free(&a->music[i]);
+    }
+    a->music_current = -1;
+    for (int set = 0; set < AUDIO_MAX_SFX_SETS; set++) {
+        for (int i = 0; i < SFX_COUNT; i++) {
+            Sound *s = &a->sound_sets[set][i];
+            SDL_free(s->samples);   /* SDL_free(NULL) is allowed and does nothing */
+            s->samples = NULL;
+            s->count   = 0;
+        }
     }
 }
 
@@ -128,6 +159,13 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
     float angle = (p + 1.0f) * (SDL_PI_F * 0.25f);   /* 0 .. pi/2 */
     float gain_l = SDL_cosf(angle) * volume;
     float gain_r = SDL_sinf(angle) * volume;
+
+    /* The current set's version of the sound, or the synth one if this
+     * set doesn't have it. */
+    const Sound *sound = &a->sound_sets[a->sfx_set][id];
+    if (sound->samples == NULL) {
+        sound = &a->sound_sets[AUDIO_SFX_SET_RETRO][id];
+    }
 
     /* Lock: from here until the unlock, the audio thread can't run the
      * callback, so it can never see a Voice we're half-way through writing. */
@@ -150,11 +188,66 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
     if (chosen == NULL) {
         chosen = oldest;
     }
-    chosen->sound  = &a->sounds[id];
+    chosen->sound  = sound;
     chosen->pos    = 0;
     chosen->gain_l = gain_l;
     chosen->gain_r = gain_r;
     chosen->active = true;
 
     SDL_UnlockAudioStream(a->stream);
+}
+
+bool audio_load_music(Audio *a, int slot, const char *path)
+{
+    /* No device: don't spend memory on music nobody can hear. */
+    if (a->stream == NULL || slot < 0 || slot >= AUDIO_MAX_MUSIC) {
+        return false;
+    }
+    /* Never replace a track the audio thread might be playing right now. */
+    if (slot == a->music_current) {
+        return false;
+    }
+    music_free(&a->music[slot]);
+    return music_load(&a->music[slot], path);
+}
+
+void audio_play_music(Audio *a, int slot)
+{
+    if (a->stream == NULL) {
+        return;
+    }
+    if (slot >= AUDIO_MAX_MUSIC || (slot >= 0 && a->music[slot].frames == NULL)) {
+        return;   /* nothing loaded there */
+    }
+    SDL_LockAudioStream(a->stream);   /* the audio thread reads these two */
+    a->music_current = (slot < 0) ? -1 : slot;
+    a->music_pos     = 0;
+    SDL_UnlockAudioStream(a->stream);
+}
+
+int audio_load_sfx_set(Audio *a, int set, const char *dir)
+{
+    if (a->stream == NULL || set <= AUDIO_SFX_SET_RETRO || set >= AUDIO_MAX_SFX_SETS) {
+        return 0;
+    }
+    int loaded = 0;
+    for (int i = 0; i < SFX_COUNT; i++) {
+        char path[256];
+        SDL_snprintf(path, sizeof path, "assets/sfx/%s/%s.wav", dir, sfx_name((SfxId)i));
+        Sound *s = &a->sound_sets[set][i];
+        if (wav_load(path, AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_GAIN, &s->samples, &s->count)) {
+            loaded++;
+        }
+    }
+    SDL_Log("Sound set %d (%s): %d of %d sounds loaded", set, dir, loaded, SFX_COUNT);
+    return loaded;
+}
+
+void audio_set_sfx_set(Audio *a, int set)
+{
+    /* Only the game thread reads sfx_set (in audio_play), so no lock is
+     * needed. Voices already playing keep their old sound. */
+    if (set >= 0 && set < AUDIO_MAX_SFX_SETS) {
+        a->sfx_set = set;
+    }
 }

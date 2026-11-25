@@ -61,7 +61,23 @@ static void tri_at(Renderer *r, Vec2 o, float ax, float ay, float bx, float by,
                       vec2(o.x + cx, o.y + cy), c);
 }
 
-void player_draw(const Player *p, Renderer *r, float alpha)
+/* On-screen size of the ship sprite in logical units, and its HDR
+ * brightness (see ENEMY_SPRITE_GLOW in formation.c). The image is taller
+ * than it is wide (228x256), so its height is squashed a little to keep
+ * the ship low and close to the vector ship's footprint (88 x 68). */
+#define PLAYER_SPRITE_WIDTH   90.0f
+#define PLAYER_SPRITE_SQUASH  0.82f   /* height = width x aspect x this */
+#define PLAYER_SPRITE_GLOW    1.4f
+
+/* Width and height of the ship sprite at 'scale' (1 = in play). */
+static Vec2 ship_sprite_size(const Texture *tex, float scale)
+{
+    float w = PLAYER_SPRITE_WIDTH * scale;
+    float h = w * (float)tex->height / (float)tex->width * PLAYER_SPRITE_SQUASH;
+    return vec2(w, h);
+}
+
+void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
 {
     /* Draw BETWEEN the last two ticks' positions, so movement looks smooth
      * even when the screen refreshes faster than the 60 Hz simulation. */
@@ -83,6 +99,16 @@ void player_draw(const Player *p, Renderer *r, float alpha)
     const Color flame = { 1.0f, 0.45f, 0.1f, 0.9f };
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
 
+    /* The generated sprite, if loaded, replaces the vector hull. The
+     * flame above stays procedural: it must never be still. */
+    const Texture *tex = art_get(art, ART_SHIP);
+    if (tex != NULL) {
+        Vec2 size = ship_sprite_size(tex, 1.0f);
+        Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
+        renderer_sprite(r, tex, o, size.x, size.y, 0.0f, tint);
+        return;
+    }
+
     /* Hull: a big arrowhead with a darker arrowhead cut out of it, which
      * leaves a chevron, a classic vector-graphics look. */
     tri_at(r, o, 0.0f, -40.0f, -44.0f, 28.0f, 44.0f, 28.0f, hull);
@@ -93,8 +119,16 @@ void player_draw(const Player *p, Renderer *r, float alpha)
     renderer_rect(r, vec2(o.x + 40.0f, o.y + 24.0f), 6.0f, 10.0f, accent);
 }
 
-void player_draw_icon(Renderer *r, Vec2 center, float scale)
+void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale)
 {
+    const Texture *tex = art_get(art, ART_SHIP);
+    if (tex != NULL) {
+        Vec2 size = ship_sprite_size(tex, scale * 1.1f);   /* the sprite's lines are thinner */
+        const Color tint = { 1.1f, 1.1f, 1.1f, 0.9f };
+        renderer_sprite(r, tex, center, size.x, size.y, 0.0f, tint);
+        return;
+    }
+
     const Color hull   = { 0.1f, 0.95f, 1.0f, 0.9f };
     const Color cutout = { 0.02f, 0.01f, 0.06f, 1.0f };
     renderer_triangle(r, vec2(center.x, center.y - 40.0f * scale),

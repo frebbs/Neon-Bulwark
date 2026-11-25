@@ -44,10 +44,11 @@ For how the code is actually structured today, see [ARCHITECTURE.md](ARCHITECTUR
   - **Bullets, particles, trails and UI lines** are procedural vector shapes drawn by the
     engine, so they are always crisp and glow nicely.
 - **Bloom** carries the neon look. Bright pixels bleed light.
-- **Music** is generated with ACE-Step 1.5 (installed in ComfyUI): synthwave/outrun loops,
-  plus an "intensity" layer for adaptive music.
-- **Sound effects:** we'll try ACE-Step first. If short SFX come out poorly, we fall back to
-  a small built-in retro synth (sfxr-style), which suits the 80s theme anyway.
+- **Music** is generated with ACE-Step 1.5 (installed in ComfyUI): dark, tense chiptune
+  melody over modern synthwave production, played as seamless Ogg loops at background level.
+  An "intensity" layer for adaptive music comes later.
+- **Sound effects:** the built-in retro synth (sfxr-style). Stable Audio Open candidates were
+  generated and compared in game in M4; the synth won for every sound.
 - Generated assets live in `assets/`. The prompts and seeds used go in `assets/SOURCES.md`
   so any asset can be regenerated.
 
@@ -161,7 +162,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 1 ✅ | **Skeleton** | Fixed-timestep loop, input actions, a ship that moves and fires (simple shapes). |
 | 2 ✅ | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
 | 3 ✅ | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
-| 4 | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
+| 4 ✅ | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
 | 5 | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
 | 7 | **Variety** | More enemy types, destructible cover, first boss. |
@@ -177,8 +178,10 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Audio: own mixer on an SDL audio stream; first SFX synthesised in code, sfxr-style (M3).
 - Juice: trauma-based screen shake (with a strength setting for accessibility) and hit-stop on big events only (M3).
 - CRT look is optional (off by default, F3 for now) (M3).
+- Graphics: generated neon sprites (ship, enemies) and a nebula background are the default look; the hand-made vector shapes stay as a selectable "vector" graphics option (M5 settings). Sprites are generated neon-on-black, so alpha comes from brightness (no cut-out model) (M4).
+- Music: ACE-Step 1.5 loops, "retro with a modern twist" (chiptune lead/arpeggios over synthwave production) but **dark and tense**, not happy; background volume. Gameplay track: `dark_128` (128 bpm, E minor); `dark_120` / `dark_136` kept for later. Ogg Vorbis decoded with stb_vorbis (M4).
+- Sound effects: the retro synth, chosen over generated Stable Audio Open samples (M4). The mixer keeps sound sets + a WAV loader so a sample set can be tried again later.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions
 - Final game name.
-- SFX model: plan is Stable Audio Open 1.0 (needs a Hugging Face licence acceptance + token, M4); ACE-Step stays for music. Until then SFX are synthesised in code.

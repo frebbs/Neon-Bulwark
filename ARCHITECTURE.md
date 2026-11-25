@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 3 complete (bloom, MSAA, particles, shake, hit-stop, sound, CRT).
+Last updated: milestone 4 complete (generated sprites, nebula background, music loops; synth SFX kept).
 
 ## Module map
 
@@ -16,12 +16,15 @@ src/
     sanitizer_suppressions.c  LeakSanitizer rules (GPU driver noise), ASan builds only
   audio/
     sfx.h/.c                SfxId list + retro synthesiser: generates every sound at start-up from a data table
-    audio.h/.c              software mixer: 24 voices, stereo panning, soft clip, SDL audio stream callback
+    audio.h/.c              software mixer: 24 voices, stereo panning, sound sets, looping music voice, soft clip
+    music.h/.c              Ogg Vorbis -> 16-bit stereo in memory (stb_vorbis), loaded at start-up
+    wav.h/.c                WAV -> mono float samples (SDL_LoadWAV + SDL_ConvertAudioSamples), for sample sound sets
   input/
     input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x)
   render/
     shader.h/.c             shader_load: SPIR-V file -> SDL_GPUShader (shared by renderer + postfx)
-    renderer.h/.c           SDL_GPU shape pipeline, batched triangles/rects/lines, letterboxing, frame passes
+    renderer.h/.c           SDL_GPU pipeline, one batch of shapes AND sprites (draw runs per texture), letterboxing
+    texture.h/.c            PNG -> GPU texture (stb_image), premultiplied alpha, mipmaps
     postfx.h/.c             HDR scene texture, bloom mip chain, ACES tone mapping, composite to window
     neon.h/.c               neon_line / neon_poly: lines drawn over-bright (HDR) so bloom makes them glow
     font.h/.c               vector stroke font (A-Z, 0-9, - . : !), 4x6 grid strokes
@@ -32,17 +35,23 @@ src/
     particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings + effect recipes
     formation.h/.c          enemy grid: movement, shooter selection, enemy drawing
     hud.h/.c                score / hi-score / wave / lives, phase banners
+    art.h/.c                asset table: one Texture per ArtId (ship, 3 enemies, nebula); sprites/background toggles
+  third_party/
+    stb_image.h             PNG decoder (public domain, vendored; compiled once in texture.c)
+    stb_vorbis.c            Ogg Vorbis decoder (public domain, vendored; compiled once in music.c)
+tools/                      asset scripts: process_sprite.py, gen_music.py, make_loop.py, gen_sfx.py
 tests/
   test_world.c              headless rule tests (bot plays 10 simulated minutes, determinism, pool)
 assets/
+  sprites/  backgrounds/  music/   generated assets (see assets/SOURCES.md), copied to <build>/assets/
   shaders/                  GLSL -> SPIR-V at build time (into <build>/shaders/)
-    shape.vert|frag           batched coloured shapes
+    shape.vert|frag           batched shapes and sprites: texture x vertex colour, premultiplied output
     fullscreen.vert           one screen-covering triangle (no vertex buffer)
     bloom_down|up.frag        bloom downsample (13 taps, threshold + Karis on pass 1) / upsample (3x3 tent)
     composite.frag            scene + bloom * strength -> ACES tone map (+ optional CRT: aberration, scanlines, vignette)
 ~~~
 
-**Build targets:** `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
+**Build targets:** `neon_assets` (copies `assets/sprites|backgrounds|music` next to the executable on every build), `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
 
 **Dependency direction** (a module only includes things below it):
 
@@ -102,9 +111,13 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 |---|---|---|---|
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
-| `Renderer`, `Input`, `World`, `Audio` | embedded in App | App | `*_init` / `*_shutdown` |
+| `Renderer`, `Input`, `World`, `Audio`, `Art` | embedded in App | App | `*_init` / `*_shutdown` (`art_load` / `art_release`) |
+| Art textures (ship, ray, hex, shard, nebula) | GPU | Art | `art_load` (after `renderer_init`) / `art_release` (before `renderer_shutdown`). A failed load leaves that slot empty -> vector fallback |
+| Sampler, 1x1 white texture | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
+| Music tracks (`Music`, 16-bit stereo, ~5.5 MiB per loop) | heap (`SDL_malloc`, start-up only) | Audio (`music[]`) | `audio_load_music` / `audio_shutdown` (after the stream is destroyed) |
+| Sample sound sets (`sound_sets[1..]`) | heap (`SDL_ConvertAudioSamples`) | Audio | `audio_load_sfx_set` / `audio_shutdown`. None loaded at the moment |
 | `SDL_AudioStream` (+ its audio thread) | SDL | Audio | `audio_init` / `audio_shutdown` (destroyed BEFORE the sounds are freed) |
-| Sound sample buffers (one per SfxId) | heap (`SDL_calloc`, start-up only) | Audio | `sfx_generate` / `audio_shutdown` (`SDL_free`) |
+| Synth sound buffers (`sound_sets[0]`, one per SfxId) | heap (`SDL_calloc`, start-up only) | Audio | `sfx_generate` / `audio_shutdown` (`SDL_free`) |
 | Shape pipeline, vertex buffer, transfer buffer | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
 | `PostFx` | embedded in Renderer | Renderer | `postfx_init` (first in `renderer_init`: it picks the MSAA sample count the shape pipeline must match) / `postfx_shutdown` (last in `renderer_shutdown`) |
 | Post pipelines (down, up, composite), sampler | GPU | PostFx | `postfx_init` / `postfx_shutdown` |
@@ -122,13 +135,17 @@ Rules:
 
 ## Rendering (`render/`)
 
-Shapes are batched into one draw call, drawn into an **HDR off-screen texture**, then post-processed:
+Shapes **and sprites** are batched together, drawn into an **HDR off-screen texture**, then post-processed:
 1. `renderer_begin_frame` acquires a command buffer and **maps** the transfer buffer (with cycling), giving a `Vertex *` straight into GPU-visible memory.
-2. `renderer_triangle` / `renderer_rect` / `renderer_line` append vertices (position + RGBA). There's a 65,536-vertex cap per frame. Lines are quads with square end caps. Colours are **HDR**: r/g/b may exceed 1.0 (`color_scale`).
+2. `renderer_triangle` / `renderer_rect` / `renderer_line` / `renderer_sprite` append vertices (position + UV + RGBA, 32 bytes). There's a 65,536-vertex cap per frame. Lines are quads with square end caps. Colours are **HDR**: r/g/b may exceed 1.0 (`color_scale`).
+   - **Textures in the batch:** flat shapes sample a 1x1 white texture at UV (0.5, 0.5). Whenever the texture changes, a new **draw run** starts (`DrawRun`: texture + first vertex, max 256 per frame). Submission order = draw order, so sprites and shapes interleave correctly.
+   - `renderer_sprite` draws a whole texture as a (rotatable) quad, multiplied by an HDR tint, so sprites bloom like neon lines.
+   - **Premultiplied alpha:** `texture_load` multiplies rgb by alpha; `shape.frag` outputs `texel * (rgb * a, a)`; blending is `ONE, ONE_MINUS_SRC_ALPHA`. Same result as before for flat shapes, no dark fringes on sprite edges.
+   - Textures are `R8G8B8A8_UNORM` with a full mip chain (`SDL_GenerateMipmapsForGPUTexture`), sampled linear/linear-mip/clamp.
 3. `renderer_end_frame`:
    - unmaps and runs a copy pass (transfer -> vertex buffer), acquires the swapchain;
    - computes the **letterboxed viewport** (16:9, centred) and calls `postfx_resize` so the scene texture has exactly the viewport's pixel size (sharp at any window size);
-   - **scene pass:** clear to black, push the projection matrix (logical units -> clip space, y flipped), draw all shapes with alpha blending into the **4x MSAA** RGBA16F texture, which is **resolved** (samples averaged) into the scene texture as the pass ends (`postfx_scene_target`). If the GPU lacks 4x MSAA for RGBA16F, shapes go straight into the scene texture;
+   - **scene pass:** clear to black, push the projection matrix (logical units -> clip space, y flipped), one draw call per draw run (binding its texture), into the **4x MSAA** RGBA16F texture, which is **resolved** (samples averaged) into the scene texture as the pass ends (`postfx_scene_target`). If the GPU lacks 4x MSAA for RGBA16F, shapes go straight into the scene texture;
    - `postfx_apply`: the bloom and composite passes below. Then submit.
 
 **Post-processing (`postfx.c`)**, all full-screen-triangle passes:
@@ -142,14 +159,18 @@ Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles 
 - `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
 
-Draw order in `world_draw`: background, starfield, ground line, formation, bullets, player (hidden while dead), particles, HUD.
+Draw order in `world_draw`: background colour, nebula (if loaded/enabled, 0.65 brightness, unshaken), starfield, ground line, formation, bullets, player (hidden while dead), particles, HUD.
+
+**Sprites (`game/art.c`):** `art_get(art, id)` returns the texture, or NULL when `art` is NULL (headless tests), the layer is switched off (F4 sprites, F5 nebula) or the file didn't load; callers then draw the vector shape. Enemies keep their vector-era motion in code: Rays squash/stretch (flap), Hexes pulse in brightness, Shards rock ±7°. Sprite widths: Ray 88, Hex 74, Shard 78, ship 90 (height from the image aspect; the ship's is squashed to 82%). Glow tint 1.3 (enemies) / 1.4 (ship). Hitboxes are unchanged. Sprite PNGs are neon on black: `tools/process_sprite.py` takes alpha from brightness.
 Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment samplers `set = 2`, fragment uniforms `set = 3`. Uniform blocks are padded to 16 bytes (std140) and mirrored by C structs in `postfx.c`.
 
 ## Audio (`audio/`)
 
 - **Synth (`sfx.c`):** each sound is 1-2 layers from the `SFX_DEFS` table: oscillator (square/saw/triangle/sine/sample-and-hold noise) with an exponential pitch slide or stepped arpeggio -> one-pole low-pass (sweepable) -> attack + `(1-t)^power` decay. Generated once in `audio_init` (heap buffers, 48 kHz mono float); deterministic.
 - **Mixer (`audio.c`):** `SDL_OpenAudioDeviceStream` (F32 stereo 48 kHz) with a get-callback on SDL's audio thread. The callback mixes active voices into `mix_buffer` (inside `Audio`, no malloc) in 1024-frame chunks, applies master volume (0.6) and a cubic soft clip, and pushes it with `SDL_PutAudioStreamData`. SDL holds the stream lock during the callback; `audio_play` takes the same lock (`SDL_LockAudioStream`) while claiming a voice, stealing the longest-playing one if all 24 are busy. Panning is equal-power, limited to 60%.
-- No audio device -> `audio_init` logs and returns false; `audio_play` does nothing on a NULL stream.
+- **Sound sets:** `sound_sets[set][SfxId]`; set 0 is the synth (default), sets 1-3 can hold WAV samples (`audio_load_sfx_set`, `assets/sfx/<dir>/<sfx_name>.wav`, x0.5 gain). `audio_play` uses `sfx_set` and falls back to set 0 for sounds a set lacks. F7 cycles sets; keys 1-8 play each sound (dev).
+- **Music:** `audio_load_music` decodes an .ogg (must be 48 kHz) into a `Music` slot at start-up; `audio_play_music` sets `music_current`/`music_pos` under the stream lock. The callback adds the current track (`music_volume` 0.3, background level) before master volume and soft clip, wrapping to frame 0 at the end. The loops are cut on bar lines with a 1-beat crossfade (`tools/make_loop.py`), so the wrap is seamless. The game plays `dark_128.ogg`; F6 cycles the 3 loaded loops.
+- No audio device -> `audio_init` logs and returns false; `audio_play` / music calls do nothing on a NULL stream (and no music memory is spent).
 
 ## Input (`input/input.c`)
 
@@ -161,7 +182,8 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 ## Testing
 
 - Particle pool test: overfilling fails safely (NULL), `alive_count` matches a recount every tick, everything expires within 3 s, slots are reused. The session test checks particle counts stay in range and that effects appear.
-- `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan).
+- `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan). A missing .ogg / .wav fails cleanly (nothing allocated); every shipped music loop decodes to 10 s - 2 min of audible, unclipped 48 kHz audio.
+- Asset fallback (manual check): with `build/assets` moved away, every image logs "not loaded" and the game draws vectors.
 - Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; wave 1 cues `SFX_WAVE_START`. The session test checks trauma and cue counts stay in range and that sounds were cued.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
 - Run: `ctest --test-dir build --output-on-failure`. Runs under ASan/UBSan in Debug.
@@ -170,5 +192,6 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 
 - CMake, C17, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes` on all targets.
 - Debug: `-fsanitize=address,undefined` (option `NEON_SANITIZE`). Release: `-O2`.
+- `neon_core` links `m` (libm) for stb_vorbis. Third-party code is compiled inside our .c files with its warnings silenced by `#pragma GCC diagnostic`, so our strict flags still apply to our own code.
 - `glslc` compiles shaders via `add_custom_command`, so editing a shader rebuilds it.
 - `compile_commands.json` is exported (symlinked at the repo root for clangd, and git-ignored).

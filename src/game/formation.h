@@ -16,6 +16,7 @@
 #include "core/math.h"
 #include "core/rng.h"
 #include "render/renderer.h"
+#include "game/art.h"
 
 typedef enum EnemyType {
     ENEMY_RAY,     /* bottom rows, 10 points: green wing that flaps        */
@@ -72,4 +73,5 @@ float formation_lowest_y(const Formation *f);
 
 int   enemy_score(EnemyType type);
 Color enemy_color(EnemyType type);   /* base neon colour, also used for its explosion */
-void formation_draw(const Formation *f, Renderer *r, float alpha);
+/* 'art' may be NULL: then every enemy is drawn as its vector outline. */
+void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha);

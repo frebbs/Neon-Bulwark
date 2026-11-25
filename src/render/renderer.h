@@ -15,6 +15,13 @@
  *
  * Shapes go into an HDR texture first and the PostFx module (postfx.h)
  * turns that into the final, bloomed image in the window.
+ *
+ * SPRITES (images) go through the same batch. Every vertex carries texture
+ * coordinates (u, v), and flat shapes simply sample a 1x1 WHITE texture, so
+ * "texture colour x vertex colour" gives the plain vertex colour. Because a
+ * draw call can only use one texture, the batch is split into DRAW RUNS: a
+ * new run starts whenever the texture changes. Shapes and sprites therefore
+ * stay in exactly the order they were submitted.
  * ============================================================================= */
 #pragma once
 
@@ -22,6 +29,7 @@
 #include <SDL3/SDL.h>
 #include "core/math.h"
 #include "render/postfx.h"
+#include "render/texture.h"
 
 /* An RGBA colour (a = opacity, 0..1). We draw into an HDR texture, so r, g
  * and b MAY go above 1.0: "brighter than white" values glow more strongly
@@ -40,17 +48,29 @@ static inline Color color_scale(Color c, float k)
     return c;
 }
 
-/* One vertex as the GPU sees it: a position and a colour. The layout must
- * match the inputs declared in assets/shaders/shape.vert, and the pipeline
- * description in renderer.c tells the GPU where each field sits. */
+/* One vertex as the GPU sees it: a position, a texture coordinate and a
+ * colour. The layout must match the inputs declared in
+ * assets/shaders/shape.vert, and the pipeline description in renderer.c
+ * tells the GPU where each field sits. (u, v) run from (0, 0) at the
+ * image's top-left corner to (1, 1) at its bottom-right. */
 typedef struct Vertex {
     float x, y;
+    float u, v;
     float r, g, b, a;
 } Vertex;
 
 /* Maximum vertices per frame: 3 per triangle, so about 21,000 triangles.
- * The GPU buffers are this size: 65536 * 24 bytes = 1.5 MiB. */
+ * The GPU buffers are this size: 65536 * 32 bytes = 2 MiB. */
 enum { RENDERER_MAX_VERTICES = 65536 };
+
+/* Maximum texture changes per frame (see "draw runs" above). */
+enum { RENDERER_MAX_RUNS = 256 };
+
+/* A stretch of the vertex batch that uses one texture: one draw call. */
+typedef struct DrawRun {
+    SDL_GPUTexture *texture;   /* BORROWED: owned by whoever loaded it */
+    Uint32          first;     /* index of its first vertex */
+} DrawRun;
 
 typedef struct Renderer {
     /* BORROWED pointers: the App owns the device and window. The renderer
@@ -62,6 +82,8 @@ typedef struct Renderer {
     SDL_GPUGraphicsPipeline *pipeline;        /* shaders + how to draw       */
     SDL_GPUBuffer           *vertex_buffer;   /* GPU memory the draw reads   */
     SDL_GPUTransferBuffer   *transfer_buffer; /* CPU-writable staging memory */
+    SDL_GPUSampler          *sampler;         /* how textures are filtered    */
+    Texture                  white;           /* 1x1 white pixel, for shapes  */
 
     /* OWNED and EMBEDDED (not a pointer): the struct itself lives inside
      * Renderer, so there's nothing to malloc or free for it, only the GPU
@@ -73,6 +95,9 @@ typedef struct Renderer {
     Vertex               *vertices;      /* points INTO the mapped transfer buffer */
     Uint32                vertex_count;
     bool                  overflow_warned;
+    DrawRun               runs[RENDERER_MAX_RUNS];
+    Uint32                run_count;
+    bool                  runs_warned;
     Vec2                  offset;        /* added to every vertex (screen shake); reset each frame */
 } Renderer;
 
@@ -95,3 +120,11 @@ void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color);
 /* A straight line from a to b, 'thickness' units wide, with square ends
  * that extend half the thickness past each end, so corners join up neatly. */
 void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color);
+
+/* Draws a whole texture as a rectangle: centred on 'center', 'w' x 'h'
+ * logical units, rotated by 'angle' radians (clockwise on screen, since +y
+ * is down). Each texel is multiplied by 'tint', which may be HDR (> 1) to
+ * make a sprite glow, or have a < 1 to fade it out. Does nothing if 'tex'
+ * isn't loaded, so callers should check and draw a fallback. */
+void renderer_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,
+                     float angle, Color tint);

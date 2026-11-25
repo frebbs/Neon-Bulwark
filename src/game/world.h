@@ -28,6 +28,7 @@
 #include "game/bullet.h"
 #include "game/formation.h"
 #include "game/particle.h"
+#include "game/art.h"
 #include "audio/sfx.h"   /* only the SfxId names: the World never touches the sound device */
 
 typedef enum WorldPhase {
@@ -87,5 +88,6 @@ void world_init(World *w, Uint64 seed);
 void world_update(World *w, const Input *input, float dt);
 
 /* Draws the world. 'alpha' (0..1) is how far we are between the previous
- * tick and the current one, used to interpolate positions. */
-void world_draw(const World *w, Renderer *r, float alpha);
+ * tick and the current one, used to interpolate positions. 'art' holds the
+ * sprites and background (BORROWED); NULL draws everything as vectors. */
+void world_draw(const World *w, Renderer *r, const Art *art, float alpha);

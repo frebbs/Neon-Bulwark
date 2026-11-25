@@ -17,6 +17,7 @@
 #include "input/input.h"
 #include "render/renderer.h"
 #include "game/world.h"
+#include "game/art.h"
 #include "audio/audio.h"
 
 /* A 'struct' groups related variables into one type.
@@ -34,6 +35,8 @@ typedef struct App {
     Renderer       renderer;
     Input          input;
     World          world;
+    Art            art;      /* generated sprites/background (GPU textures) */
+    int            music_track;  /* which loaded music slot is playing (F6 cycles) */
     Audio          audio;    /* sound mixer; silent if no audio device */
     bool           running;  /* the main loop keeps going while this is true */
 

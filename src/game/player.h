@@ -7,6 +7,7 @@
 #include "input/input.h"
 #include "render/renderer.h"
 #include "game/bullet.h"
+#include "game/art.h"
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */
@@ -36,7 +37,9 @@ void player_init(Player *p);
 /* Returns true if the player fired a shot this tick (the World uses that to
  * add a muzzle flash; the player module knows nothing about particles). */
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt);
-void player_draw(const Player *p, Renderer *r, float alpha);
+/* 'art' may be NULL: then the ship is drawn as its vector shape. */
+void player_draw(const Player *p, Renderer *r, const Art *art, float alpha);
 
-/* Draws a small ship icon (used for the lives display in the HUD). */
-void player_draw_icon(Renderer *r, Vec2 center, float scale);
+/* Draws a small ship icon (used for the lives display in the HUD): the
+ * sprite if 'art' has one enabled, else the vector shape. */
+void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale);

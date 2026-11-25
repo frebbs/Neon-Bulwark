@@ -1,0 +1,49 @@
+/* =============================================================================
+ * game/art.c: loading and looking up the generated images
+ * ============================================================================= */
+
+#include "game/art.h"
+
+#include <string.h>   /* memset */
+
+/* File for each ArtId, relative to the executable's folder. A
+ * "designated initialiser" ([ART_SHIP] = ...) ties each path to its enum
+ * value, so the order of the lines doesn't matter. CMake copies assets/
+ * next to the executable at build time. */
+static const char *const ART_PATHS[ART_COUNT] = {
+    [ART_SHIP]   = "assets/sprites/ship.png",
+    [ART_RAY]    = "assets/sprites/ray.png",
+    [ART_HEX]    = "assets/sprites/hex.png",
+    [ART_SHARD]  = "assets/sprites/shard.png",
+    [ART_NEBULA] = "assets/backgrounds/nebula.png",
+};
+
+void art_load(Art *art, SDL_GPUDevice *gpu)
+{
+    memset(art, 0, sizeof *art);
+    art->sprites_enabled    = true;
+    art->background_enabled = true;
+
+    for (int i = 0; i < ART_COUNT; i++) {
+        /* texture_load logs its own error and leaves the Texture empty, so
+         * a missing file simply means "use the fallback" later. */
+        texture_load(&art->textures[i], gpu, ART_PATHS[i]);
+    }
+}
+
+void art_release(Art *art, SDL_GPUDevice *gpu)
+{
+    for (int i = 0; i < ART_COUNT; i++) {
+        texture_release(&art->textures[i], gpu);
+    }
+}
+
+const Texture *art_get(const Art *art, ArtId id)
+{
+    if (art == NULL) {
+        return NULL;
+    }
+    bool enabled = (id == ART_NEBULA) ? art->background_enabled : art->sprites_enabled;
+    const Texture *t = &art->textures[id];   /* address of the array element */
+    return (enabled && t->gpu_texture != NULL) ? t : NULL;
+}

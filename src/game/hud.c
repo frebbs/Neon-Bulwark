@@ -14,7 +14,7 @@ static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
 static const Color VALUE  = { 0.35f, 0.75f, 0.9f, 1.0f };
 static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
 
-void hud_draw(const struct World *w, Renderer *r)
+void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
      * writes past 'sizeof text' bytes. */
@@ -35,7 +35,7 @@ void hud_draw(const struct World *w, Renderer *r)
     snprintf(text, sizeof text, "WAVE %d", w->wave);
     font_draw_text(r, text, vec2((float)GAME_WIDTH - 40.0f, 24.0f), 20.0f, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
-        player_draw_icon(r, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
+        player_draw_icon(r, art, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
     }
 
     /* Centre-screen banners, depending on the phase. */

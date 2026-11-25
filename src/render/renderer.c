@@ -31,7 +31,7 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     /* 1. Shaders: small programs that run on the GPU. The vertex shader
      *    positions each vertex; the fragment shader colours each pixel. */
     SDL_GPUShader *vs = shader_load(gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    SDL_GPUShader *fs = shader_load(gpu, "shape.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+    SDL_GPUShader *fs = shader_load(gpu, "shape.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0);
     if (vs == NULL || fs == NULL) {
         if (vs) SDL_ReleaseGPUShader(gpu, vs);
         if (fs) SDL_ReleaseGPUShader(gpu, fs);
@@ -43,28 +43,34 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     /* Tell the GPU how a Vertex is laid out in memory. 'offsetof(Vertex, r)'
      * is the byte distance from the start of the struct to field 'r'
-     * (8 here, after the two 4-byte floats x and y). */
+     * (16 here, after the four 4-byte floats x, y, u and v). */
     SDL_GPUVertexBufferDescription vb_desc = {
         .slot       = 0,
         .pitch      = sizeof(Vertex),   /* bytes from one vertex to the next */
         .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
     };
-    SDL_GPUVertexAttribute attributes[2] = {
+    SDL_GPUVertexAttribute attributes[3] = {
         { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
           .offset = offsetof(Vertex, x) },
-        { .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+        { .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+          .offset = offsetof(Vertex, u) },
+        { .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
           .offset = offsetof(Vertex, r) },
     };
 
-    /* Standard alpha blending: result = src * src.a + dst * (1 - src.a).
-     * This is what makes semi-transparent shapes (fading explosions) work.
+    /* PREMULTIPLIED alpha blending: result = src + dst * (1 - src.a).
+     * The fragment shader outputs colour already multiplied by its opacity
+     * (and textures are premultiplied when loaded, see texture.h), so
+     * 'src' is added as it is. For a flat shape this is exactly the usual
+     * "src * a + dst * (1 - a)". It also lets a sprite pixel be bright but
+     * transparent (glow that ADDS light without darkening what's behind).
      * We draw into the HDR scene texture, not the window, so the format is
      * the post-processing one. */
     SDL_GPUColorTargetDescription color_target = {
         .format = POSTFX_HDR_FORMAT,
         .blend_state = {
             .enable_blend          = true,
-            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+            .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
             .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
             .color_blend_op        = SDL_GPU_BLENDOP_ADD,
             .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
@@ -80,7 +86,7 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
             .vertex_buffer_descriptions = &vb_desc,
             .num_vertex_buffers         = 1,
             .vertex_attributes          = attributes,   /* an array "decays" to a pointer to its first element */
-            .num_vertex_attributes      = 2,
+            .num_vertex_attributes      = 3,
         },
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         /* Must match the sample count of the texture we draw into. */
@@ -126,6 +132,30 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
         renderer_shutdown(r);
         return false;
     }
+
+    /* 4. Texture sampling. LINEAR filtering blends neighbouring texels
+     *    (smooth when scaled), the LINEAR mipmap mode blends between mip
+     *    levels, and CLAMP stops the edges of a sprite from picking up
+     *    pixels from the opposite edge. */
+    SDL_GPUSamplerCreateInfo sampler_info = {
+        .min_filter     = SDL_GPU_FILTER_LINEAR,
+        .mag_filter     = SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode    = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,
+        .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .max_lod        = 1000.0f,   /* allow every mip level */
+    };
+    r->sampler = SDL_CreateGPUSampler(gpu, &sampler_info);
+
+    /* 5. The 1x1 white texture that flat shapes "sample". An array of 4
+     *    bytes: R, G, B, A, all at full (255). */
+    static const Uint8 WHITE_PIXEL[4] = { 255, 255, 255, 255 };
+    if (r->sampler == NULL || !texture_create_rgba(&r->white, gpu, 1, 1, WHITE_PIXEL)) {
+        SDL_Log("Creating the sampler / white texture failed: %s", SDL_GetError());
+        renderer_shutdown(r);
+        return false;
+    }
     return true;
 }
 
@@ -136,6 +166,9 @@ void renderer_shutdown(Renderer *r)
     if (r->gpu == NULL) {
         return;
     }
+    texture_release(&r->white, r->gpu);
+    if (r->sampler)         SDL_ReleaseGPUSampler(r->gpu, r->sampler);
+    r->sampler = NULL;
     if (r->transfer_buffer) SDL_ReleaseGPUTransferBuffer(r->gpu, r->transfer_buffer);
     if (r->vertex_buffer)   SDL_ReleaseGPUBuffer(r->gpu, r->vertex_buffer);
     if (r->pipeline)        SDL_ReleaseGPUGraphicsPipeline(r->gpu, r->pipeline);
@@ -173,6 +206,7 @@ bool renderer_begin_frame(Renderer *r)
         return false;
     }
     r->vertex_count = 0;
+    r->run_count    = 0;
     r->offset       = vec2(0.0f, 0.0f);
     return true;
 }
@@ -254,7 +288,20 @@ void renderer_end_frame(Renderer *r)
                 SDL_GPUBufferBinding binding = { .buffer = r->vertex_buffer, .offset = 0 };
                 SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
                 SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
-                SDL_DrawGPUPrimitives(pass, r->vertex_count, 1, 0, 0);
+
+                /* One draw call per run. A run ends where the next one
+                 * begins (or at the end of the batch, for the last one). */
+                for (Uint32 i = 0; i < r->run_count; i++) {
+                    const DrawRun *run = &r->runs[i];
+                    Uint32 end = (i + 1 < r->run_count) ? r->runs[i + 1].first : r->vertex_count;
+                    if (end <= run->first) continue;   /* empty run */
+                    SDL_GPUTextureSamplerBinding tex_binding = {
+                        .texture = run->texture,
+                        .sampler = r->sampler,
+                    };
+                    SDL_BindGPUFragmentSamplers(pass, 0, &tex_binding, 1);
+                    SDL_DrawGPUPrimitives(pass, end - run->first, 1, run->first, 0);
+                }
             }
             SDL_EndGPURenderPass(pass);
 
@@ -276,8 +323,10 @@ void renderer_set_offset(Renderer *r, Vec2 offset)
     r->offset = offset;
 }
 
-/* Returns true if 'count' more vertices fit this frame. */
-static bool has_room(Renderer *r, Uint32 count)
+/* Makes room for 'count' more vertices drawn with 'texture'. Returns false
+ * (and the caller draws nothing) if they don't fit this frame. If the
+ * texture differs from the current run's, a new run starts here. */
+static bool reserve(Renderer *r, SDL_GPUTexture *texture, Uint32 count)
 {
     if (r->vertices == NULL) {
         return false;   /* called outside begin/end frame */
@@ -290,17 +339,45 @@ static bool has_room(Renderer *r, Uint32 count)
         }
         return false;
     }
+    /* Same texture as the run we're in: just keep appending. */
+    if (r->run_count > 0 && r->runs[r->run_count - 1].texture == texture) {
+        return true;
+    }
+    if (r->run_count == RENDERER_MAX_RUNS) {
+        if (!r->runs_warned) {
+            SDL_Log("Renderer: too many texture changes (%d); extra sprites are dropped",
+                    RENDERER_MAX_RUNS);
+            r->runs_warned = true;
+        }
+        return false;
+    }
+    r->runs[r->run_count].texture = texture;
+    r->runs[r->run_count].first   = r->vertex_count;
+    r->run_count++;
     return true;
 }
 
-static void push_vertex(Renderer *r, Vec2 p, Color c)
+/* Shapes use the white texture, so their colour comes out unchanged. */
+static bool has_room(Renderer *r, Uint32 count)
+{
+    return reserve(r, r->white.gpu_texture, count);
+}
+
+static void push_vertex_uv(Renderer *r, Vec2 p, float u, float v, Color c)
 {
     /* '&r->vertices[i]' is the ADDRESS of element i in the mapped array.
-     * Writing through 'v' writes straight into GPU-visible memory.
+     * Writing through 'vx' writes straight into GPU-visible memory.
      * 'r->vertex_count++' uses the current value, THEN adds one. */
-    Vertex *v = &r->vertices[r->vertex_count++];
-    v->x = p.x + r->offset.x;  v->y = p.y + r->offset.y;
-    v->r = c.r;  v->g = c.g;  v->b = c.b;  v->a = c.a;
+    Vertex *vx = &r->vertices[r->vertex_count++];
+    vx->x = p.x + r->offset.x;  vx->y = p.y + r->offset.y;
+    vx->u = u;                  vx->v = v;
+    vx->r = c.r;  vx->g = c.g;  vx->b = c.b;  vx->a = c.a;
+}
+
+/* Flat shapes all sample the white texel at (0.5, 0.5), its centre. */
+static void push_vertex(Renderer *r, Vec2 p, Color c)
+{
+    push_vertex_uv(r, p, 0.5f, 0.5f, c);
 }
 
 void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color)
@@ -347,4 +424,30 @@ void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color)
     Vec2 p2 = vec2_sub(b2, normal), p3 = vec2_sub(a2, normal);
     push_vertex(r, p0, color); push_vertex(r, p1, color); push_vertex(r, p2, color);
     push_vertex(r, p0, color); push_vertex(r, p2, color); push_vertex(r, p3, color);
+}
+
+void renderer_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,
+                     float angle, Color tint)
+{
+    if (tex == NULL || tex->gpu_texture == NULL) return;
+    if (!reserve(r, tex->gpu_texture, 6)) return;
+
+    /* The 4 corners relative to the centre, rotated by 'angle':
+     *   x' = x cos - y sin,  y' = x sin + y cos   (the standard 2D rotation). */
+    float c = SDL_cosf(angle), s = SDL_sinf(angle);
+    float hw = w * 0.5f, hh = h * 0.5f;
+    Vec2 ax = vec2(c * hw, s * hw);     /* half the width, rotated  */
+    Vec2 ay = vec2(-s * hh, c * hh);    /* half the height, rotated */
+
+    Vec2 tl = vec2_sub(vec2_sub(center, ax), ay);
+    Vec2 tr = vec2_sub(vec2_add(center, ax), ay);
+    Vec2 br = vec2_add(vec2_add(center, ax), ay);
+    Vec2 bl = vec2_add(vec2_sub(center, ax), ay);
+
+    push_vertex_uv(r, tl, 0.0f, 0.0f, tint);
+    push_vertex_uv(r, tr, 1.0f, 0.0f, tint);
+    push_vertex_uv(r, br, 1.0f, 1.0f, tint);
+    push_vertex_uv(r, tl, 0.0f, 0.0f, tint);
+    push_vertex_uv(r, br, 1.0f, 1.0f, tint);
+    push_vertex_uv(r, bl, 0.0f, 1.0f, tint);
 }

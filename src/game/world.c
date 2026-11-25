@@ -17,6 +17,7 @@
 
 /* Screen shake and hit-stop. */
 #define SHAKE_MAX_OFFSET    18.0f    /* logical units, at full trauma */
+#define NEBULA_BRIGHTNESS    0.65f    /* the nebula image is multiplied by this */
 #define TRAUMA_DECAY         1.6f    /* trauma lost per second */
 #define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
 #define HITSTOP_WAVE_CLEAR   6
@@ -377,7 +378,7 @@ static Vec2 shake_offset(const World *w, float alpha)
     return vec2(x * amount / 1.5f, y * amount / 1.5f);
 }
 
-void world_draw(const World *w, Renderer *r, float alpha)
+void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
 {
     /* During hit-stop nothing moves, so draw exactly at the current
      * positions (interpolating would make frozen objects wobble). */
@@ -391,6 +392,15 @@ void world_draw(const World *w, Renderer *r, float alpha)
     renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
                   (float)GAME_WIDTH, (float)GAME_HEIGHT, space);
 
+    /* Generated nebula layer, also unshaken (it's "far away"). It's dimmed
+     * so it stays a backdrop and doesn't trigger the bloom. */
+    const Texture *nebula = art_get(art, ART_NEBULA);
+    if (nebula != NULL) {
+        const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, 1.0f };
+        renderer_sprite(r, nebula, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                        (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
+    }
+
     /* Everything in the game world shakes... */
     renderer_set_offset(r, shake_offset(w, alpha));
 
@@ -400,14 +410,14 @@ void world_draw(const World *w, Renderer *r, float alpha)
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
     neon_line(r, vec2(0.0f, GROUND_Y), vec2((float)GAME_WIDTH, GROUND_Y), 3.0f, ground);
 
-    formation_draw(&w->formation, r, alpha);
+    formation_draw(&w->formation, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
     bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
 
     /* The ship is hidden while dead; its explosion is made of particles. */
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
-        player_draw(&w->player, r, alpha);
+        player_draw(&w->player, r, art, alpha);
     }
 
     /* Particles on top of everything except the HUD. */
@@ -415,5 +425,5 @@ void world_draw(const World *w, Renderer *r, float alpha)
 
     /* ...but the HUD stays still, so the score is always readable. */
     renderer_set_offset(r, vec2(0.0f, 0.0f));
-    hud_draw(w, r);
+    hud_draw(w, r, art);
 }

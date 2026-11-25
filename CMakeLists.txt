@@ -44,6 +44,7 @@ add_library(neon_core STATIC
         src/core/rng.c
         src/input/input.c
         src/render/shader.c
+        src/render/texture.c
         src/render/renderer.c
         src/render/postfx.c
         src/render/neon.c
@@ -54,13 +55,18 @@ add_library(neon_core STATIC
         src/game/particle.c
         src/game/formation.c
         src/game/hud.c
+        src/game/art.c
         src/audio/sfx.c
         src/audio/audio.c
+        src/audio/music.c
+        src/audio/wav.c
 )
 # PUBLIC: anything linking neon_core also gets these include paths and SDL3.
 # This lets us write #include "core/app.h" from anywhere under src/.
 target_include_directories(neon_core PUBLIC src)
-target_link_libraries(neon_core PUBLIC SDL3::SDL3)
+# 'm' is the C maths library (sin, pow, exp...). On Linux it's separate from
+# the main C library; stb_vorbis (audio/music.c) needs it.
+target_link_libraries(neon_core PUBLIC SDL3::SDL3 m)
 
 # sanitizer_suppressions.c is compiled straight into each EXECUTABLE, not into
 # the library. A linker only pulls an object file out of a static library
@@ -118,6 +124,24 @@ endforeach()
 
 add_custom_target(neon_shaders DEPENDS ${NEON_SHADER_OUTPUTS})
 add_dependencies(neon_invaders neon_shaders)
+
+# --- Art and audio assets ----------------------------------------------------
+# The game loads images from assets/ NEXT TO THE EXECUTABLE (like the
+# shaders), so copy them into the build folder. copy_directory_if_different
+# only copies files that changed, and the target runs on every build, so a
+# replaced PNG shows up after the next build.
+set(NEON_ASSET_DIRS sprites backgrounds music)
+set(NEON_ASSET_COPY_COMMANDS "")
+foreach(dir ${NEON_ASSET_DIRS})
+    list(APPEND NEON_ASSET_COPY_COMMANDS
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+                    ${CMAKE_CURRENT_SOURCE_DIR}/assets/${dir}
+                    ${CMAKE_CURRENT_BINARY_DIR}/assets/${dir})
+endforeach()
+add_custom_target(neon_assets ${NEON_ASSET_COPY_COMMANDS}
+        COMMENT "Copying assets next to the executable")
+add_dependencies(neon_invaders neon_assets)
+add_dependencies(test_audio neon_assets)   # the audio test loads the music files
 
 # --- Warnings: treat the compiler as a teacher -------------------------------
 # These flags make the compiler point out suspicious code: unused variables,
