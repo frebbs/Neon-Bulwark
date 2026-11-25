@@ -13,8 +13,9 @@
  * Since M7 an enemy can also LEAVE its slot. Each enemy has a STATE:
  *
  *   IN_FORMATION --launch--> DIVING --(off the bottom)--> RETURNING --> IN_FORMATION
- *   FREE: a Splitter's fragment, which never had a slot (it lives in one of
- *         the FORMATION_EXTRA spare slots at the end of the array)
+ *   FREE: a Splitter's fragment or a boss's drone, which never had a slot
+ *         (it lives in one of the FORMATION_EXTRA spare slots at the end of
+ *         the array). Drones steer towards Formation.drone_target_x.
  *
  * Enemies out of formation keep their own world position (pos/prev_pos) and
  * velocity; enemies in formation are still origin + local.
@@ -36,6 +37,7 @@ typedef enum EnemyType {
     ENEMY_SPLITTER,   /* 30 points: red bow-tie that breaks into two Splitlings   */
     ENEMY_SPLITLING,  /* 15 points: a Splitter's fast little fragment             */
     ENEMY_GUNNER,     /* 35 points: yellow turret, fires aimed shots or a spread  */
+    ENEMY_DRONE,      /* 20 points: a boss's little attack craft that homes in    */
     ENEMY_TYPE_COUNT
 } EnemyType;
 
@@ -43,7 +45,7 @@ typedef enum EnemyState {
     ENEMY_IN_FORMATION,   /* in its slot: position = origin + local */
     ENEMY_DIVING,         /* swooping at the player */
     ENEMY_RETURNING,      /* came back in from the top, flying to its slot */
-    ENEMY_FREE,           /* no slot (Splitlings): drifts down until shot or grounded */
+    ENEMY_FREE,           /* no slot (Splitlings, drones): drifts down until shot or grounded */
 } EnemyState;
 
 typedef struct Enemy {
@@ -88,6 +90,7 @@ typedef struct Formation {
     int   grid_count;       /* enemies the grid started the wave with (shapes can have fewer than FORMATION_MAX) */
     float anim_time;
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
+    float drone_target_x;   /* where drones steer to (the World sets it to the ship's x each tick) */
 } Formation;
 
 /* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
@@ -96,9 +99,10 @@ typedef struct Formation {
 struct WaveDef;
 
 /* Fills the formation with a fresh grid from a formation wave's cells
- * (empty cells stay empty, so shapes keep their holes). 'wave' (1, 2, 3...)
- * sets how fast it moves and how low it starts. 'def' is only read. */
-void formation_spawn(Formation *f, const struct WaveDef *def, int wave);
+ * (empty cells stay empty, so shapes keep their holes). 'pressure' (0..1,
+ * from wave_pressure: how far into the game we are) sets how fast it moves
+ * and how low it starts. 'def' is only read. */
+void formation_spawn(Formation *f, const struct WaveDef *def, float pressure);
 
 /* 'moving' false = the grid stays put (intro, player death) but still
  * animates; divers then fly back to their slots. Enemies out of formation
@@ -136,6 +140,13 @@ int  formation_diving_count(const Formation *f);
  * Writes pointers to the new enemies into 'out' (room for 2) and returns
  * how many were made (fewer if the spare slots ran out). */
 int  formation_split(Formation *f, Vec2 pos, Enemy *out[2]);
+
+/* Launches a boss's drone at 'pos', in a spare slot. Returns it, or NULL
+ * if the spare slots are full. */
+Enemy *formation_add_drone(Formation *f, Vec2 pos);
+
+/* How many drones are alive. */
+int formation_drone_count(const Formation *f);
 
 /* The y coordinate of the bottom edge of the lowest enemy IN FORMATION
  * (very negative if there is none). Divers don't count: they come back. */

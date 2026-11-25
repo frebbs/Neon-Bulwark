@@ -21,6 +21,11 @@ static const char *const ART_PATHS[ART_COUNT] = {
     [ART_SPLITLING] = "assets/sprites/splitling.png",
     [ART_GUNNER]    = "assets/sprites/gunner.png",
     [ART_BOSS]      = "assets/sprites/boss.png",
+    [ART_BOSS_HIVE]    = "assets/sprites/boss_hive.png",
+    [ART_BOSS_PRISM]   = "assets/sprites/boss_prism.png",
+    [ART_BOSS_HELIX]   = "assets/sprites/boss_helix.png",
+    [ART_BOSS_STINGER] = "assets/sprites/boss_stinger.png",
+    [ART_BOSS_BASTION] = "assets/sprites/boss_bastion.png",
     [ART_NEBULA] = "assets/backgrounds/nebula.png",
 };
 

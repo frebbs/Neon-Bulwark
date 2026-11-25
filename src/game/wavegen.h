@@ -31,6 +31,11 @@ enum { BOSS_WAVE_EVERY = 4 };
 /* Fills '*out' with wave number 'wave' (1, 2, 3...) of the run 'seed'. */
 void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty);
 
+/* Which boss (type and variant) is boss number 'number' (1, 2, 3...) of
+ * the run 'seed': the Core Warden first, then the five others once each in
+ * a shuffled order (plain), then any of them, usually with a variant. */
+void wavegen_pick_boss(Uint64 seed, int number, BossType *type, BossVariant *variant);
+
 /* The first wave on which the generator may use 'type' (Classic introduces
  * them on the same waves). */
 int wavegen_unlock_wave(EnemyType type);

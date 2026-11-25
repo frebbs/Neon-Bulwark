@@ -13,9 +13,9 @@
  *       ^                     |  ^                       |
  *       +---(wave cleared)----+  +---(lives left)--------+
  *                             |                          |
- *                   (enemies reach the ground)     (no lives left)
- *                             v                          v
- *                         GAME_OVER <--------------------+
+ *               (invaders land: a life lost,     (no lives left)
+ *                the wave restarts, fresh walls)         v
+ *                                                    GAME_OVER
  *                             |
  *                  (press FIRE) -> new game -> WAVE_INTRO
  * ============================================================================= */
@@ -80,7 +80,8 @@ typedef struct World {
     Formation  formation;
     Hazards    hazards;          /* Diver bombs and ground blasts */
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
-    Boss       boss;             /* the Core Warden on boss waves (state BOSS_NONE otherwise) */
+    Boss       boss;             /* the boss on boss waves (state BOSS_NONE otherwise) */
+    float      beam_reach;       /* the Prism's sweeping beam: how far it reaches (stops at walls) */
     Rng        rng;              /* gameplay randomness */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 

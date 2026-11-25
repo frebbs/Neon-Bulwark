@@ -47,7 +47,8 @@ int wavegen_cost(EnemyType type)
     case ENEMY_SPLITTER:  return 4;
     case ENEMY_GUNNER:    return 5;
     case ENEMY_SHIELDED:  return 5;
-    case ENEMY_SPLITLING:
+    case ENEMY_SPLITLING:   /* only from Splitters */
+    case ENEMY_DRONE:       /* only from bosses */
     case ENEMY_TYPE_COUNT: break;
     }
     return 99;   /* never bought */
@@ -71,6 +72,39 @@ Uint64 wavegen_daily_seed(int year, int month, int day)
      * around on overflow, which is well defined in C. */
     Uint64 date = (Uint64)year * 10000u + (Uint64)month * 100u + (Uint64)day;
     return date * 0x9E3779B97F4A7C15ULL;
+}
+
+void wavegen_pick_boss(Uint64 seed, int number, BossType *type, BossVariant *v)
+{
+    /* The order the new bosses debut in is a SHUFFLE of the five, fixed for
+     * the run: its own generator on a stream no wave uses. Fisher-Yates:
+     * walk down the list, swapping each item with a random one at or
+     * before it; every order is equally likely. */
+    BossType order[BOSS_TYPE_COUNT - 1];
+    for (int i = 0; i < BOSS_TYPE_COUNT - 1; i++) order[i] = (BossType)(i + 1);   /* all but the Warden */
+    Rng rng;
+    rng_seed(&rng, seed, 0xB055u);
+    for (int i = BOSS_TYPE_COUNT - 2; i > 0; i--) {
+        int j = rng_range(&rng, 0, i + 1);
+        BossType tmp = order[i];
+        order[i] = order[j];
+        order[j] = tmp;
+    }
+    /* Boss 1 is the Warden; bosses 2-6 each new type once, as they are
+     * (so every boss is first met in its plain form); after that any type,
+     * with a variant three times in four. */
+    if (number <= 1) {
+        *type = BOSS_WARDEN;
+        *v = BOSS_VARIANT_STANDARD;
+    } else if (number <= BOSS_TYPE_COUNT) {
+        *type = order[number - 2];
+        *v = BOSS_VARIANT_STANDARD;
+    } else {
+        rng_seed(&rng, seed, 0xB055u + (Uint64)number);
+        *type = (BossType)rng_range(&rng, 0, BOSS_TYPE_COUNT);
+        *v = (rng_float01(&rng) < 0.75f) ? (BossVariant)rng_range(&rng, 1, BOSS_VARIANT_COUNT)
+                                         : BOSS_VARIANT_STANDARD;
+    }
 }
 
 /* How many formation waves came before 'wave' (boss waves don't count):
@@ -98,22 +132,26 @@ static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS])
 void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
 {
     if (wave < 1) wave = 1;
-    /* Every cell empty to begin with. (Zero would mean ENEMY_RAY, the
-     * first enum value, so a zeroed WaveDef is NOT an empty one.) */
-    out->kind = WAVE_FORMATION;
+    /* Start from a clean struct: a compound literal zeroes every field not
+     * named (no modifiers, the standard boss). Without it, fields we never
+     * write would keep whatever bytes the caller's memory held. Then every
+     * cell empty: zero would mean ENEMY_RAY (the first enum value), so a
+     * zeroed WaveDef is NOT an empty grid. */
+    *out = (WaveDef){ .kind = WAVE_FORMATION };
     for (int r = 0; r < FORMATION_ROWS; r++) {
         for (int c = 0; c < FORMATION_COLS; c++) out->cells[r][c] = WAVE_EMPTY;
     }
-    if (wave % BOSS_WAVE_EVERY == 0) {
-        out->kind = WAVE_BOSS;
-        return;
-    }
-
     /* Our own generator, on the run's seed with the wave number as the
      * STREAM: every wave gets an independent sequence, so wave 7 is the same
      * whether or not you watched waves 1-6 being built. */
     Rng rng;
     rng_seed(&rng, seed, (Uint64)wave);
+
+    if (wave % BOSS_WAVE_EVERY == 0) {
+        out->kind = WAVE_BOSS;
+        wavegen_pick_boss(seed, wave / BOSS_WAVE_EVERY, &out->boss_type, &out->boss_variant);
+        return;
+    }
 
     /* 1. The shape. Wave 1 is always the full grid (an easy start); later
      * waves pick any shape. */
@@ -177,9 +215,29 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
      * (a diamond's middle row is longest), so sorting moves the types, not
      * the shape: the shape stays as drawn. */
     sort_rows_by_cost(types);
+    bool has_divers = false;
     for (int r = 0; r < FORMATION_ROWS; r++) {
+        if (types[r] == ENEMY_DIVER) has_divers = true;
         for (int c = 0; c < FORMATION_COLS; c++) {
             out->cells[r][c] = (shape->rows[r][c] == '#') ? types[r] : WAVE_EMPTY;
+        }
+    }
+
+    /* 5. Modifiers, from wave 3: one with a chance that grows from 30% to
+     * 60% over the waves (more on harder difficulties), and from the 6th
+     * formation wave sometimes a second one. */
+    if (wave >= 3) {
+        float budget_scale = difficulty_profile(difficulty)->wavegen_budget;
+        float chance = SDL_min(0.3f + 0.04f * (float)(f - 2), 0.6f) * budget_scale;
+        int wanted = 0;
+        if (rng_float01(&rng) < chance) wanted++;
+        if (wanted > 0 && f >= 6 && rng_float01(&rng) < 0.3f * budget_scale) wanted++;
+        /* Random picks; a pick that's already taken, or DIVE STORM in a wave
+         * without Divers, is skipped. Bounded tries, so it always ends. */
+        for (int tries = 0; tries < 20 && wave_mod_count(out->modifiers) < wanted; tries++) {
+            unsigned flag = 1u << rng_range(&rng, 0, WAVE_MOD_COUNT);
+            if (flag == WAVE_MOD_DIVE_STORM && !has_divers) continue;
+            out->modifiers |= flag;
         }
     }
 }

@@ -285,6 +285,255 @@ static void test_endless_sessions(void)
     printf("  bot played %d Endless waves\n", waves_seen);
 }
 
+/* ---------------------------------------------------------------------------
+ * Stage 2: modifiers and boss variants
+ * --------------------------------------------------------------------------- */
+
+static void test_generator_modifiers(void)
+{
+    int modified = 0, doubles = 0, formation_waves = 0;
+    int variant_seen[BOSS_VARIANT_COUNT] = { 0 };
+    for (Uint64 seed = 1; seed <= 300; seed++) {
+        for (int wave = 1; wave <= 24; wave++) {
+            WaveDef def;
+            wavegen_build(&def, seed * 104729u, wave, DIFFICULTY_NORMAL);
+            if (def.kind == WAVE_BOSS) {
+                CHECK(def.modifiers == 0);
+                int number = wave / BOSS_WAVE_EVERY;
+                if (number <= BOSS_TYPE_COUNT) CHECK(def.boss_variant == BOSS_VARIANT_STANDARD);   /* debuts are plain */
+                if (number == 1) CHECK(def.boss_type == BOSS_WARDEN);
+                CHECK(def.boss_variant >= 0 && def.boss_variant < BOSS_VARIANT_COUNT);
+                CHECK(def.boss_type >= 0 && def.boss_type < BOSS_TYPE_COUNT);
+                variant_seen[def.boss_variant]++;
+                continue;
+            }
+            formation_waves++;
+            int n = wave_mod_count(def.modifiers);
+            CHECK(n <= 2);
+            CHECK(def.modifiers < (1u << WAVE_MOD_COUNT));   /* no unknown bits */
+            if (wave < 3) CHECK(n == 0);
+            if (n > 0) modified++;
+            if (n == 2) doubles++;
+            if (def.modifiers & WAVE_MOD_DIVE_STORM) CHECK(wave_has(&def, ENEMY_DIVER));
+        }
+    }
+    printf("  modifiers: %d of %d formation waves modified (%d with two)\n", modified, formation_waves, doubles);
+    CHECK(modified > formation_waves / 5 && modified < formation_waves * 3 / 4);
+    CHECK(doubles > 0);
+    CHECK(variant_seen[BOSS_VARIANT_STANDARD] > 0);   /* waves 1-24 hold bosses 1-6: all plain debuts */
+    for (int v = 1; v < BOSS_VARIANT_COUNT; v++) CHECK(variant_seen[v] == 0);
+
+    /* Bosses 1-6 of any run: the Warden, then each of the five others
+     * exactly once. Later bosses: any type, mostly with a variant. */
+    int later_variants = 0, later = 0;
+    int later_seen[BOSS_VARIANT_COUNT] = { 0 }, later_types[BOSS_TYPE_COUNT] = { 0 };
+    for (Uint64 seed = 1; seed <= 200; seed++) {
+        bool seen[BOSS_TYPE_COUNT] = { false };
+        for (int n = 1; n <= BOSS_TYPE_COUNT; n++) {
+            BossType t; BossVariant v;
+            wavegen_pick_boss(seed, n, &t, &v);
+            CHECK(!seen[t]);
+            seen[t] = true;
+            CHECK(v == BOSS_VARIANT_STANDARD);
+            if (n == 1) CHECK(t == BOSS_WARDEN);
+        }
+        for (int n = BOSS_TYPE_COUNT + 1; n <= 12; n++) {
+            BossType t; BossVariant v;
+            wavegen_pick_boss(seed, n, &t, &v);
+            later++;
+            if (v != BOSS_VARIANT_STANDARD) later_variants++;
+            later_seen[v]++;
+            later_types[t]++;
+        }
+    }
+    CHECK(later_variants > later / 2 && later_variants < later);
+    for (int v = 0; v < BOSS_VARIANT_COUNT; v++) CHECK(later_seen[v] > 50);   /* every variant turns up */
+    for (int t = 0; t < BOSS_TYPE_COUNT; t++) CHECK(later_types[t] > 50);     /* and every type */
+}
+
+static void test_wave_file_modifiers(void)
+{
+    WaveSet set;
+    CHECK(wave_set_parse(&set,
+        "[wave 1]\nrow = RRRRRRRRRR\nmodifiers = fast, nocover\n"
+        "[wave 2]\nboss = prism\nvariant = lancer\n"
+        "[wave 3]\nboss = warden\n"
+        "[wave 4]\nboss = HELIX\nvariant = GUNSHIP\n"
+        "[wave 5]\nboss = nonsense\n"));
+    CHECK(set.waves[0].modifiers == (WAVE_MOD_FAST | WAVE_MOD_NO_COVER));
+    CHECK(set.waves[1].kind == WAVE_BOSS && set.waves[1].boss_type == BOSS_PRISM);
+    CHECK(set.waves[1].boss_variant == BOSS_VARIANT_LANCER);
+    CHECK(set.waves[2].boss_type == BOSS_WARDEN && set.waves[2].boss_variant == BOSS_VARIANT_STANDARD);
+    CHECK(set.waves[3].boss_type == BOSS_HELIX);                 /* names are not case-sensitive */
+    CHECK(set.waves[3].boss_variant == BOSS_VARIANT_GUNSHIP);
+    CHECK(set.waves[4].boss_type == BOSS_WARDEN);                /* unknown boss: the Warden */
+    CHECK(wave_mod_count(WAVE_MOD_FAST | WAVE_MOD_LOW | WAVE_MOD_BARRAGE) == 3);
+}
+
+/* Starts a "Classic" game on a wave list given as text (the test's own
+ * waves), so every modifier and variant can be tried on purpose. */
+static WaveSet g_custom;
+static void start_custom(World *w, const char *waves, Uint64 seed)
+{
+    CHECK(wave_set_parse(&g_custom, waves));
+    GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = seed, .classic = &g_custom };
+    world_start(w, &setup);
+}
+
+static void skip_intro(World *w, Input *in)
+{
+    for (int t = 0; t < GAME_TICK_RATE * 2 && w->phase == PHASE_WAVE_INTRO; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+/* Counts events of 'type' over 'seconds' of play, the ship invulnerable. */
+static int count_events(World *w, Input *in, EventType type, int seconds)
+{
+    int n = 0;
+    for (int t = 0; t < GAME_TICK_RATE * seconds; t++) {
+        w->player.invuln_timer = 1000.0f;
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+        for (int i = 0; i < w->events.count; i++) {
+            if (w->events.items[i].type == type) n++;
+        }
+    }
+    return n;
+}
+
+#define GRID "row = SSSSSSSSSS\nrow = DDDDDDDDDD\nrow = HHHHHHHHHH\nrow = RRRRRRRRRR\nrow = RRRRRRRRRR\n"
+
+static void test_world_modifiers(void)
+{
+    static World plain, w;
+    Input in;
+    memset(&in, 0, sizeof in);
+
+    start_custom(&plain, "[wave 1]\n" GRID, 42);
+    CHECK(barriers_alive_count(&plain.barriers) > 0);
+
+    /* NO COVER: no walls. FAST: quicker march. LOW: starts lower. */
+    start_custom(&w, "[wave 1]\n" GRID "modifiers = nocover\n", 42);
+    CHECK(barriers_alive_count(&w.barriers) == 0);
+    start_custom(&w, "[wave 1]\n" GRID "modifiers = fast\n", 42);
+    CHECK(w.formation.base_speed > plain.formation.base_speed * 1.3f);
+    CHECK(w.formation.dive_scale > plain.formation.dive_scale);
+    start_custom(&w, "[wave 1]\n" GRID "modifiers = low\n", 42);
+    CHECK(w.formation.origin.y >= plain.formation.origin.y + 59.0f);
+
+    /* BARRAGE: more enemy fire; DIVE STORM: more dives (30 s each, same seed). */
+    skip_intro(&plain, &in);
+    int plain_shots = count_events(&plain, &in, EVT_ENEMY_FIRED, 30);
+    start_custom(&w, "[wave 1]\n" GRID "modifiers = barrage\n", 42);
+    skip_intro(&w, &in);
+    int barrage_shots = count_events(&w, &in, EVT_ENEMY_FIRED, 30);
+    printf("  enemy volleys in 30 s: plain %d, barrage %d\n", plain_shots, barrage_shots);
+    CHECK(barrage_shots > plain_shots * 5 / 4);
+
+    start_custom(&plain, "[wave 1]\n" GRID, 43);
+    skip_intro(&plain, &in);
+    int plain_dives = count_events(&plain, &in, EVT_ENEMY_DIVE, 30);
+    start_custom(&w, "[wave 1]\n" GRID "modifiers = divestorm\n", 43);
+    skip_intro(&w, &in);
+    int storm_dives = count_events(&w, &in, EVT_ENEMY_DIVE, 30);
+    printf("  dives in 30 s: plain %d, dive storm %d\n", plain_dives, storm_dives);
+    CHECK(storm_dives > plain_dives * 3 / 2);
+
+    /* The wave-clear bonus: +50% per modifier. Clear a one-enemy wave with
+     * two modifiers and check the WAVE_CLEARED tick's score. */
+    start_custom(&w, "[wave 1]\nrow = R\nmodifiers = fast, barrage\n[wave 2]\nrow = R\n", 44);
+    skip_intro(&w, &in);
+    w.player.invuln_timer = 1000.0f;
+    int before = w.score;
+    formation_kill(&w.formation, &w.formation.enemies[0]);   /* no kill points: just the bonus */
+    fake_input(&in, false, 0.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(w.score - before == 200);   /* 100 x wave 1 x (1 + 0.5 x 2) */
+}
+
+/* Kills both turrets and runs a boss to 'phase' (by core health). */
+static void boss_to_phase(World *w, float health)
+{
+    w->boss.hp = (int)((float)w->boss.max_hp * health);
+}
+
+static void test_boss_variants(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    const char *one_boss[BOSS_VARIANT_COUNT] = {
+        "[wave 1]\nboss = warden\n", "[wave 1]\nboss = warden\nvariant = fortified\n",
+        "[wave 1]\nboss = warden\nvariant = brood\n", "[wave 1]\nboss = warden\nvariant = lancer\n",
+        "[wave 1]\nboss = warden\nvariant = gunship\n",
+    };
+    int core[BOSS_VARIANT_COUNT], turret[BOSS_VARIANT_COUNT];
+    for (int v = 0; v < BOSS_VARIANT_COUNT; v++) {
+        start_custom(&w, one_boss[v], 50);
+        CHECK(boss_active(&w.boss) && w.boss.variant == (BossVariant)v);
+        core[v] = w.boss.max_hp;
+        turret[v] = w.boss.turret_max_hp;
+    }
+    CHECK(turret[BOSS_VARIANT_FORTIFIED] >= turret[BOSS_VARIANT_STANDARD] * 2 - 1);
+    CHECK(core[BOSS_VARIANT_FORTIFIED] < core[BOSS_VARIANT_STANDARD]);
+    CHECK(core[BOSS_VARIANT_GUNSHIP] < core[BOSS_VARIANT_STANDARD]);
+
+    /* BROOD releases Splitlings in phase 1; the standard boss doesn't. */
+    for (int v = 0; v <= BOSS_VARIANT_BROOD; v += BOSS_VARIANT_BROOD) {
+        start_custom(&w, one_boss[v], 51);
+        skip_intro(&w, &in);
+        int spawned = 0;
+        for (int t = 0; t < GAME_TICK_RATE * 10; t++) {
+            w.player.invuln_timer = 1000.0f;
+            w.boss.hp = w.boss.max_hp;   /* stay in phase 1 */
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            if (w.events.count > 0) for (int i = 0; i < w.events.count; i++) {
+                if (w.events.items[i].type == EVT_ENEMY_SPAWNED) spawned++;
+            }
+        }
+        if (v == BOSS_VARIANT_BROOD) CHECK(spawned > 0);
+        else CHECK(spawned == 0);
+    }
+
+    /* LANCER fires its laser in phase 2; the standard one doesn't. */
+    for (int v = 0; v <= BOSS_VARIANT_LANCER; v += BOSS_VARIANT_LANCER) {
+        start_custom(&w, one_boss[v], 52);
+        skip_intro(&w, &in);
+        int lasers = 0;
+        for (int t = 0; t < GAME_TICK_RATE * 10; t++) {
+            w.player.invuln_timer = 1000.0f;
+            boss_to_phase(&w, 0.5f);   /* phase 2 */
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            for (int i = 0; i < w.events.count; i++) {
+                if (w.events.items[i].type == EVT_BOSS_LASER_FIRED) lasers++;
+            }
+        }
+        CHECK(w.boss.phase == 2);
+        if (v == BOSS_VARIANT_LANCER) CHECK(lasers > 0);
+        else CHECK(lasers == 0);
+    }
+
+    /* GUNSHIP: bigger volleys than the standard boss (most bullets alive at once). */
+    int most[2] = { 0, 0 };
+    for (int k = 0; k < 2; k++) {
+        start_custom(&w, one_boss[k == 0 ? BOSS_VARIANT_STANDARD : BOSS_VARIANT_GUNSHIP], 53);
+        skip_intro(&w, &in);
+        for (int t = 0; t < GAME_TICK_RATE * 8; t++) {
+            w.player.invuln_timer = 1000.0f;
+            w.boss.hp = w.boss.max_hp;
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            most[k] = SDL_max(most[k], bullet_pool_count(&w.enemy_bullets));
+        }
+    }
+    printf("  boss shots on screen at once: standard %d, gunship %d\n", most[0], most[1]);
+    CHECK(most[1] > most[0]);
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -294,6 +543,10 @@ int main(void)
     test_wave_file();
     test_world_modes();
     test_endless_sessions();
+    test_generator_modifiers();
+    test_wave_file_modifiers();
+    test_world_modifiers();
+    test_boss_variants();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

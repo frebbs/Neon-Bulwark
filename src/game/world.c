@@ -24,9 +24,19 @@
 #define HITSTOP_WAVE_CLEAR   6
 
 #define BOMB_BARRIER_RADIUS 34.0f                 /* a bomb hitting a barrier blows out a chunk this big */
+#define MISSILE_BARRIER_RADIUS 26.0f
+#define MINE_BARRIER_RADIUS    40.0f
+#define MINE_BLAST_RADIUS     105.0f   /* a mine's air blast */
+#define MINE_TRIGGER_RANGE    150.0f   /* the ship this close lights a mine */
+#define MISSILE_SPEED         330.0f   /* x the difficulty's bullet speed */
+#define DRONE_MAX               8      /* drones alive at once */
+#define MISSILE_SCORE          25
+#define MINE_SCORE             20
 
 /* The boss (see start_boss and update_boss). */
-#define BOSS_CORE_HP         45.0f   /* core hits for the first boss on Normal (was 70: too hard) */
+#define BOSS_CORE_HP        150.0f   /* first boss on Normal, in damage points: a core hit does
+                                        BOSS_CORE_DAMAGE (4), a hull hit 3..1 (boss.c), so about 38
+                                        core hits (was 45 core-only hits before the hull counted) */
 #define BOSS_TURRET_HP       10.0f   /* hits per turret, first boss, Normal */
 #define BOSS_KILL_SCORE      1500    /* x tier */
 #define BOSS_TURRET_SCORE    250
@@ -42,6 +52,7 @@ static const Color SPARK_PINK   = { 1.0f, 0.3f, 0.8f, 1.0f };
  * bombs hot pink (the bomb's own colour). */
 static const Color BLAST_SPLIT  = { 2.2f, 0.7f, 0.25f, 1.0f };
 static const Color BLAST_BOMB   = { 2.0f, 0.4f, 1.5f, 1.0f };
+static const Color BLAST_MINE   = { 2.2f, 0.9f, 0.3f, 1.0f };
 static const Color SPARK_GREEN  = { 0.3f, 1.0f, 0.6f, 1.0f };
 
 /* How long each trail segment lasts, which sets the trail's length. The
@@ -114,9 +125,18 @@ static void spawn_formation(World *w)
 {
     bullet_pool_clear(&w->enemy_bullets);
     hazards_clear(&w->hazards);
-    formation_spawn(&w->formation, &w->wave_def, w->wave);
+    formation_spawn(&w->formation, &w->wave_def, wave_pressure(w->wave, w->difficulty));
     w->formation.base_speed *= profile(w)->enemy_speed;
     w->formation.dive_scale  = profile(w)->enemy_speed;
+    unsigned mods = w->wave_def.modifiers;
+    if (mods & WAVE_MOD_FAST) {
+        w->formation.base_speed *= 1.35f;
+        w->formation.dive_scale *= 1.15f;
+    }
+    if (mods & WAVE_MOD_LOW) {
+        w->formation.origin.y += 2.0f * 30.0f;   /* two rows' worth of the later-wave start drop */
+        w->formation.prev_origin = w->formation.origin;
+    }
     w->enemy_fire_timer = 1.0f;
     w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
 }
@@ -132,10 +152,28 @@ static void start_boss(World *w)
     w->formation.dive_scale = profile(w)->enemy_speed;   /* the Splitlings it releases */
     int   tier  = ++w->bosses_met;   /* add one, then use the new value */
     float scale = (1.0f + 0.6f * (float)(tier - 1)) * profile(w)->boss_hp;
-    int   core_hp   = (int)(BOSS_CORE_HP * scale + 0.5f);
-    int   turret_hp = (int)(BOSS_TURRET_HP * (1.0f + 0.25f * (float)(tier - 1)) * profile(w)->boss_hp + 0.5f);
-    boss_spawn(&w->boss, tier, core_hp, turret_hp);
+    /* The variant changes the core's health differently for bosses without
+     * parts (FORTIFIED has no parts to make tougher, so the core is). */
+    const BossVariantInfo *v = boss_variant_info(w->wave_def.boss_variant);
+    bool has_parts = boss_type_info(w->wave_def.boss_type)->part_count > 0;
+    float core_scale = has_parts ? v->core_hp_scale : v->core_hp_scale_solo;
+    int   core_hp   = (int)(BOSS_CORE_HP * scale * core_scale + 0.5f);
+    int   turret_hp = (int)(BOSS_TURRET_HP * (1.0f + 0.25f * (float)(tier - 1)) * profile(w)->boss_hp
+                            * v->part_hp_scale + 0.5f);
+    boss_spawn(&w->boss, w->wave_def.boss_type, tier, w->wave_def.boss_variant, core_hp, turret_hp);
     emit(w, EVT_BOSS_APPEARED, tier, CENTER_X);
+}
+
+static void reset_walls(World *w);   /* defined below; declared here so restart_wave can call it */
+
+/* The invaders landed and the player has lives left: the same wave again
+ * from the top, with fresh walls. EVT_WAVE_STARTED (value 1 = a restart)
+ * tells listeners the enemies were all replaced. */
+static void restart_wave(World *w)
+{
+    spawn_formation(w);
+    reset_walls(w);
+    emit(w, EVT_WAVE_STARTED, 1, CENTER_X);
 }
 
 /* Fills w->wave_def with the current wave: from the Classic list in Classic
@@ -153,6 +191,15 @@ static void load_wave_def(World *w)
     }
 }
 
+/* Fresh walls for the current wave (none on a NO COVER wave). */
+static void reset_walls(World *w)
+{
+    barriers_reset(&w->barriers, WORLD_BARRIER_Y, profile(w)->barrier_hp);
+    if (w->wave_def.modifiers & WAVE_MOD_NO_COVER) {
+        memset(&w->barriers, 0, sizeof w->barriers);   /* all-zero Barriers = no walls at all */
+    }
+}
+
 static void start_wave(World *w)
 {
     w->wave++;
@@ -166,7 +213,7 @@ static void start_wave(World *w)
     } else {
         spawn_formation(w);
     }
-    barriers_reset(&w->barriers, WORLD_BARRIER_Y, profile(w)->barrier_hp);   /* fresh walls every wave */
+    reset_walls(w);   /* fresh walls every wave */
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -245,10 +292,14 @@ static void update_enemy_fire(World *w, float dt)
     /* Later waves (and harder difficulties) fire more often and allow more
      * bullets on screen. */
     const DifficultyProfile *d = profile(w);
-    float wave_factor = (1.0f + 0.15f * (float)(w->wave - 1)) * d->enemy_fire_rate;
+    bool  barrage     = (w->wave_def.modifiers & WAVE_MOD_BARRAGE) != 0;
+    /* Later waves fire up to twice as often, with up to 7 shots on screen
+     * (both levelling off: see wave_pressure). */
+    float pressure    = wave_pressure(w->wave, w->difficulty);
+    float wave_factor = (1.0f + pressure) * d->enemy_fire_rate * (barrage ? 1.5f : 1.0f);
     w->enemy_fire_timer = rng_float_range(&w->rng, 0.35f, 1.3f) / wave_factor;
 
-    int max_bullets = SDL_max(SDL_min(2 + w->wave, 8) + d->extra_enemy_bullets, 1);
+    int max_bullets = SDL_max(2 + (int)SDL_roundf(5.0f * pressure) + d->extra_enemy_bullets + (barrage ? 2 : 0), 1);
     if (bullet_pool_count(&w->enemy_bullets) >= max_bullets) {
         return;
     }
@@ -258,7 +309,7 @@ static void update_enemy_fire(World *w, float dt)
         return;
     }
     Vec2  from  = formation_enemy_pos(&w->formation, shooter);
-    float speed = SDL_min(520.0f + 25.0f * (float)(w->wave - 1), 800.0f) * d->enemy_bullet_speed;
+    float speed = (520.0f + 200.0f * pressure) * d->enemy_bullet_speed;
     Vec2 muzzle = vec2(from.x, from.y + 24.0f);
 
     /* Up to 3 shots. Normal enemies fire one straight down; a Gunner fires
@@ -301,10 +352,12 @@ static void update_dives(World *w, float dt)
     if (w->dive_timer > 0.0f) {
         return;
     }
-    float wave_factor = (1.0f + 0.1f * (float)(w->wave - 1)) * profile(w)->enemy_fire_rate;
+    bool  storm       = (w->wave_def.modifiers & WAVE_MOD_DIVE_STORM) != 0;
+    float pressure    = wave_pressure(w->wave, w->difficulty);
+    float wave_factor = (1.0f + 0.8f * pressure) * profile(w)->enemy_fire_rate * (storm ? 2.0f : 1.0f);
     w->dive_timer = rng_float_range(&w->rng, 1.6f, 3.8f) / wave_factor;
 
-    int max_divers = SDL_min(1 + w->wave / 4, 3);
+    int max_divers = 1 + (int)SDL_roundf(2.0f * pressure) + (storm ? 2 : 0);
     if (formation_diving_count(&w->formation) >= max_divers) {
         return;
     }
@@ -363,9 +416,58 @@ static bool ground_blast(World *w, float x, Color color, int what)
 }
 
 /* Moves bombs and blasts; bombs that reach the ground go off. */
+/* A mine goes off: an air blast round it (and a chunk out of any wall it touches). */
+static void explode_mine(World *w, Mine *m)
+{
+    m->alive = false;
+    barriers_erase_circle(&w->barriers, m->pos, MINE_BARRIER_RADIUS);
+    if (hazards_add_air_blast(&w->hazards, m->pos, MINE_BLAST_RADIUS, BLAST_MINE) != NULL) {
+        particles_sparks(&w->particles, m->pos, BLAST_MINE, 18, 0.0f);
+        emit(w, EVT_BLAST, 2, m->pos.x);
+        add_trauma(w, 0.3f);
+    }
+}
+
+static void update_mines_and_missiles(World *w)
+{
+    const Vec2 mine_size = vec2(MINE_HIT_SIZE, MINE_HIT_SIZE);
+    for (int i = 0; i < MINE_MAX; i++) {
+        Mine *m = &w->hazards.mines[i];
+        if (!m->alive) continue;
+        /* Lit by the ship coming near; goes off when its fuse runs out, or
+         * at once on a wall or the ground. */
+        if (!m->lit && vec2_length(vec2_sub(m->pos, w->player.pos)) < MINE_TRIGGER_RANGE) {
+            m->lit  = true;
+            m->fuse = MINE_FUSE;
+        }
+        bool on_wall   = barriers_hit_box(&w->barriers, m->pos, mine_size, 0) != NULL;
+        bool on_ground = m->pos.y >= WORLD_GROUND_Y - 10.0f;
+        if (on_wall || on_ground || (m->lit && m->fuse <= 0.0f)) {
+            explode_mine(w, m);
+        }
+    }
+    const Vec2 missile_size = vec2(MISSILE_HIT_SIZE, MISSILE_HIT_SIZE);
+    for (int i = 0; i < MISSILE_MAX; i++) {
+        Missile *m = &w->hazards.missiles[i];
+        if (!m->alive) continue;
+        if (barriers_hit_box(&w->barriers, m->pos, missile_size, 0) != NULL) {
+            int removed = barriers_erase_circle(&w->barriers, m->pos, MISSILE_BARRIER_RADIUS);
+            particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
+            emit(w, EVT_BARRIER_BROKEN, removed, m->pos.x);
+            m->alive = false;
+        } else if (m->pos.y >= WORLD_GROUND_Y || m->age > MISSILE_LIFE ||
+                   m->pos.x < -60.0f || m->pos.x > (float)GAME_WIDTH + 60.0f) {
+            particles_sparks(&w->particles, m->pos, SPARK_ORANGE, 8, -1.0f);
+            emit(w, EVT_BULLET_FIZZLE, 1, m->pos.x);
+            m->alive = false;
+        }
+    }
+}
+
 static void update_hazards(World *w, float dt)
 {
-    hazards_update(&w->hazards, dt);
+    hazards_update(&w->hazards, dt, w->player.pos);
+    update_mines_and_missiles(w);
     for (int i = 0; i < BOMB_MAX; i++) {
         Bomb *b = &w->hazards.bombs[i];
         /* A bomb that hits a barrier blows a chunk out of it and is gone:
@@ -398,6 +500,23 @@ static bool collide_hazards(World *w)
         Bomb *b = &w->hazards.bombs[i];
         if (b->alive && aabb_overlap(b->pos, bomb_size, w->player.pos, player_size)) {
             b->alive = false;
+            return true;
+        }
+    }
+    /* A missile hits the ship; a mine touching the ship goes off at once. */
+    const Vec2 missile_size = vec2(MISSILE_HIT_SIZE, MISSILE_HIT_SIZE);
+    for (int i = 0; i < MISSILE_MAX; i++) {
+        Missile *m = &w->hazards.missiles[i];
+        if (m->alive && aabb_overlap(m->pos, missile_size, w->player.pos, player_size)) {
+            m->alive = false;
+            return true;
+        }
+    }
+    const Vec2 mine_size = vec2(MINE_HIT_SIZE, MINE_HIT_SIZE);
+    for (int i = 0; i < MINE_MAX; i++) {
+        Mine *m = &w->hazards.mines[i];
+        if (m->alive && aabb_overlap(m->pos, mine_size, w->player.pos, player_size)) {
+            explode_mine(w, m);
             return true;
         }
     }
@@ -454,6 +573,21 @@ static void update_player_bullets(World *w, float dt)
 static const Color BOSS_SPARK  = { 0.8f, 0.4f, 1.0f, 1.0f };   /* violet, like the hull */
 static const Color BOSS_FIRE   = { 1.0f, 0.6f, 0.15f, 1.0f };  /* amber, like the turrets */
 
+/* How far the Prism's sweeping beam reaches from its tip: to the first
+ * wall segment in its way, or the ground. Found by stepping along the beam
+ * 8 units at a time (a "ray march"): simple, and cheap enough for one beam. */
+static float beam_reach(World *w)   /* not const: barriers_hit_box takes a non-const Barriers */
+{
+    Vec2 o = boss_beam_origin(&w->boss), d = boss_beam_dir(&w->boss);
+    float max_len = (WORLD_GROUND_Y - o.y) / SDL_max(d.y, 0.2f);
+    for (float t = 0.0f; t < max_len; t += 8.0f) {
+        Vec2 p = vec2_add(o, vec2_scale(d, t));
+        if (p.x < 0.0f || p.x > (float)GAME_WIDTH) return t;
+        if (barriers_hit_box(&w->barriers, p, vec2(8.0f, 8.0f), 0) != NULL) return t;
+    }
+    return max_len;
+}
+
 /* Runs the boss for one tick and carries out its "to do" list: the boss
  * module decides WHAT to do, the World owns the bullets, hazards, enemies
  * and events, so it does it. 'attack' is false outside PHASE_PLAYING. */
@@ -465,11 +599,26 @@ static void update_boss(World *w, float dt, bool attack)
 
     float speed = BOSS_SHOT_SPEED * profile(w)->enemy_bullet_speed;
     for (int i = 0; i < a.shot_count; i++) {
-        bullet_spawn(&w->enemy_bullets, a.shot_pos[i], vec2_scale(a.shot_dir[i], speed));
-        particles_sparks(&w->particles, a.shot_pos[i], BOSS_FIRE, 3, 1.0f);
+        bullet_spawn(&w->enemy_bullets, a.shot_pos[i], vec2_scale(a.shot_dir[i], speed * a.shot_speed[i]));
+        if (i % 4 == 0) particles_sparks(&w->particles, a.shot_pos[i], BOSS_FIRE, 3, 1.0f);
     }
-    if (a.shot_count > 0) {
+    if (a.shot_count > 0 && a.volley_sound) {
         emit(w, EVT_ENEMY_FIRED, ENEMY_TYPE_COUNT, w->boss.pos.x);   /* one sound per volley */
+    }
+    for (int i = 0; i < a.drone_count; i++) {
+        if (formation_drone_count(&w->formation) >= DRONE_MAX) break;
+        Enemy *d = formation_add_drone(&w->formation, a.drone_pos[i]);
+        if (d != NULL) emit(w, EVT_ENEMY_SPAWNED, (int)d->type, d->pos.x);
+    }
+    for (int i = 0; i < a.mine_count; i++) {
+        if (hazards_drop_mine(&w->hazards, a.mine_pos[i]) != NULL) emit(w, EVT_MINE_DROPPED, 0, a.mine_pos[i].x);
+    }
+    for (int i = 0; i < a.missile_count; i++) {
+        if (hazards_launch_missile(&w->hazards, a.missile_pos[i], a.missile_dir[i],
+                                   MISSILE_SPEED * profile(w)->enemy_bullet_speed) != NULL) {
+            particles_sparks(&w->particles, a.missile_pos[i], SPARK_PINK, 6, 1.0f);
+            emit(w, EVT_MISSILE_LAUNCHED, 0, a.missile_pos[i].x);
+        }
     }
     if (a.spawn_splitlings) {
         Enemy *parts[2];
@@ -490,9 +639,10 @@ static void update_boss(World *w, float dt, bool attack)
         emit(w, EVT_BOSS_PHASE, a.new_phase, w->boss.pos.x);
         add_trauma(w, 0.3f);
     }
-    if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, w->boss.laser_x);
+    float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
+    if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
     if (a.laser_fired) {
-        emit(w, EVT_BOSS_LASER_FIRED, 0, w->boss.laser_x);
+        emit(w, EVT_BOSS_LASER_FIRED, 0, beam_x);
         add_trauma(w, 0.35f);
     }
     if (a.explosion) {
@@ -505,7 +655,9 @@ static void update_boss(World *w, float dt, bool attack)
         add_trauma(w, 0.8f);
     }
 
-    /* The beam burns straight through the barriers in its column. */
+    w->beam_reach = boss_beam_deadly(&w->boss) ? beam_reach(w) : 0.0f;
+
+    /* The Warden's beam burns straight through the barriers in its column. */
     if (boss_laser_deadly(&w->boss)) {
         int removed = barriers_erase_box(&w->barriers, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
                                          vec2(BOSS_LASER_WIDTH, 200.0f));
@@ -516,27 +668,65 @@ static void update_boss(World *w, float dt, bool attack)
     }
 }
 
-/* Returns true if the laser beam caught the (vulnerable) ship. */
+/* Returns true if a beam caught the (vulnerable) ship: the Warden's
+ * vertical laser, or the Prism's sweeping beam (which stops at the first
+ * wall in its way: w->beam_reach). */
 static bool collide_boss_laser(World *w)
 {
-    if (!boss_laser_deadly(&w->boss) || w->player.invuln_timer > 0.0f) {
+    if (w->player.invuln_timer > 0.0f) {
         return false;
     }
-    return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (BOSS_LASER_WIDTH + PLAYER_HIT_W) * 0.5f;
+    if (boss_laser_deadly(&w->boss)) {
+        return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (BOSS_LASER_WIDTH + PLAYER_HIT_W) * 0.5f;
+    }
+    if (boss_beam_deadly(&w->boss)) {
+        /* Project the ship onto the beam's line: 'along' is how far down the
+         * beam the closest point is (the dot product with the unit
+         * direction), 'off' how far the ship is from the line. */
+        Vec2  o = boss_beam_origin(&w->boss), d = boss_beam_dir(&w->boss);
+        Vec2  to = vec2_sub(w->player.pos, o);
+        float along = to.x * d.x + to.y * d.y;
+        float off   = SDL_fabsf(to.x * d.y - to.y * d.x);
+        return along > 0.0f && along < w->beam_reach && off < (BOSS_BEAM_WIDTH + PLAYER_HIT_W * 0.7f) * 0.5f;
+    }
+    return false;
 }
 
 /* A player shot 'b' against the boss. Returns true if the boss took it
  * (the shot is then gone). */
+/* The boss's health ran out (from a core or a hull hit). */
+static void boss_defeated(World *w)
+{
+    /* Clear the danger so the victory isn't spoiled by a stray shot. */
+    bullet_pool_clear(&w->enemy_bullets);
+    hazards_clear_bombs(&w->hazards);
+    /* Built by hand instead of emit() so it can also say whether the player
+     * got through the boss wave without losing a life (the "UNBROKEN"
+     * achievement filters on it). */
+    GameEvent won = make_event(w, EVT_BOSS_DEFEATED, w->boss.tier, w->boss.pos.x);
+    won.flawless = !w->wave_life_lost;
+    events_push(&w->events, &won);
+    add_score(w, BOSS_KILL_SCORE * w->boss.tier);
+    add_trauma(w, 1.0f);
+    w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
+}
+
 static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
 {
     bool destroyed = false;
-    BossPart part = boss_hit(&w->boss, b->pos, bullet_size, &destroyed);
+    int  damage = 0;
+    BossPart part = boss_hit(&w->boss, b->pos, bullet_size, &destroyed, &damage);
     switch (part) {
     case BOSS_PART_NONE:
         return false;
-    case BOSS_PART_HULL:
+    case BOSS_PART_SHIELD:   /* the Bastion's shield: armour that moves */
         particles_sparks(&w->particles, b->pos, BOSS_SPARK, 5, 1.0f);
-        emit(w, EVT_BOSS_ARMOR_HIT, 0, b->pos.x);
+        emit(w, EVT_BOSS_ARMOR_HIT, 1, b->pos.x);
+        break;
+    case BOSS_PART_HULL:     /* the hull: less damage the further from the core */
+        particles_sparks(&w->particles, b->pos, BOSS_SPARK, 2 + 2 * damage, 1.0f);
+        emit(w, EVT_BOSS_DAMAGED, 2, b->pos.x);
+        if (destroyed) boss_defeated(w);
         break;
     case BOSS_PART_TURRET:
         particles_sparks(&w->particles, b->pos, BOSS_FIRE, 8, 1.0f);
@@ -549,23 +739,10 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
         }
         break;
     case BOSS_PART_CORE:
-        particles_sparks(&w->particles, b->pos, SPARK_CYAN, 8, 1.0f);
+        particles_sparks(&w->particles, b->pos, SPARK_CYAN, 10, 1.0f);
         emit(w, EVT_BOSS_DAMAGED, 0, b->pos.x);
         add_trauma(w, 0.05f);
-        if (destroyed) {
-            /* Clear the danger so the victory isn't spoiled by a stray shot. */
-            bullet_pool_clear(&w->enemy_bullets);
-            hazards_clear_bombs(&w->hazards);
-            /* Built by hand instead of emit() so it can also say whether
-             * the player got through the boss wave without losing a life
-             * (the "UNBROKEN" achievement filters on it). */
-            GameEvent won = make_event(w, EVT_BOSS_DEFEATED, w->boss.tier, w->boss.pos.x);
-            won.flawless = !w->wave_life_lost;
-            events_push(&w->events, &won);
-            add_score(w, BOSS_KILL_SCORE * w->boss.tier);
-            add_trauma(w, 1.0f);
-            w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
-        }
+        if (destroyed) boss_defeated(w);
         break;
     }
     b->alive = false;
@@ -594,7 +771,7 @@ static void crash_enemy(World *w, Enemy *e, Vec2 pos)
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     emit(w, EVT_ENEMY_CRASHED, (int)e->type, pos.x);
     add_trauma(w, 0.2f);
-    if (e->type == ENEMY_SPLITLING) {
+    if (e->state == ENEMY_FREE) {   /* Splitlings and drones have no slot to go back to */
         emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
         formation_kill(&w->formation, e);
     } else {
@@ -668,6 +845,32 @@ static void collide_player_bullets(World *w)
                 bomb->alive = false;
                 add_score(w, 10);
                 break;
+            }
+        }
+        if (!b->alive) continue;
+
+        /* ...and missiles and mines. A shot mine still goes off (in the air,
+         * where it is: shoot them while they're far away). */
+        const Vec2 missile_size = vec2(MISSILE_HIT_SIZE, MISSILE_HIT_SIZE);
+        for (int j = 0; j < MISSILE_MAX && b->alive; j++) {
+            Missile *m = &w->hazards.missiles[j];
+            if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, missile_size)) {
+                particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
+                emit(w, EVT_BOMB_SHOT, 1, m->pos.x);
+                add_trauma(w, 0.12f);
+                b->alive = false;
+                m->alive = false;
+                add_score(w, MISSILE_SCORE);
+            }
+        }
+        const Vec2 mine_size = vec2(MINE_HIT_SIZE, MINE_HIT_SIZE);
+        for (int j = 0; j < MINE_MAX && b->alive; j++) {
+            Mine *m = &w->hazards.mines[j];
+            if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, mine_size)) {
+                emit(w, EVT_BOMB_SHOT, 2, m->pos.x);
+                b->alive = false;
+                add_score(w, MINE_SCORE);
+                explode_mine(w, m);
             }
         }
         if (!b->alive) continue;
@@ -747,7 +950,11 @@ static void ground_free_enemies(World *w)
         if (e->alive && e->pos.y > WORLD_GROUND_Y - 10.0f) {
             emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
             formation_kill(&w->formation, e);
-            ground_blast(w, e->pos.x, BLAST_SPLIT, 0);
+            if (e->type == ENEMY_SPLITLING) {
+                ground_blast(w, e->pos.x, BLAST_SPLIT, 0);
+            } else {   /* a drone just fizzles out */
+                particles_sparks(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type), 8, -1.0f);
+            }
         }
     }
 }
@@ -784,8 +991,7 @@ static void respawn_player(World *w)
 }
 
 /* 'cause' goes out as the EVT_PLAYER_HIT value: 0 = shot or rammed,
- * 2 = a bomb or a blast, 3 = the boss laser (1, "the invaders landed", is
- * sent elsewhere). */
+ * 1 = the invaders landed, 2 = a bomb, blast or missile, 3 = a boss beam. */
 static void kill_player(World *w, int cause)
 {
     if (!w->cheat_infinite_lives) {
@@ -858,6 +1064,7 @@ void world_update(World *w, const Input *input, float dt)
      * below start moving on the NEXT tick, from exactly where they spawned. */
     particles_update(&w->particles, dt);
     barriers_update(&w->barriers, dt);
+    w->formation.drone_target_x = w->player.pos.x;   /* drones home in on the ship */
 
     switch (w->phase) {
     case PHASE_WAVE_INTRO:
@@ -894,27 +1101,20 @@ void world_update(World *w, const Input *input, float dt)
             cleared.flawless  = !w->wave_life_lost;
             cleared.perfect   = (w->wave_shots_missed == 0);
             events_push(&w->events, &cleared);
-            add_score(w, WAVE_CLEAR_BONUS * w->wave);
+            /* Each modifier makes the wave harder, so it pays more. */
+            float bonus = 1.0f + WAVE_MOD_BONUS * (float)wave_mod_count(w->wave_def.modifiers);
+            add_score(w, (int)((float)(WAVE_CLEAR_BONUS * w->wave) * bonus + 0.5f));
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
             start_wave(w);
-        } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f
-                   && w->cheat_infinite_lives) {
-            /* Dev cheat: a landing is just one more (free) death, and the
-             * same wave starts again from the top of the screen. */
-            kill_player(w, 0);
-            spawn_formation(w);
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
-            /* The invaders reached the player's row: instant game over. */
-            w->lives     = 0;
-            w->wave_life_lost = true;
-            w->death_pos = w->player.pos;
-            particles_player_explosion(&w->particles, w->death_pos);
-            emit(w, EVT_PLAYER_HIT, 1, w->death_pos.x);   /* 1 = the invaders landed */
-            emit(w, EVT_GAME_OVER, 0, CENTER_X);
-            add_trauma(w, 1.0f);
-            w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
-            set_phase(w, PHASE_GAME_OVER);
+            /* The invaders reached the player's row: it costs a life.
+             * With lives left, the same wave starts again from the top of
+             * the screen, with fresh walls; on the last life it's game over
+             * (via the usual death, PHASE_PLAYER_DEAD). With the dev cheat
+             * the life is free. */
+            kill_player(w, 1);   /* 1 = the invaders landed */
+            if (w->lives > 0) restart_wave(w);
         } else if (collide_enemy_bullets(w) || collide_enemy_bodies(w)) {
             kill_player(w, 0);
         } else if (collide_hazards(w)) {

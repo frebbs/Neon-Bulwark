@@ -23,7 +23,7 @@ typedef struct Bullet {
     bool alive;
 } Bullet;
 
-enum { BULLET_POOL_SIZE = 64 };
+enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and rings */
 
 /* Collision size of a bullet (a thin vertical box). */
 #define BULLET_HIT_W  6.0f

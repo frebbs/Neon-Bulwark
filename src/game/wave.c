@@ -14,6 +14,28 @@ const char *game_mode_name(GameMode mode)
     return (mode >= 0 && mode < MODE_COUNT) ? NAMES[mode] : "?";
 }
 
+/* One table for the modifiers, in bit order (index n = flag 1 << n). */
+static const struct { const char *name, *key; } MODS[WAVE_MOD_COUNT] = {
+    { "FAST MARCH", "fast" },
+    { "BARRAGE",    "barrage" },
+    { "NO COVER",   "nocover" },
+    { "DIVE STORM", "divestorm" },
+    { "LOW ORBIT",  "low" },
+};
+
+const char *wave_mod_name(int index) { return (index >= 0 && index < WAVE_MOD_COUNT) ? MODS[index].name : "?"; }
+const char *wave_mod_key(int index)  { return (index >= 0 && index < WAVE_MOD_COUNT) ? MODS[index].key : "?"; }
+
+int wave_mod_count(unsigned mods)
+{
+    int n = 0;
+    while (mods != 0) {
+        n += (int)(mods & 1u);   /* the lowest bit */
+        mods >>= 1;              /* shift the next bit down */
+    }
+    return n;
+}
+
 int wave_enemy_count(const WaveDef *def)
 {
     if (def->kind != WAVE_FORMATION) return 0;
@@ -92,7 +114,26 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         return;   /* an unknown section, or a line before any [wave]: ignored */
     }
     if (strcmp(key, "boss") == 0) {
-        ps->current->kind = WAVE_BOSS;   /* only one boss so far ("warden") */
+        ps->current->kind = WAVE_BOSS;
+        BossType type = boss_type_from_key(value);
+        if (type == BOSS_TYPE_COUNT) {
+            SDL_Log("waves: [%s] unknown boss '%s' (using warden)", section, value);
+            type = BOSS_WARDEN;
+        }
+        ps->current->boss_type = type;
+    } else if (strcmp(key, "variant") == 0) {
+        for (int v = 1; v < BOSS_VARIANT_COUNT; v++) {
+            if (SDL_strcasecmp(value, boss_variant_info((BossVariant)v)->name) == 0) {
+                ps->current->boss_variant = (BossVariant)v;
+            }
+        }
+    } else if (strcmp(key, "modifiers") == 0) {
+        /* A comma-separated list: "fast, barrage". strstr finds a key
+         * anywhere in the text: simple, and fine for a handful of words
+         * that don't contain each other. */
+        for (int m = 0; m < WAVE_MOD_COUNT; m++) {
+            if (strstr(value, MODS[m].key) != NULL) ps->current->modifiers |= 1u << m;
+        }
     } else if (strcmp(key, "row") == 0) {
         if (ps->rows_read >= FORMATION_ROWS) {
             SDL_Log("waves: [%s] has more than %d rows; extra rows ignored", section, FORMATION_ROWS);

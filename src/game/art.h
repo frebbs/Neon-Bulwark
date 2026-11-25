@@ -28,6 +28,11 @@ typedef enum ArtId {
     ART_SPLITLING,
     ART_GUNNER,
     ART_BOSS,        /* the Core Warden's hull (turrets and core are drawn on top) */
+    ART_BOSS_HIVE,   /* M8: the other bosses' hulls (parts, core, shield drawn on top) */
+    ART_BOSS_PRISM,
+    ART_BOSS_HELIX,
+    ART_BOSS_STINGER,
+    ART_BOSS_BASTION,
     ART_NEBULA,      /* full-screen background layer under the starfield */
     ART_COUNT
 } ArtId;

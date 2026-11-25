@@ -16,8 +16,11 @@
  *     [wave 1]                 <- one section per wave, numbered 1, 2, 3...
  *     row = SSSSSSSSSS         <- 5 rows, top row first, one letter per cell
  *     row = HHHH..HHHH         <- '.' = empty cell
+ *     modifiers = fast, barrage  <- optional twists (see WAVE_MOD_*)
  *     [wave 4]
- *     boss = warden            <- a boss wave instead of a formation
+ *     boss = warden            <- a boss wave instead of a formation: warden,
+ *                                 hive, prism, helix, stinger or bastion
+ *     variant = brood          <- optional: fortified, brood, lancer, gunship
  *     [loop]
  *     from = 9                 <- after the last wave, carry on from wave 9
  *
@@ -28,6 +31,7 @@
 #include <stdbool.h>
 #include "game/formation.h"   /* EnemyType, FORMATION_ROWS / _COLS */
 #include "game/mode.h"        /* GameMode: which modes use which waves */
+#include "game/boss.h"        /* BossVariant */
 
 typedef enum WaveKind {
     WAVE_FORMATION,
@@ -38,11 +42,38 @@ typedef enum WaveKind {
  * it can never be mistaken for an enemy. */
 #define WAVE_EMPTY ENEMY_TYPE_COUNT
 
+/* Wave MODIFIERS: twists on a formation wave. They are BIT FLAGS: each one
+ * is a different power of two (1 << n sets bit n), so several fit in one
+ * unsigned number and combine with '|':
+ *     mods = WAVE_MOD_FAST | WAVE_MOD_BARRAGE;      sets two bits
+ *     if (mods & WAVE_MOD_FAST) ...                 tests one bit
+ * Each modifier also adds WAVE_MOD_BONUS to the wave-clear bonus. */
+enum {
+    WAVE_MOD_FAST       = 1u << 0,   /* FAST MARCH: the formation moves (and dives) faster */
+    WAVE_MOD_BARRAGE    = 1u << 1,   /* BARRAGE: enemies fire more often, more shots on screen */
+    WAVE_MOD_NO_COVER   = 1u << 2,   /* NO COVER: no barriers this wave */
+    WAVE_MOD_DIVE_STORM = 1u << 3,   /* DIVE STORM: Divers peel off twice as often, more at once */
+    WAVE_MOD_LOW        = 1u << 4,   /* LOW ORBIT: the formation starts two rows lower */
+    WAVE_MOD_COUNT      = 5,         /* how many there are (not a flag) */
+};
+#define WAVE_MOD_BONUS 0.5f          /* +50% wave-clear bonus per modifier */
+
+/* Name of modifier number 'index' (0 .. WAVE_MOD_COUNT-1), e.g. "FAST MARCH",
+ * and its short name in data files, e.g. "fast". */
+const char *wave_mod_name(int index);
+const char *wave_mod_key(int index);
+
+/* How many bits are set in 'mods'. */
+int wave_mod_count(unsigned mods);
+
 typedef struct WaveDef {
     WaveKind  kind;
     /* WAVE_FORMATION: the grid, top row first. A 2D array: cells[row][col].
      * In memory it's one block of ROWS x COLS values, row after row. */
     EnemyType cells[FORMATION_ROWS][FORMATION_COLS];
+    unsigned  modifiers;      /* WAVE_MOD_* flags (formation waves) */
+    BossType    boss_type;    /* WAVE_BOSS: which boss */
+    BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;
 
 /* Counts the enemies in a formation wave (0 for a boss wave). */

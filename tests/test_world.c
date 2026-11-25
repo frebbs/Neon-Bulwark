@@ -53,7 +53,7 @@ static void start_game(World *w, Uint64 seed, Difficulty d)
 static void spawn_classic(World *w, int wave)
 {
     const WaveDef *def = wave_set_get(&g_classic, wave);
-    if (def != NULL) formation_spawn(&w->formation, def, wave);
+    if (def != NULL) formation_spawn(&w->formation, def, wave_pressure(wave, w->difficulty));
 }
 
 /* Fakes one tick of input: sets the flags directly, as input_update would. */
@@ -666,7 +666,8 @@ static void test_hazards(void)
     }
     CHECK(formation_lowest_y(&w.formation) >= w.player.pos.y);
     w.formation.prev_origin = w.formation.origin;
-    for (int t = 0; t < 3 && w.phase != PHASE_GAME_OVER; t++) {
+    w.lives = 1;   /* a landing costs a life: on the last one it ends the game */
+    for (int t = 0; t < 4 * GAME_TICK_RATE && w.phase != PHASE_GAME_OVER; t++) {
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
     }
@@ -1018,13 +1019,21 @@ static void test_boss(void)
     run_ticks(&w, &in, GAME_TICK_RATE);
     CHECK(w.wave == 4 && w.phase == PHASE_PLAYING);   /* no "wave cleared" while it lives */
 
-    /* The hull is armour; the core takes damage. */
+    /* A core hit does the most damage; the hull hurts too, less the further
+     * out. */
     int hp = w.boss.hp;
     events_clear(&w.events);
-    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 80.0f, w.boss.pos.y));
-    CHECK(w.boss.hp == hp);
     shoot_up_at(&w, &in, boss_core_pos(&w.boss));
-    CHECK(w.boss.hp == hp - 1);
+    CHECK(w.boss.hp == hp - BOSS_CORE_DAMAGE);
+    hp = w.boss.hp;
+    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 60.0f, w.boss.pos.y));   /* near the core */
+    int near = hp - w.boss.hp;
+    hp = w.boss.hp;
+    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 200.0f, w.boss.pos.y));  /* out on a wing (not the very
+                                                                         tip: the boss drifts while the shot flies) */
+    int far = hp - w.boss.hp;
+    CHECK(near > far && far >= 1 && near < BOSS_CORE_DAMAGE);
+    hp = w.boss.hp;
 
     /* A turret can be destroyed, for points. */
     int score = w.score;
@@ -1037,7 +1046,7 @@ static void test_boss(void)
     CHECK(w.boss.turret_hp[0] == 0);
     CHECK(turret_gone);
     CHECK(w.score == score + 250);              /* Normal: x1 */
-    CHECK(w.boss.hp == hp - 1);                 /* turret hits don't touch the core */
+    CHECK(w.boss.hp == hp);                     /* turret hits don't touch the core */
 
     /* Phases follow the core's health. */
     w.boss.hp = (int)((float)w.boss.max_hp * 0.55f);
@@ -1160,7 +1169,7 @@ static void test_boss(void)
             if (eb->alive) CHECK(SDL_fabsf(eb->vel.x) <= 0.64f * eb->vel.y);
         }
         /* The barrels obey the same limit (they show where it can shoot). */
-        for (int i = 0; i < BOSS_TURRETS; i++) CHECK(SDL_fabsf(w.boss.turret_aim[i]) <= 0.44f + 1e-4f);
+        for (int i = 0; i < BOSS_PARTS; i++) CHECK(SDL_fabsf(w.boss.turret_aim[i]) <= 0.44f + 1e-4f);
         if (w.boss.hp < w.boss.max_hp / 4) w.boss.hp = w.boss.max_hp / 4 + 1;   /* keep it alive in phase 3 */
         if (t == (Uint64)GAME_TICK_RATE * 5) w.boss.hp = w.boss.max_hp / 4 + 1; /* jump to phase 3 */
     }
@@ -1168,9 +1177,16 @@ static void test_boss(void)
     CHECK(lasers > 0);
     printf("  boss: %d volleys, %d lasers in 90 s on Insane\n", volleys, lasers);
 
-    /* The third boss (wave 12) keeps the full pattern: with the ship far to
-     * the side, it does shoot well sideways (more than 45 degrees). */
-    start_game(&w, 25, DIFFICULTY_NORMAL);
+    /* The third Warden (tier 3) keeps the full pattern: with the ship far to
+     * the side, it does shoot well sideways (more than 45 degrees). Classic
+     * has other bosses on waves 8 and 12 now, so this uses its own list:
+     * a Warden on every 4th wave. */
+    static WaveSet wardens;
+    CHECK(wave_set_parse(&wardens,
+        "[wave 1]\nrow = R\n[wave 2]\nrow = R\n[wave 3]\nrow = R\n[wave 4]\nboss = warden\n"
+        "[loop]\nfrom = 1\n"));
+    GameSetup three = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 25, .classic = &wardens };
+    world_start(&w, &three);
     for (int i = 0; i < 11; i++) world_cheat_skip_wave(&w);
     skip_intro(&w, &in);
     CHECK(w.wave == 12 && w.boss.tier == 3);
@@ -1197,7 +1213,7 @@ static void test_boss(void)
             fake_input(&in, false, 0.0f);
             world_update(&w, &in, GAME_TICK_DT);
         }
-        for (int i = 0; i < BOSS_TURRETS; i++) CHECK((float)side * w.boss.turret_aim[i] > 0.5f);
+        for (int i = 0; i < BOSS_PARTS; i++) CHECK((float)side * w.boss.turret_aim[i] > 0.5f);
     }
 }
 
@@ -1284,6 +1300,130 @@ static void test_cheats(void)
     }
 }
 
+/* The difficulty curve: every per-wave increase levels off (wave 18 on
+ * Normal was far too fast, and reached the bottom too soon). */
+static void test_progression(void)
+{
+    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+        float prev = -1.0f;
+        for (int wave = 1; wave <= 100; wave++) {
+            float p = wave_pressure(wave, (Difficulty)d);
+            CHECK(p >= 0.0f && p < 1.0f && p >= prev);   /* rises, never reaches 1 */
+            prev = p;
+        }
+    }
+    CHECK(wave_pressure(1, DIFFICULTY_NORMAL) == 0.0f);
+    CHECK(wave_pressure(18, DIFFICULTY_NORMAL) > 0.75f && wave_pressure(18, DIFFICULTY_NORMAL) < 0.85f);
+
+    /* The levels form a LADDER on every wave (harder is never easier, on
+     * any measure), and even Insane's late waves stay within reach: the
+     * difficulty's multipliers no longer snowball the whole curve (* "a fairer curve" for every level). The numbers are what the rules
+     * use: march = base speed x enemy_speed, fire = how much more often
+     * than wave 1 on Normal, shots = the cap on enemy shots on screen. */
+    for (int wave = 1; wave <= 40; wave++) {
+        float last_march = 0.0f, last_fire = 0.0f, last_speed = 0.0f;
+        int   last_shots = 0;
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            const DifficultyProfile *pr = difficulty_profile((Difficulty)d);
+            float p     = wave_pressure(wave, (Difficulty)d);
+            float march = (70.0f + 100.0f * p) * pr->enemy_speed;
+            float fire  = (1.0f + p) * pr->enemy_fire_rate;
+            float speed = (520.0f + 200.0f * p) * pr->enemy_bullet_speed;
+            int   shots = SDL_max(2 + (int)SDL_roundf(5.0f * p) + pr->extra_enemy_bullets, 1);
+            CHECK(march >= last_march && fire >= last_fire && speed >= last_speed && shots >= last_shots);
+            CHECK(march <= 205.0f && fire <= 2.7f && speed <= 830.0f && shots <= 9);
+            last_march = march; last_fire = fire; last_speed = speed; last_shots = shots;
+            if (wave == 30) printf("  wave 30 %-6s: march %3.0f, fire x%.2f, %d shots, shot speed %.0f\n",
+                                   pr->name, (double)march, (double)fire, shots, (double)speed);
+        }
+    }
+
+    /* Formation speed and start height on wave 18 (Classic) against wave 1,
+     * and nothing ever faster than 170 or more than 2 rows lower. */
+    static World w;
+    start_game(&w, 3, DIFFICULTY_NORMAL);
+    float speed1 = w.formation.base_speed, top1 = w.formation.origin.y;
+    for (int wave = 2; wave <= 40; wave++) {
+        world_cheat_skip_wave(&w);
+        if (w.wave_def.kind != WAVE_FORMATION) continue;
+        float mod = (w.wave_def.modifiers & WAVE_MOD_FAST) ? 1.35f : 1.0f;
+        CHECK(w.formation.base_speed <= 170.0f * mod + 0.01f);
+        float extra = (w.wave_def.modifiers & WAVE_MOD_LOW) ? 60.0f : 0.0f;
+        CHECK(w.formation.origin.y <= top1 + 60.0f + extra + 0.01f);
+        if (wave == 18) {
+            printf("  wave 18 (Normal): march speed %.0f (wave 1: %.0f)\n", (double)w.formation.base_speed, (double)speed1);
+            CHECK(w.formation.base_speed < 2.3f * speed1);
+        }
+    }
+}
+
+/* Walls: an ordinary death leaves them as they are. When the invaders
+ * land, it costs a life and the wave starts again with fresh walls; on the
+ * last life it's game over. */
+static void test_walls_on_restart(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 31, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    const int fresh = barriers_alive_count(&w.barriers);
+    const int full  = w.formation.alive_count;
+    barriers_erase_circle(&w.barriers, vec2(384.0f, WORLD_BARRIER_Y), 60.0f);
+    const int damaged = barriers_alive_count(&w.barriers);
+    CHECK(damaged < fresh);
+
+    /* Shot dead: walls unchanged after the respawn. */
+    w.player.invuln_timer = 0.0f;
+    bullet_pool_clear(&w.enemy_bullets);
+    bullet_spawn(&w.enemy_bullets, vec2(w.player.pos.x, w.player.pos.y - 40.0f), vec2(0.0f, 600.0f));
+    for (int t = 0; t < 4 * GAME_TICK_RATE; t++) {
+        w.enemy_fire_timer = w.dive_timer = 1000.0f;
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.phase == PHASE_PLAYING);
+    CHECK(barriers_alive_count(&w.barriers) == damaged);
+
+    /* Kill a few invaders, then let the rest land: a life is lost, and the
+     * wave starts again, complete, with fresh walls. */
+    for (int i = 0; i < 5; i++) formation_kill(&w.formation, &w.formation.enemies[i]);
+    int lives = w.lives;
+    for (int k = 0; k < 200 && formation_lowest_y(&w.formation) < w.player.pos.y; k++) w.formation.origin.y += 10.0f;
+    w.formation.prev_origin = w.formation.origin;
+    w.player.invuln_timer = 0.0f;
+    bool landed = false, restarted = false;
+    for (int t = 0; t < 3 && !landed; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        landed    = saw_event(&w, EVT_PLAYER_HIT, 1);
+        restarted = saw_event(&w, EVT_WAVE_STARTED, 1);
+    }
+    CHECK(landed && restarted);
+    CHECK(w.lives == lives - 1);
+    CHECK(w.formation.alive_count == full);
+    CHECK(barriers_alive_count(&w.barriers) == fresh);
+    CHECK(formation_lowest_y(&w.formation) < 600.0f);   /* back at the top */
+    for (int t = 0; t < 3 * GAME_TICK_RATE && w.phase != PHASE_PLAYING; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.phase == PHASE_PLAYING);   /* the ship came back */
+
+    /* On the last life, a landing ends the game. */
+    w.lives = 1;
+    for (int k = 0; k < 200 && formation_lowest_y(&w.formation) < w.player.pos.y; k++) w.formation.origin.y += 10.0f;
+    w.formation.prev_origin = w.formation.origin;
+    w.player.invuln_timer = 0.0f;
+    bool over = false;
+    for (int t = 0; t < 4 * GAME_TICK_RATE && !over; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        over = saw_event(&w, EVT_GAME_OVER, 0) || w.phase == PHASE_GAME_OVER;
+    }
+    CHECK(over && w.lives == 0);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -1305,6 +1445,8 @@ int main(void)
     test_hazards();
     test_barriers();
     test_boss();
+    test_progression();
+    test_walls_on_restart();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

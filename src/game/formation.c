@@ -22,6 +22,11 @@
 #define DIVE_MAX_SIDE     360.0f   /* fastest sideways speed                  */
 #define RETURN_SPEED      520.0f   /* flying back to the slot                 */
 
+/* Drones. */
+#define DRONE_FALL        125.0f   /* steady downward speed */
+#define DRONE_STEER       2.5f     /* how hard it turns towards its target x */
+#define DRONE_MAX_SIDE    240.0f
+
 /* Splitlings. */
 #define SPLIT_SPEED_X     170.0f
 #define SPLIT_SPEED_Y     190.0f
@@ -37,6 +42,7 @@ static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITTER]  = { 1.0f, 0.3f, 0.2f, 1.0f },     /* hot red      */
     [ENEMY_SPLITLING] = { 1.0f, 0.45f, 0.3f, 1.0f },    /* lighter red  */
     [ENEMY_GUNNER]    = { 0.95f, 1.0f, 0.3f, 1.0f },    /* acid yellow  */
+    [ENEMY_DRONE]     = { 1.0f, 0.75f, 0.35f, 1.0f },   /* pale amber   */
 };
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
 
@@ -49,7 +55,7 @@ void formation_clear(Formation *f)
     f->prev_origin = f->origin;
 }
 
-void formation_spawn(Formation *f, const WaveDef *def, int wave)
+void formation_spawn(Formation *f, const WaveDef *def, float pressure)
 {
     memset(f, 0, sizeof *f);   /* also marks every slot dead */
     f->dive_scale = 1.0f;
@@ -60,7 +66,7 @@ void formation_spawn(Formation *f, const WaveDef *def, int wave)
             /* Empty cells (and anything that isn't a grid enemy) stay dead.
              * Every slot keeps its position, so a shape is just a grid
              * with holes in it. */
-            if (type < 0 || type >= ENEMY_TYPE_COUNT || type == ENEMY_SPLITLING) continue;
+            if (type < 0 || type >= ENEMY_TYPE_COUNT || type == ENEMY_SPLITLING || type == ENEMY_DRONE) continue;
             /* 2D grid stored in a 1D array: row-major index. */
             Enemy *e = &f->enemies[row * FORMATION_COLS + col];
             e->local = vec2((float)col * CELL_W, (float)row * CELL_H);
@@ -74,13 +80,13 @@ void formation_spawn(Formation *f, const WaveDef *def, int wave)
     f->grid_count = f->alive_count;
 
     /* Centre the grid horizontally. Later waves start a little lower (up to
-     * 4 rows of extra descent), which adds pressure. */
+     * 2 rows of extra descent), which adds pressure. */
     float grid_w = (float)(FORMATION_COLS - 1) * CELL_W;
-    int extra_rows = SDL_min(wave - 1, 4);
+    int extra_rows = (int)SDL_roundf(2.0f * pressure);   /* 0, 1 or 2 rows lower */
     f->origin      = vec2(((float)GAME_WIDTH - grid_w) * 0.5f, 170.0f + (float)extra_rows * 30.0f);
     f->prev_origin = f->origin;
     f->direction   = 1.0f;
-    f->base_speed  = SDL_min(70.0f + 15.0f * (float)(wave - 1), 260.0f);
+    f->base_speed  = 70.0f + 100.0f * pressure;   /* 70 on wave 1, ~152 on wave 18, never above 170 */
 }
 
 /* Finds the left-most and right-most local x of living GRID enemies (their
@@ -141,6 +147,13 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
     }
 
     case ENEMY_FREE:
+        if (e->type == ENEMY_DRONE) {
+            /* Home in sideways on the ship, falling steadily, with a little weave. */
+            float want = (f->drone_target_x - e->pos.x) * DRONE_STEER + 60.0f * SDL_sinf(f->anim_time * 3.0f + e->pos.y * 0.01f);
+            e->vel.x += clampf(want - e->vel.x, -600.0f * dt, 600.0f * dt);
+            e->vel.x  = clampf(e->vel.x, -DRONE_MAX_SIDE * s, DRONE_MAX_SIDE * s);
+            e->vel.y  = DRONE_FALL * s;
+        }
         /* Drift down, bouncing off the sides. (The World removes it when
          * it reaches the ground.) */
         e->pos = vec2_add(e->pos, vec2_scale(e->vel, dt));
@@ -183,11 +196,11 @@ void formation_update(Formation *f, float dt, bool moving)
         return;
     }
 
-    /* Fewer enemies = faster. With 1 left it moves at 3.5x base speed.
+    /* Fewer enemies = faster. With 1 left it moves at 2.8x base speed.
      * Measured against the wave's own starting count, so a small shape
      * starts at the normal speed too. */
     float killed_fraction = 1.0f - (float)grid_alive / (float)SDL_max(f->grid_count, 1);
-    float speed = f->base_speed * (1.0f + 2.5f * killed_fraction);
+    float speed = f->base_speed * (1.0f + 1.8f * killed_fraction);
     f->origin.x += f->direction * speed * dt;
 
     float min_x, max_x;
@@ -305,6 +318,35 @@ int formation_split(Formation *f, Vec2 pos, Enemy *out[2])
     return made;
 }
 
+Enemy *formation_add_drone(Formation *f, Vec2 pos)
+{
+    for (int i = FORMATION_MAX; i < FORMATION_CAPACITY; i++) {
+        Enemy *e = &f->enemies[i];
+        if (e->alive) continue;
+        *e = (Enemy){
+            .type  = ENEMY_DRONE,
+            .state = ENEMY_FREE,
+            .alive = true,
+            .hp    = enemy_max_hp(ENEMY_DRONE),
+            .pos   = pos,
+            .vel   = vec2(0.0f, DRONE_FALL * f->dive_scale),
+        };
+        e->prev_pos = e->pos;
+        f->alive_count++;
+        return e;
+    }
+    return NULL;
+}
+
+int formation_drone_count(const Formation *f)
+{
+    int n = 0;
+    for (int i = FORMATION_MAX; i < FORMATION_CAPACITY; i++) {
+        n += (f->enemies[i].alive && f->enemies[i].type == ENEMY_DRONE) ? 1 : 0;
+    }
+    return n;
+}
+
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng)
 {
     if (f->alive_count == 0) return NULL;
@@ -333,7 +375,9 @@ float formation_lowest_y(const Formation *f)
 
 Vec2 enemy_hit_size(EnemyType type)
 {
-    return (type == ENEMY_SPLITLING) ? vec2(34.0f, 28.0f) : vec2(ENEMY_HIT_W, ENEMY_HIT_H);
+    if (type == ENEMY_SPLITLING) return vec2(34.0f, 28.0f);
+    if (type == ENEMY_DRONE)     return vec2(40.0f, 30.0f);
+    return vec2(ENEMY_HIT_W, ENEMY_HIT_H);
 }
 
 int enemy_max_hp(EnemyType type)
@@ -353,6 +397,7 @@ int enemy_score(EnemyType type, EnemyState state)
     case ENEMY_SPLITTER:  return 30;
     case ENEMY_SPLITLING: return 15;
     case ENEMY_GUNNER:    return 35;
+    case ENEMY_DRONE:     return 20;
     case ENEMY_TYPE_COUNT: break;
     }
     return 0;
@@ -516,6 +561,21 @@ static void draw_gunner(Renderer *r, Vec2 p, float t, Color c)
     renderer_rect(r, vec2(p.x, p.y - 4.0f), 8.0f, 8.0f, c);
 }
 
+/* Drone: a small chevron pointing down, turned to where it's flying, with a
+ * blinking eye. (Vector only: drones have no sprite.) */
+static void draw_drone(Renderer *r, Vec2 p, float t, float angle, Color c)
+{
+    static const Vec2 SHAPE[] = {
+        { 0.0f, 16.0f }, { 20.0f, -10.0f }, { 8.0f, -6.0f }, { 0.0f, -14.0f }, { -8.0f, -6.0f }, { -20.0f, -10.0f },
+    };
+    enum { N = sizeof SHAPE / sizeof SHAPE[0] };
+    Vec2 pts[N];
+    rotate_points(SHAPE, pts, N, angle);
+    neon_poly(r, pts, N, p, 2.5f, c);
+    float blink = ((int)(t * 4.0f) % 2 == 0) ? 6.0f : 3.0f;
+    renderer_rect(r, p, blink, blink, color_scale(c, 1.5f));
+}
+
 /* ---------------------------------------------------------------------------
  * Drawing with sprites (generated images). The images are still, so a bit
  * of code-driven motion stands in for the vector shapes' animation:
@@ -535,6 +595,7 @@ static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITTER]  = ART_SPLITTER,
     [ENEMY_SPLITLING] = ART_SPLITLING,
     [ENEMY_GUNNER]    = ART_GUNNER,
+    [ENEMY_DRONE]     = ART_COUNT,   /* no sprite: always the vector shape */
 };
 
 /* On-screen width of each enemy sprite in logical units (the hitbox is
@@ -559,7 +620,7 @@ static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
  * swapped arguments and minus sign. */
 static float heading(const Enemy *e)
 {
-    if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING) return 0.0f;
+    if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING && e->type != ENEMY_DRONE) return 0.0f;
     if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
     return -SDL_atan2f(e->vel.x, e->vel.y);
 }
@@ -647,6 +708,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         case ENEMY_SPLITTER:  draw_splitter(r, p, t, c);              break;
         case ENEMY_SPLITLING: draw_splitling(r, p, t, c);             break;
         case ENEMY_GUNNER:    draw_gunner(r, p, t, c);                break;
+        case ENEMY_DRONE:     draw_drone(r, p, t, heading(e), c);     break;
         case ENEMY_TYPE_COUNT: break;
         }
     }
