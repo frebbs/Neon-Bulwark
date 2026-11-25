@@ -550,7 +550,9 @@ static void test_hazards(void)
     /* A bomb far from the ship lands and goes off (value 1), harmlessly. */
     world_init(&w, 6, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
-    float far_x = w.player.pos.x > 960.0f ? w.player.pos.x - 600.0f : w.player.pos.x + 600.0f;
+    /* 576 = the gap between the first two barriers (at 384 and 768), and
+     * far from the ship, which starts in the middle (960). */
+    const float far_x = 576.0f;
     hazards_drop_bomb(&w.hazards, vec2(far_x, 600.0f), vec2(0.0f, 100.0f), 520.0f);
     bool blast = false;
     for (int t = 0; t < 3 * GAME_TICK_RATE && !blast; t++) {
@@ -599,6 +601,91 @@ static void test_hazards(void)
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
         CHECK(difficulty_profile((Difficulty)d)->blast_radius > difficulty_profile((Difficulty)(d - 1))->blast_radius);
         CHECK(difficulty_profile((Difficulty)d)->diver_bombs >= difficulty_profile((Difficulty)(d - 1))->diver_bombs);
+    }
+}
+
+/* Barriers: the right shape, shots from both sides chip segments, a
+ * segment breaks after max_hp hits, a bomb blows a chunk out (no ground
+ * blast), falling Splitlings erase what they touch, and a new wave rebuilds
+ * the walls. */
+static void test_barriers(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    world_init(&w, 11, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    const int fresh = 4 * (5 + 7 + 4);   /* the SHAPE rows in barrier.c, x 4 walls */
+    CHECK(barriers_alive_count(&w.barriers) == fresh);
+    CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp);
+
+    /* Stand under the first wall (x 384) and keep shooting: each shot hits
+     * it, and after max_hp hits a segment breaks. */
+    w.player.pos.x = 384.0f;
+    w.player.prev_pos = w.player.pos;
+    int hits = 0, broken = 0;
+    for (int t = 0; t < 4 * GAME_TICK_RATE && broken == 0; t++) {
+        fake_input(&in, (t % 15) == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        if (saw_event(&w, EVT_BARRIER_HIT, 0)) hits++;
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_BARRIER_BROKEN) broken += w.events.items[i].value;
+        }
+        if (w.phase != PHASE_PLAYING) break;   /* shot by an invader: stop here */
+    }
+    CHECK(broken == 1);
+    CHECK(hits == w.barriers.max_hp);
+    CHECK(barriers_alive_count(&w.barriers) == fresh - 1);
+
+    /* An enemy shot from above hits the second wall (x 768). */
+    world_init(&w, 12, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    bullet_pool_clear(&w.enemy_bullets);
+    bullet_spawn(&w.enemy_bullets, vec2(768.0f, 700.0f), vec2(0.0f, 600.0f));
+    bool enemy_hit = false;
+    for (int t = 0; t < GAME_TICK_RATE && !enemy_hit; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        enemy_hit = saw_event(&w, EVT_BARRIER_HIT, 1);
+    }
+    CHECK(enemy_hit);
+
+    /* A bomb onto the third wall (x 1152) blows out several segments, and
+     * no ground blast follows. */
+    hazards_drop_bomb(&w.hazards, vec2(1152.0f, 740.0f), vec2(0.0f, 200.0f), 520.0f);
+    int before = barriers_alive_count(&w.barriers);
+    bool chunk = false, blast = false;
+    for (int t = 0; t < 2 * GAME_TICK_RATE; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *e = &w.events.items[i];
+            if (e->type == EVT_BARRIER_BROKEN && e->value >= 2) chunk = true;
+            if (e->type == EVT_BLAST && e->value == 1) blast = true;
+        }
+    }
+    CHECK(chunk);
+    CHECK(!blast);
+    CHECK(barriers_alive_count(&w.barriers) <= before - 2);
+    CHECK(hazards_bomb_count(&w.hazards) == 0);
+
+    /* Splitlings falling through the fourth wall (x 1536) erase segments. */
+    Enemy *parts[2];
+    CHECK(formation_split(&w.formation, vec2(1536.0f, 790.0f), parts) == 2);
+    before = barriers_alive_count(&w.barriers);
+    for (int t = 0; t < GAME_TICK_RATE / 2; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(barriers_alive_count(&w.barriers) < before);
+
+    /* The next wave brings fresh walls. */
+    world_cheat_skip_wave(&w);
+    CHECK(barriers_alive_count(&w.barriers) == fresh);
+
+    /* Easier levels have tougher walls. */
+    for (int d = 1; d < DIFFICULTY_COUNT; d++) {
+        CHECK(difficulty_profile((Difficulty)d)->barrier_hp <= difficulty_profile((Difficulty)(d - 1))->barrier_hp);
     }
 }
 
@@ -684,6 +771,7 @@ int main(void)
     test_late_waves();
     test_cheats();
     test_hazards();
+    test_barriers();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

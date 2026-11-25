@@ -44,6 +44,8 @@ typedef enum EventType {
     EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed, 2 if a bomb or blast */
     EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */
     EVT_BLAST,           /* something exploded on the ground; value = 0 Splitling, 1 bomb */
+    EVT_BARRIER_HIT,     /* a shot hit a barrier segment; value = 0 player shot, 1 enemy shot */
+    EVT_BARRIER_BROKEN,  /* barrier segments destroyed; value = how many */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

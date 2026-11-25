@@ -68,6 +68,8 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_PLAYER_HIT]    = "player_hit",
     [EVT_BOMB_DROPPED]  = "bomb_dropped",
     [EVT_BLAST]         = "blast",
+    [EVT_BARRIER_HIT]   = "barrier_hit",
+    [EVT_BARRIER_BROKEN] = "barrier_broken",
     [EVT_SCORE_CHANGED] = "score_changed",
     [EVT_GAME_OVER]     = "game_over",
 };

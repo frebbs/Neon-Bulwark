@@ -31,6 +31,8 @@ typedef enum SfxId {
     SFX_DIVE,             /* a Diver peels off the formation */
     SFX_BOMB_DROP,        /* a Diver lets go of a bomb */
     SFX_BLAST,            /* a bomb or Splitling explodes on the ground */
+    SFX_BARRIER_HIT,      /* a shot fizzles on a barrier segment */
+    SFX_BARRIER_BREAK,    /* barrier segments shatter */
     SFX_COUNT
 } SfxId;
 

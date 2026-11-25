@@ -26,6 +26,8 @@
 #define HITSTOP_WAVE_CLEAR   6
 
 #define GROUND_Y ((float)GAME_HEIGHT - 50.0f)
+#define BARRIER_Y ((float)GAME_HEIGHT - 260.0f)   /* centre line of the barriers, 150 above the ship */
+#define BOMB_BARRIER_RADIUS 34.0f                 /* a bomb hitting a barrier blows out a chunk this big */
 
 /* Effect colours. Shots are HDR (above 1.0): the brightest things on screen. */
 static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
@@ -40,6 +42,7 @@ static const Color SPARK_PINK   = { 1.0f, 0.3f, 0.8f, 1.0f };
 static const Color BLAST_SPLIT  = { 2.2f, 0.7f, 0.25f, 1.0f };
 static const Color BLAST_BOMB   = { 2.0f, 0.4f, 1.5f, 1.0f };
 static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
+static const Color SPARK_GREEN  = { 0.3f, 1.0f, 0.6f, 1.0f };
 
 /* How long each trail segment lasts, which sets the trail's length. The
  * player's shots are faster, so their trail is kept shorter. */
@@ -117,6 +120,7 @@ static void start_wave(World *w)
     w->wave_shots_missed = 0;
     bullet_pool_clear(&w->player_bullets);
     spawn_formation(w);
+    barriers_reset(&w->barriers, BARRIER_Y, profile(w)->barrier_hp);   /* fresh walls every wave */
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -288,6 +292,17 @@ static void update_hazards(World *w, float dt)
     hazards_update(&w->hazards, dt);
     for (int i = 0; i < BOMB_MAX; i++) {
         Bomb *b = &w->hazards.bombs[i];
+        /* A bomb that hits a barrier blows a chunk out of it and is gone:
+         * the wall took the hit, so no ground blast. damage 0 = just test. */
+        if (b->alive && barriers_hit_box(&w->barriers, b->pos, vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE), 0) != NULL) {
+            int removed = barriers_erase_circle(&w->barriers, b->pos, BOMB_BARRIER_RADIUS);
+            particles_sparks(&w->particles, b->pos, SPARK_PINK, 14, 0.0f);
+            particles_sparks(&w->particles, b->pos, SPARK_GREEN, 10, 0.0f);
+            emit(w, EVT_BARRIER_BROKEN, removed, b->pos.x);
+            add_trauma(w, 0.2f);
+            b->alive = false;
+            continue;
+        }
         if (b->alive && b->pos.y >= GROUND_Y - 6.0f) {
             b->alive = false;
             ground_blast(w, b->pos.x, BLAST_BOMB, 1);
@@ -356,6 +371,33 @@ static void update_player_bullets(World *w, float dt)
  * Collisions
  * --------------------------------------------------------------------------- */
 
+/* Sparks and events for a shot hitting barrier segment 'seg'. 'who' is the
+ * EVT_BARRIER_HIT value: 0 = player shot, 1 = enemy shot. */
+static void barrier_hit_effects(World *w, const BarrierSegment *seg, int who)
+{
+    particles_sparks(&w->particles, seg->pos, SPARK_GREEN, seg->hp > 0 ? 5 : 12, who == 0 ? 1.0f : -1.0f);
+    emit(w, EVT_BARRIER_HIT, who, seg->pos.x);
+    if (seg->hp == 0) {
+        emit(w, EVT_BARRIER_BROKEN, 1, seg->pos.x);
+    }
+}
+
+/* Invaders erase the barrier segments they touch: Divers and Splitlings
+ * crashing through, or the whole formation marching down onto them. */
+static void erase_barriers_under_enemies(World *w)
+{
+    for (int k = 0; k < FORMATION_CAPACITY; k++) {
+        const Enemy *e = &w->formation.enemies[k];
+        if (!e->alive) continue;
+        Vec2 pos = formation_enemy_pos(&w->formation, e);
+        int removed = barriers_erase_box(&w->barriers, pos, enemy_hit_size(e->type));
+        if (removed > 0) {
+            particles_sparks(&w->particles, pos, SPARK_GREEN, 4 * removed, 0.0f);
+            emit(w, EVT_BARRIER_BROKEN, removed, pos.x);
+        }
+    }
+}
+
 static void collide_player_bullets(World *w)
 {
     const Vec2 bullet_size = vec2(BULLET_HIT_W, BULLET_HIT_H);
@@ -381,6 +423,14 @@ static void collide_player_bullets(World *w)
             }
         }
         if (!b->alive) continue;
+
+        /* Barriers stop the player's shots too (one shot, one segment hit). */
+        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1);
+        if (seg != NULL) {
+            barrier_hit_effects(w, seg, 0);
+            b->alive = false;
+            continue;
+        }
 
         /* ...and bombs, which then burst harmlessly in the air. */
         const Vec2 bomb_size = vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE);
@@ -442,6 +492,12 @@ static bool collide_enemy_bullets(World *w)
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->enemy_bullets.items[i];
         if (!b->alive) continue;
+        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1);
+        if (seg != NULL) {                  /* the barrier took it */
+            barrier_hit_effects(w, seg, 1);
+            b->alive = false;
+            continue;
+        }
         if (b->pos.y > GROUND_Y) {          /* bullets fizzle at the ground line */
             particles_sparks(&w->particles, vec2(b->pos.x, GROUND_Y), SPARK_ORANGE, 6, -1.0f);
             emit(w, EVT_BULLET_FIZZLE, 0, b->pos.x);
@@ -576,6 +632,7 @@ void world_update(World *w, const Input *input, float dt)
      * during game over). Updating them first means particles spawned
      * below start moving on the NEXT tick, from exactly where they spawned. */
     particles_update(&w->particles, dt);
+    barriers_update(&w->barriers, dt);
 
     switch (w->phase) {
     case PHASE_WAVE_INTRO:
@@ -603,6 +660,7 @@ void world_update(World *w, const Input *input, float dt)
         emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, ENEMY_TRAIL_LIFE);
 
         collide_player_bullets(w);
+        erase_barriers_under_enemies(w);
 
         if (w->formation.alive_count == 0) {
             GameEvent cleared = make_event(w, EVT_WAVE_CLEARED, 0, CENTER_X);
@@ -788,6 +846,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
     neon_line(r, vec2(0.0f, GROUND_Y), vec2((float)GAME_WIDTH, GROUND_Y), 3.0f, ground);
 
+    barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
     formation_draw(&w->formation, r, art, alpha);
     hazards_draw(&w->hazards, r, alpha, w->tick);

@@ -29,6 +29,7 @@
 #include "game/formation.h"
 #include "game/particle.h"
 #include "game/hazard.h"
+#include "game/barrier.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "core/events.h"
@@ -50,6 +51,7 @@ typedef struct World {
     BulletPool enemy_bullets;
     Formation  formation;
     Hazards    hazards;          /* Diver bombs and ground blasts */
+    Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
     Rng        rng;              /* gameplay randomness */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 

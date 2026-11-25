@@ -27,6 +27,8 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
      * sends EVT_BLAST, and that one is heard. */
     [EVT_BOMB_DROPPED]  = { true, SFX_BOMB_DROP,      0.7f },
     [EVT_BLAST]         = { true, SFX_BLAST,          1.0f },
+    [EVT_BARRIER_HIT]   = { true, SFX_BARRIER_HIT,    0.8f },
+    [EVT_BARRIER_BROKEN] = { true, SFX_BARRIER_BREAK, 0.9f },
     [EVT_SHOT_CLASH]    = { true, SFX_BULLET_CLASH,   0.9f },
     [EVT_BULLET_FIZZLE] = { true, SFX_GROUND_FIZZLE,  0.6f },
     [EVT_PLAYER_HIT]    = { true, SFX_PLAYER_EXPLODE, 1.0f },

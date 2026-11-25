@@ -188,6 +188,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Event bus (M6): gameplay emits events into a per-tick queue in the World; the App dispatches them to listeners (sounds, achievements). Every event carries a snapshot of wave, lives, score and difficulty.
 - Variety (M7): four new enemy types (Diver, Shielded, Splitter, Gunner), segmented neon barriers as cover, a boss every 4th wave (4, 8, 12...), generated sprites for the new enemies and the boss (vector shapes as fallbacks). Built in stages: enemies -> barriers -> boss -> sprites, with a playtest after each.
 - Ground danger (added after the stage-1 playtest): Splitlings explode where they land and diving Divers drop bombs; the blast size and bombs per dive are set per difficulty, and a warning bar on the ground shows each blast's reach so it stays fair.
+- Barriers (M7 stage 2): four segmented neon walls, rebuilt every wave, toughness set per difficulty; both sides' shots wear them down, bombs blow chunks out, invaders erase them.
 - Dev cheats (M7): infinite lives (F9) and wave skip (F10) in Debug builds only, so later waves and the boss can be playtested. Cheated games never count for the hi-score or achievements.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 

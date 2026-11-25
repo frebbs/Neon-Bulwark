@@ -125,6 +125,23 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_NOISE, .freq_start = 1500, .freq_end = 200, .duration = 0.45f,
           .attack = 0.002f, .decay_power = 1.4f, .volume = 0.3f,
           .filter_start = 0.6f, .filter_end = 0.15f } } },
+    /* Barrier hit: a tiny electric "tsk", quiet because it happens a lot. */
+    [SFX_BARRIER_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 1800, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 1.5f, .volume = 0.08f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.4f },
+        { .wave = WAVE_NOISE, .freq_start = 7000, .freq_end = 4000, .duration = 0.04f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
+          .filter_start = 0.6f, .filter_end = 0.5f } } },
+    /* Barrier break: a crackle of noise falling away, with a dropping tone,
+     * like a glass tube shattering. */
+    [SFX_BARRIER_BREAK] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 4000, .freq_end = 600, .duration = 0.22f,
+          .attack = 0.001f, .decay_power = 1.3f, .volume = 0.18f,
+          .filter_start = 0.7f, .filter_end = 0.2f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 600, .freq_end = 200, .duration = 0.2f,
+          .attack = 0.001f, .decay_power = 1.2f, .volume = 0.14f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -248,6 +265,8 @@ const char *sfx_name(SfxId id)
         [SFX_DIVE]           = "dive",
         [SFX_BOMB_DROP]      = "bomb_drop",
         [SFX_BLAST]          = "blast",
+        [SFX_BARRIER_HIT]    = "barrier_hit",
+        [SFX_BARRIER_BREAK]  = "barrier_break",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }
