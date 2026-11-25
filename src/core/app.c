@@ -38,6 +38,43 @@ static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
 };
 
+/* Which monitor to open on. Normally 0 ("let the desktop decide", which on
+ * KDE means the monitor under the mouse). Setting the environment variable
+ * NEON_DISPLAY picks one instead, either by number (1 = the first monitor
+ * SDL lists) or by part of its name (on Wayland that's the monitor's model
+ * and serial number, e.g. "ABC1234567"). Useful for test runs that
+ * shouldn't pop up on the screen you're working on. All monitors are logged
+ * so you can see the names and numbers. */
+static SDL_DisplayID pick_display(void)
+{
+    int count = 0;
+    /* SDL_GetDisplays returns a NEW array that WE own: free it with SDL_free. */
+    SDL_DisplayID *displays = SDL_GetDisplays(&count);
+    if (displays == NULL) {
+        return 0;
+    }
+    const char *want = SDL_getenv("NEON_DISPLAY");   /* borrowed: owned by the environment */
+    SDL_DisplayID chosen = 0;
+    for (int i = 0; i < count; i++) {
+        const char *name = SDL_GetDisplayName(displays[i]);
+        SDL_Rect bounds = {0};
+        SDL_GetDisplayBounds(displays[i], &bounds);
+        SDL_Log("Display %d: %s (%dx%d at %d,%d)", i + 1, name ? name : "?", bounds.w, bounds.h, bounds.x, bounds.y);
+        if (want != NULL && chosen == 0) {
+            bool by_number = SDL_atoi(want) == i + 1;
+            bool by_name   = name != NULL && SDL_strstr(name, want) != NULL;
+            if (by_number || by_name) {
+                chosen = displays[i];
+            }
+        }
+    }
+    SDL_free(displays);
+    if (want != NULL) {
+        SDL_Log(chosen ? "NEON_DISPLAY=%s: using it" : "NEON_DISPLAY=%s: no such display, ignored", want);
+    }
+    return chosen;
+}
+
 bool app_init(App *app, const char *title)
 {
     /* Start from a known state. 'memset' writes zero into every byte of the
@@ -56,9 +93,22 @@ bool app_init(App *app, const char *title)
     }
 
     /* Open a window at half the logical size, so it fits on any desktop.
-     * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens. */
-    app->window = SDL_CreateWindow(title, GAME_WIDTH / 2, GAME_HEIGHT / 2,
-                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+     * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens.
+     * The window is created from a property set (SDL's "named arguments") so
+     * it can be placed on a chosen monitor: see pick_display(). */
+    app->display = pick_display();
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, GAME_WIDTH / 2);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, GAME_HEIGHT / 2);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+    if (app->display != 0) {
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+    }
+    app->window = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);   /* the window copied what it needed */
     if (app->window == NULL) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
         app_shutdown(app);   /* safe: shutdown checks each pointer for NULL */
@@ -294,6 +344,12 @@ void app_apply_settings(App *app)
 
     /* Only touch the window when the setting actually changed. */
     if (s->fullscreen != app->fullscreen_applied) {
+        if (s->fullscreen && app->display != 0) {
+            /* Make sure fullscreen happens on the chosen monitor: move the
+             * window there first (a no-op if it's already there). */
+            SDL_SetWindowPosition(app->window, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display),
+                                  SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+        }
         if (SDL_SetWindowFullscreen(app->window, s->fullscreen)) {
             app->fullscreen_applied = s->fullscreen;
         } else {

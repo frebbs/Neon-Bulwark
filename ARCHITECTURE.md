@@ -52,7 +52,7 @@ src/
     world.h/.c              game rules: phase state machine, collisions, score, waves
     player.h/.c             ship movement, auto-fire, invulnerability blink, life icon
     bullet.h/.c             fixed-size bullet pool (used for player AND enemy bullets)
-    particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings + effect recipes
+    particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings, round flash glows (renderer_glow) + effect recipes
     formation.h/.c          enemy grid + 24 spare slots: movement, enemy states (formation / diving / returning /
                             free), dives, splitting, shield hits, per-wave row layouts, vector drawing of 8 types
     hud.h/.c                score / hi-score / wave / lives, phase banners
@@ -206,7 +206,7 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 | Object | Lives in | Owner | Created / destroyed by |
 |---|---|---|---|
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
-| `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
+| `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` (window created from a property set; `NEON_DISPLAY` env var picks the monitor via `pick_display`, whose `SDL_GetDisplays` array is freed right away) |
 | `SaveData`, `StateStack`, the four `Menu`s | embedded in App | App | `app_init` (save loaded) / written in `app_shutdown` |
 | `EventBus` (listener list with BORROWED ctx pointers to `app->audio`, `app->achievements`) | embedded in App | App | `app_init` (subscribed) / nothing to free |
 | `Achievements` (defs, progress, pending; ~6 KB, strings copied in), `Toast` | embedded in App | App | `app_init` (data file + progress read; the file buffer from `SDL_LoadFile` is freed right after parsing) / progress written in `app_shutdown` |

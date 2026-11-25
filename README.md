@@ -47,6 +47,13 @@ window focus pauses the game. Settings and the hi-score per difficulty are saved
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to
 `achievements.cfg` in the same folder (readable text files; delete them to reset).
 
+### Choosing the monitor
+
+On a multi-monitor desktop the game opens where the desktop puts it (on KDE, the monitor under
+the mouse). To pick one, set `NEON_DISPLAY` to a monitor number (the game logs the list at
+start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_invaders` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
+also goes to that monitor.
+
 ## Achievements
 
 Achievements are defined in [data/achievements.txt](data/achievements.txt) (name, description,

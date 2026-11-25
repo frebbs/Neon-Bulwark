@@ -123,6 +123,14 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
             renderer_line(r, vec2_sub(pos, half), vec2_add(pos, half), p->size, c);
             break;
         }
+        case PARTICLE_FLASH: {
+            /* A round glow that swells a little as it fades. It used to be a
+             * square DOT, which showed as a hard white box, worst during the
+             * hit-stop freeze when it stayed full size for 8 ticks. */
+            float radius = p->size * 0.5f * (1.0f + 0.5f * t);
+            renderer_glow(r, pos, radius, c);
+            break;
+        }
         case PARTICLE_RING: {
             enum { SIDES = 20 };
             Vec2 pts[SIDES];   /* a small array on the stack, gone when this block ends */
@@ -167,7 +175,7 @@ static Color whiten(Color c, float amount)
 
 static void spawn_flash(ParticleSystem *ps, Vec2 pos, Color color, float size, float life)
 {
-    Particle *p = particle_spawn(ps, PARTICLE_DOT, pos);
+    Particle *p = particle_spawn(ps, PARTICLE_FLASH, pos);
     if (p == NULL) return;
     p->color = color_scale(whiten(color, 0.6f), 3.0f);
     p->size  = size;

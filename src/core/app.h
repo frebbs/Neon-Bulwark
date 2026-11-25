@@ -50,6 +50,7 @@ typedef struct App {
     SaveData       save;
     char           save_path[1024];
     bool           fullscreen_applied;   /* the fullscreen state the window is in */
+    SDL_DisplayID  display;              /* monitor chosen with NEON_DISPLAY, 0 = the desktop's choice */
     bool           dev_infinite_lives;   /* F9 dev cheat (Debug builds only); survives new games */
 
     /* The event bus: after every tick the World's events go to these
