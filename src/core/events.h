@@ -42,7 +42,8 @@ typedef enum EventType {
     EVT_ENEMY_CRASHED,   /* a flying enemy crashed into a barrier or the ship; value = EnemyType. NOT a kill:
                           * no points, no kill achievements. A Diver survives and flies back to its slot;
                           * a Splitling is gone (EVT_ENEMY_ESCAPED is sent for it too). */
-    EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot (value 0) or a bomb (value 1) */
+    EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
+    EVT_BOMB_SHOT,       /* a player shot destroyed a Diver bomb in the air (NOT a shot clash) */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
     EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed, 2 if a bomb or blast */
     EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */

@@ -10,8 +10,9 @@
 
 #define FLASH_TIME 0.12f
 
-/* The wall's outline: '#' = segment, '.' = empty. The bottom row has a gap
- * in the middle, an "arch" the player can shoot out of from underneath.
+/* The wall's outline: '#' = segment, '.' = empty. The gap in the middle of
+ * the bottom row is only the look of an arch: the full row above it still
+ * blocks shots, so there's no firing port through the wall.
  * Each string is one row, top first; static const, so it lives in read-only
  * memory and costs nothing per wall. */
 static const char *const SHAPE[BARRIER_ROWS] = {

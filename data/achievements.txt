@@ -104,6 +104,6 @@ min_difficulty = insane
 
 [marathon]
 name  = MARATHON
-desc  = PLAY 25 GAMES
+desc  = FINISH 25 GAMES
 event = game_over
 count = 25

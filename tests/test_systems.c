@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 #include "systems/save.h"
 #include "ui/menu.h"
+#include "core/paths.h"
 
 static int g_failures = 0;
 
@@ -92,7 +93,7 @@ static void test_save_tolerant(void)
 static void test_save_file(void)
 {
     char path[1024];
-    SDL_snprintf(path, sizeof path, "%stest_save.cfg", SDL_GetBasePath());
+    CHECK(asset_path(path, sizeof path, "test_save.cfg"));
     SDL_RemovePath(path);   /* left over from an earlier run? */
 
     SaveData loaded;

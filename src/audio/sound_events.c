@@ -31,6 +31,7 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_BARRIER_HIT]   = { true, SFX_BARRIER_HIT,    0.8f },
     [EVT_BARRIER_BROKEN] = { true, SFX_BARRIER_BREAK, 0.9f },
     [EVT_SHOT_CLASH]    = { true, SFX_BULLET_CLASH,   0.9f },
+    [EVT_BOMB_SHOT]     = { true, SFX_BULLET_CLASH,   1.0f },
     [EVT_BULLET_FIZZLE] = { true, SFX_GROUND_FIZZLE,  0.6f },
     [EVT_PLAYER_HIT]    = { true, SFX_PLAYER_EXPLODE, 1.0f },
     [EVT_WAVE_STARTED]  = { true, SFX_WAVE_START,     0.8f },

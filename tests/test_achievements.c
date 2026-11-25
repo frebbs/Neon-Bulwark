@@ -14,6 +14,7 @@
 #include "core/events.h"
 #include "game/world.h"
 #include "systems/achievements.h"
+#include "core/paths.h"
 
 static int g_failures = 0;
 
@@ -92,6 +93,21 @@ static void test_sound_mapping(void)
     CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_WAVE_START);
     e = ev(EVT_SCORE_CHANGED);
     CHECK(!sound_for_event(&e, &id, &vol, &pan));   /* silent */
+    /* M7 events. */
+    e = ev(EVT_ENEMY_CRASHED);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_ENEMY_EXPLODE);
+    e = ev(EVT_BARRIER_HIT);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_BARRIER_HIT);
+    e = ev(EVT_BARRIER_BROKEN);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_BARRIER_BREAK);
+    e = ev(EVT_BLAST);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_BLAST);
+    e = ev(EVT_BOMB_DROPPED);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_BOMB_DROP);
+    e = ev(EVT_BOMB_SHOT);
+    CHECK(sound_for_event(&e, &id, &vol, &pan) && id == SFX_BULLET_CLASH);
+    e = ev(EVT_ENEMY_ESCAPED);
+    CHECK(!sound_for_event(&e, &id, &vol, &pan));   /* silent: its blast or crash is heard */
 }
 
 /* ---------------------------------------------------------------------------
@@ -226,7 +242,7 @@ static void test_progress_round_trip(void)
 
     /* Real file write + read, next to the test binary. */
     char path[1024];
-    SDL_snprintf(path, sizeof path, "%stest_achievements.cfg", SDL_GetBasePath());
+    CHECK(asset_path(path, sizeof path, "test_achievements.cfg"));
     CHECK(achievements_write_progress(&a, path));
     CHECK(!a.dirty);
     Achievements c;
@@ -242,7 +258,7 @@ static void test_progress_round_trip(void)
 static void test_real_data_file(void)
 {
     char path[1024];
-    SDL_snprintf(path, sizeof path, "%sdata/achievements.txt", SDL_GetBasePath());
+    CHECK(asset_path(path, sizeof path, "data/achievements.txt"));
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
     CHECK(a.count == 15);
@@ -250,6 +266,19 @@ static void test_real_data_file(void)
         CHECK(a.defs[i].desc[0] != '\0');
     }
     CHECK(achievements_find(&a, "first_blood") == 0);
+
+    /* "Bullet Ballet" is about enemy SHOTS: shooting Diver bombs (their own
+     * event, EVT_BOMB_SHOT) must not count, a real shot clash must. */
+    int ballet = achievements_find(&a, "bullet_ballet");
+    CHECK(ballet >= 0);
+    if (ballet >= 0) {
+        GameEvent start = ev(EVT_GAME_STARTED), bomb = ev(EVT_BOMB_SHOT), clash = ev(EVT_SHOT_CLASH);
+        achievements_on_event(&a, &start);
+        for (int i = 0; i < 20; i++) achievements_on_event(&a, &bomb);
+        CHECK(a.progress[ballet] == 0 && !a.unlocked[ballet]);
+        achievements_on_event(&a, &clash);
+        CHECK(a.progress[ballet] == 1);
+    }
 }
 
 /* A headless bot game with the real definitions, dispatched through a
@@ -257,7 +286,7 @@ static void test_real_data_file(void)
 static void test_bot_session(void)
 {
     char path[1024];
-    SDL_snprintf(path, sizeof path, "%sdata/achievements.txt", SDL_GetBasePath());
+    CHECK(asset_path(path, sizeof path, "data/achievements.txt"));
     static Achievements a;   /* static: keep the ~6 KB off the stack */
     achievements_load_defs(&a, path);
     EventBus bus;

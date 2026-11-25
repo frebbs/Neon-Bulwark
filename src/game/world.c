@@ -1,6 +1,7 @@
 /* =============================================================================
  * game/world.c: game rules: phases, collisions, scoring, waves
  *
+ * Drawing the World lives in world_draw.c: this file only changes it.
  * The rules change the World and EMIT events (core/events.h) for whatever
  * happened. They never play sounds or touch achievements: the App hands the
  * events to its listeners after each tick.
@@ -10,8 +11,6 @@
 
 #include <string.h>
 #include "core/config.h"
-#include "game/hud.h"
-#include "render/neon.h"
 
 #define WAVE_INTRO_TIME     1.8f
 #define PLAYER_DEAD_TIME    1.6f
@@ -19,19 +18,13 @@
 #define WAVE_CLEAR_BONUS    100      /* x wave number */
 
 /* Screen shake and hit-stop. */
-#define SHAKE_MAX_OFFSET    18.0f    /* logical units, at full trauma */
-#define NEBULA_BRIGHTNESS    0.65f    /* the nebula image is multiplied by this */
 #define TRAUMA_DECAY         1.6f    /* trauma lost per second */
 #define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
 #define HITSTOP_WAVE_CLEAR   6
 
-#define GROUND_Y ((float)GAME_HEIGHT - 50.0f)
-#define BARRIER_Y ((float)GAME_HEIGHT - 260.0f)   /* centre line of the barriers, 150 above the ship */
 #define BOMB_BARRIER_RADIUS 34.0f                 /* a bomb hitting a barrier blows out a chunk this big */
 
-/* Effect colours. Shots are HDR (above 1.0): the brightest things on screen. */
-static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
-static const Color ENEMY_SHOT   = { 2.4f, 1.2f, 0.4f, 1.0f };
+/* Effect colours (particles). The shot colours are in world_draw.c. */
 static const Color PLAYER_TRAIL = { 0.4f, 1.1f, 1.0f, 0.8f };
 static const Color ENEMY_TRAIL  = { 1.1f, 0.45f, 0.12f, 0.8f };
 static const Color SPARK_ORANGE = { 1.0f, 0.6f, 0.2f, 1.0f };
@@ -41,7 +34,6 @@ static const Color SPARK_PINK   = { 1.0f, 0.3f, 0.8f, 1.0f };
  * bombs hot pink (the bomb's own colour). */
 static const Color BLAST_SPLIT  = { 2.2f, 0.7f, 0.25f, 1.0f };
 static const Color BLAST_BOMB   = { 2.0f, 0.4f, 1.5f, 1.0f };
-static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 static const Color SPARK_GREEN  = { 0.3f, 1.0f, 0.6f, 1.0f };
 
 /* How long each trail segment lasts, which sets the trail's length. The
@@ -91,6 +83,14 @@ static void set_phase(World *w, WorldPhase phase)
 {
     w->phase      = phase;
     w->phase_time = 0.0f;
+    if (phase == PHASE_GAME_OVER) {
+        /* Shots and hazards aren't updated on the game-over screen, so a
+         * bullet, a falling bomb or a growing blast would hang there frozen
+         * behind the banner: remove them. (Particles keep playing out.) */
+        hazards_clear(&w->hazards);
+        bullet_pool_clear(&w->player_bullets);
+        bullet_pool_clear(&w->enemy_bullets);
+    }
 }
 
 /* The difficulty profile for this session (a pointer into a static table). */
@@ -120,7 +120,7 @@ static void start_wave(World *w)
     w->wave_shots_missed = 0;
     bullet_pool_clear(&w->player_bullets);
     spawn_formation(w);
-    barriers_reset(&w->barriers, BARRIER_Y, profile(w)->barrier_hp);   /* fresh walls every wave */
+    barriers_reset(&w->barriers, WORLD_BARRIER_Y, profile(w)->barrier_hp);   /* fresh walls every wave */
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
@@ -151,12 +151,21 @@ static void add_score(World *w, int points)
 
 void world_init(World *w, Uint64 seed, Difficulty difficulty)
 {
+    world_init_with_cheats(w, seed, difficulty, false);
+}
+
+void world_init_with_cheats(World *w, Uint64 seed, Difficulty difficulty, bool infinite_lives)
+{
     memset(w, 0, sizeof *w);
     /* Store a valid value even if 'difficulty' was out of range. */
     w->difficulty = (difficulty >= 0 && difficulty < DIFFICULTY_COUNT) ? difficulty : DIFFICULTY_NORMAL;
     w->shake_strength = 1.0f;
     rng_seed(&w->rng, seed, 1);
     particles_init(&w->particles, seed);
+    /* The cheat switch must be set BEFORE start_new_game: that's where the
+     * "game started" and "wave 1" events are emitted, and each event copies
+     * w->cheated at that moment. Set afterwards, they'd say "not cheated". */
+    w->cheat_infinite_lives = infinite_lives;
     start_new_game(w);
 }
 
@@ -276,14 +285,19 @@ static void update_diver_bombs(World *w, float dt)
 }
 
 /* Something hit the ground: start a blast there (the World owns the radius,
- * which depends on the difficulty). */
-static void ground_blast(World *w, float x, Color color, int what)
+ * which depends on the difficulty). If the blast pool is full there is no
+ * dangerous dome, so there's no flash, sound or shake either: what you see
+ * and hear is always exactly what can hurt you. Returns whether it went off. */
+static bool ground_blast(World *w, float x, Color color, int what)
 {
-    Vec2 at = vec2(x, GROUND_Y);
-    hazards_add_blast(&w->hazards, at, profile(w)->blast_radius, color);
+    Vec2 at = vec2(x, WORLD_GROUND_Y);
+    if (hazards_add_blast(&w->hazards, at, profile(w)->blast_radius, color) == NULL) {
+        return false;   /* pool full (very rare): this one fizzles silently */
+    }
     particles_sparks(&w->particles, at, color, 16, -1.0f);
     emit(w, EVT_BLAST, what, x);
     add_trauma(w, 0.3f);
+    return true;
 }
 
 /* Moves bombs and blasts; bombs that reach the ground go off. */
@@ -303,7 +317,7 @@ static void update_hazards(World *w, float dt)
             b->alive = false;
             continue;
         }
-        if (b->alive && b->pos.y >= GROUND_Y - 6.0f) {
+        if (b->alive && b->pos.y >= WORLD_GROUND_Y - 6.0f) {
             b->alive = false;
             ground_blast(w, b->pos.x, BLAST_BOMB, 1);
         }
@@ -461,7 +475,7 @@ static void collide_player_bullets(World *w)
             Bomb *bomb = &w->hazards.bombs[j];
             if (bomb->alive && aabb_overlap(b->pos, bullet_size, bomb->pos, bomb_size)) {
                 particles_sparks(&w->particles, bomb->pos, SPARK_PINK, 12, 0.0f);
-                emit(w, EVT_SHOT_CLASH, 1, bomb->pos.x);
+                emit(w, EVT_BOMB_SHOT, 0, bomb->pos.x);   /* its own event: "Bullet Ballet" counts enemy SHOTS only */
                 add_trauma(w, 0.12f);
                 b->alive    = false;
                 bomb->alive = false;
@@ -521,8 +535,8 @@ static bool collide_enemy_bullets(World *w)
             b->alive = false;
             continue;
         }
-        if (b->pos.y > GROUND_Y) {          /* bullets fizzle at the ground line */
-            particles_sparks(&w->particles, vec2(b->pos.x, GROUND_Y), SPARK_ORANGE, 6, -1.0f);
+        if (b->pos.y > WORLD_GROUND_Y) {          /* bullets fizzle at the ground line */
+            particles_sparks(&w->particles, vec2(b->pos.x, WORLD_GROUND_Y), SPARK_ORANGE, 6, -1.0f);
             emit(w, EVT_BULLET_FIZZLE, 0, b->pos.x);
             b->alive = false;
             continue;
@@ -541,7 +555,7 @@ static void ground_free_enemies(World *w)
 {
     for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
-        if (e->alive && e->pos.y > GROUND_Y - 10.0f) {
+        if (e->alive && e->pos.y > WORLD_GROUND_Y - 10.0f) {
             emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
             formation_kill(&w->formation, e);
             ground_blast(w, e->pos.x, BLAST_SPLIT, 0);
@@ -743,147 +757,4 @@ void world_update(World *w, const Input *input, float dt)
         }
         break;
     }
-}
-
-/* ---------------------------------------------------------------------------
- * Drawing
- * --------------------------------------------------------------------------- */
-
-/* A tiny integer hash: turns 0, 1, 2... into well-scrambled numbers. We use it
- * to place background stars "randomly" but identically every frame, with
- * nothing stored. Unsigned maths wraps around on overflow, which is well
- * defined in C (signed overflow is not). */
-static Uint32 hash_u32(Uint32 x)
-{
-    x ^= x >> 16;  x *= 0x7feb352dU;
-    x ^= x >> 15;  x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
-
-static void draw_starfield(Renderer *r, Uint64 tick)
-{
-    enum { STAR_COUNT = 160 };
-    for (Uint32 i = 0; i < STAR_COUNT; i++) {
-        Uint32 h = hash_u32(i + 1);
-        float x = (float)(h % GAME_WIDTH);
-        float y = (float)((h / GAME_WIDTH) % GAME_HEIGHT);
-        float size = 1.5f + (float)(h % 3);
-        /* Slow twinkle: each star has its own phase. */
-        float twinkle = 0.55f + 0.45f * SDL_sinf((float)tick * 0.03f + (float)(h % 628) * 0.01f);
-        Color c = { 0.7f, 0.75f, 1.0f, 0.35f + 0.5f * twinkle };
-        renderer_rect(r, vec2(x, y), size, size, c);
-    }
-}
-
-/* The screen-shake offset for this frame. Two sine waves per axis at
- * unrelated frequencies give a jittery, non-repeating wobble; using the
- * tick counter (not a random number) keeps it smooth between frames and
- * means drawing never changes any game state. */
-static Vec2 shake_offset(const World *w, float alpha)
-{
-    float amount = w->trauma * w->trauma * SHAKE_MAX_OFFSET * w->shake_strength;
-    if (amount <= 0.0f) {
-        return vec2(0.0f, 0.0f);
-    }
-    float t = ((float)w->tick + alpha) * GAME_TICK_DT;
-    float x = SDL_sinf(t * 47.0f) + 0.5f * SDL_sinf(t * 93.0f + 1.3f);
-    float y = SDL_sinf(t * 53.0f + 2.1f) + 0.5f * SDL_sinf(t * 101.0f + 0.7f);
-    return vec2(x * amount / 1.5f, y * amount / 1.5f);
-}
-
-/* Space colour and nebula: the far background, never shaken. */
-static void draw_space(Renderer *r, const Art *art)
-{
-    /* Background of the play area (the letterbox bars outside it stay
-     * black). It's drawn unshaken, so its edges never show. */
-    const Color space = { 0.02f, 0.01f, 0.06f, 1.0f };
-    renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
-                  (float)GAME_WIDTH, (float)GAME_HEIGHT, space);
-
-    /* Generated nebula layer, also unshaken (it's "far away"). It's dimmed
-     * so it stays a backdrop and doesn't trigger the bloom. */
-    const Texture *nebula = art_get(art, ART_NEBULA);
-    if (nebula != NULL) {
-        const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, 1.0f };
-        renderer_sprite(r, nebula, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
-                        (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
-    }
-}
-
-void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
-{
-    draw_space(r, art);
-    draw_starfield(r, tick);
-}
-
-/* A warning on the ground under every falling bomb and Splitling, as wide
- * as the blast it will make, brightening as it gets closer. What you see
- * is exactly the danger zone, which keeps the blasts fair. */
-static void draw_danger_marks(const World *w, Renderer *r)
-{
-    const float warn_height = 450.0f;   /* start warning this far above the ground */
-    const float radius = profile(w)->blast_radius;
-    for (int i = 0; i < BOMB_MAX + FORMATION_EXTRA; i++) {
-        float x, y;
-        if (i < BOMB_MAX) {
-            const Bomb *b = &w->hazards.bombs[i];
-            if (!b->alive) continue;
-            x = b->pos.x;  y = b->pos.y;
-        } else {
-            const Enemy *e = &w->formation.enemies[FORMATION_MAX + (i - BOMB_MAX)];
-            if (!e->alive || e->type != ENEMY_SPLITLING) continue;
-            x = e->pos.x;  y = e->pos.y;
-        }
-        float closeness = 1.0f - (GROUND_Y - y) / warn_height;   /* 0 far .. 1 landing */
-        if (closeness <= 0.0f) continue;
-        Color c = DANGER_MARK;
-        c.a = 0.25f + 0.75f * clampf(closeness, 0.0f, 1.0f);
-        /* A bar just below the ground line, with an upward tick at each end
-         * marking the edge of the blast. */
-        const float y0 = GROUND_Y + 10.0f;
-        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
-        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
-        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
-    }
-}
-
-void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
-{
-    /* During hit-stop nothing moves, so draw exactly at the current
-     * positions (interpolating would make frozen objects wobble). */
-    if (w->hitstop_ticks > 0) {
-        alpha = 1.0f;
-    }
-
-    draw_space(r, art);
-
-    /* Everything in the game world shakes... */
-    renderer_set_offset(r, shake_offset(w, alpha));
-
-    draw_starfield(r, w->tick);
-
-    /* Neon "ground" line under the player. */
-    const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
-    neon_line(r, vec2(0.0f, GROUND_Y), vec2((float)GAME_WIDTH, GROUND_Y), 3.0f, ground);
-
-    barriers_draw(&w->barriers, r, w->tick);
-    draw_danger_marks(w, r);
-    formation_draw(&w->formation, r, art, alpha);
-    hazards_draw(&w->hazards, r, alpha, w->tick);
-
-    bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
-    bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
-
-    /* The ship is hidden while dead; its explosion is made of particles. */
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
-        player_draw(&w->player, r, art, alpha);
-    }
-
-    /* Particles on top of everything except the HUD. */
-    particles_draw(&w->particles, r, alpha);
-
-    /* ...but the HUD stays still, so the score is always readable. */
-    renderer_set_offset(r, vec2(0.0f, 0.0f));
-    hud_draw(w, r, art);
 }

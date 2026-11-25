@@ -65,6 +65,7 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_ENEMY_ESCAPED] = "enemy_escaped",
     [EVT_ENEMY_CRASHED] = "enemy_crashed",
     [EVT_SHOT_CLASH]    = "shot_clash",
+    [EVT_BOMB_SHOT]     = "bomb_shot",
     [EVT_BULLET_FIZZLE] = "bullet_fizzle",
     [EVT_PLAYER_HIT]    = "player_hit",
     [EVT_BOMB_DROPPED]  = "bomb_dropped",
@@ -83,7 +84,9 @@ const char *event_type_name(EventType type)
 EventType event_type_from_name(const char *name)
 {
     for (int i = 0; i < EVT_COUNT; i++) {
-        if (SDL_strcmp(name, EVENT_NAMES[i]) == 0) {
+        /* An event added to the enum but not to EVENT_NAMES has a NULL name:
+         * skip it instead of handing NULL to strcmp (a crash). */
+        if (EVENT_NAMES[i] != NULL && SDL_strcmp(name, EVENT_NAMES[i]) == 0) {
             return (EventType)i;
         }
     }

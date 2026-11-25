@@ -22,6 +22,7 @@
 #include "core/config.h"
 #include "audio/sound_events.h"
 #include "systems/kvfile.h"
+#include "core/paths.h"
 
 /* 'static' on a function means it's PRIVATE to this .c file. Other files
  * can't call it, and the name can't clash with a function elsewhere. Make
@@ -159,8 +160,9 @@ bool app_init(App *app, const char *title)
      * the data file there are simply no achievements. */
     {
         char defs_path[1024];
-        SDL_snprintf(defs_path, sizeof defs_path, "%sdata/achievements.txt", SDL_GetBasePath());
-        achievements_load_defs(&app->achievements, defs_path);
+        if (asset_path(defs_path, sizeof defs_path, "data/achievements.txt")) {
+            achievements_load_defs(&app->achievements, defs_path);
+        }
         if (kv_pref_path("achievements.cfg", app->achievements_path, sizeof app->achievements_path)) {
             achievements_read_progress(&app->achievements, app->achievements_path);
         } else {
@@ -370,7 +372,10 @@ void app_start_game(App *app)
     Difficulty d = (Difficulty)app->save.settings.difficulty;
     /* A new seed every game, from the clock. A fixed seed would replay the
      * same game (the tests rely on that). */
-    world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d);
+    /* With the F9 dev cheat on, the World is created already cheated, so the
+     * "game started" events dispatched below are marked cheated too. */
+    world_init_with_cheats(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d,
+                           app->dev_infinite_lives);
     app->world.hi_score = app->save.hi_scores[d];
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
@@ -386,7 +391,9 @@ static void save_achievements(App *app)
 void app_record_progress(App *app)
 {
     Difficulty d = app->world.difficulty;
-    if (app->world.hi_score > app->save.hi_scores[d]) {
+    /* A run that used a dev cheat at ANY point never saves a hi-score, even
+     * one reached before the cheat was switched on: the whole run is void. */
+    if (!app->world.cheated && app->world.hi_score > app->save.hi_scores[d]) {
         app->save.hi_scores[d] = app->world.hi_score;
         app_save(app);
     }

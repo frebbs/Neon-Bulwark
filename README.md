@@ -39,8 +39,9 @@ them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 | Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
 | Skip to the next wave | F10 |
 
-A cheated game shows an orange "DEV" line under the hi-score, never raises the hi-score and
-unlocks no achievements.
+A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is never saved, not
+even points scored before the cheat was switched on. Nothing that happens after the cheat is
+switched on counts towards achievements; achievements earned before it are kept.
 
 The game opens on the title screen (start, difficulty, settings, achievements, quit). Losing
 window focus pauses the game. Settings and the hi-score per difficulty are saved to

@@ -2,7 +2,8 @@
  * game/world.h: everything that exists in one play session
  *
  * The World OWNS the player, the bullet pools, the enemy formation, the
- * particle system and the random number generator. They are plain struct members (not pointers), so
+ * particle system, the hazards (bombs and blasts), the barriers and the
+ * random number generator. They are plain struct members (not pointers), so
  * their memory is part of the World itself: no separate allocations,
  * nothing to free.
  *
@@ -21,6 +22,7 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include "core/config.h"   /* GAME_HEIGHT, used by WORLD_GROUND_Y below */
 #include "core/rng.h"
 #include "input/input.h"
 #include "render/renderer.h"
@@ -33,6 +35,11 @@
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "core/events.h"
+
+/* Where things are, vertically. Shared by the rules (world.c), the drawing
+ * (world_draw.c) and the tests. */
+#define WORLD_GROUND_Y  ((float)GAME_HEIGHT - 50.0f)    /* the neon line along the bottom */
+#define WORLD_BARRIER_Y ((float)GAME_HEIGHT - 260.0f)   /* centre line of the barriers, 150 above the ship */
 
 typedef enum WorldPhase {
     PHASE_WAVE_INTRO,
@@ -87,6 +94,10 @@ typedef struct World {
  * game. 'difficulty' picks the DifficultyProfile used for the whole session.
  * hi_score starts at 0: the caller sets it (from the save file) if it has one. */
 void world_init(World *w, Uint64 seed, Difficulty difficulty);
+
+/* The same, with the infinite-lives dev cheat already on (or off) for the
+ * new game, so even its very first events are marked cheated. */
+void world_init_with_cheats(World *w, Uint64 seed, Difficulty difficulty, bool infinite_lives);
 
 /* Developer cheats. Both mark the game as cheated (w->cheated), which stops
  * the hi-score from being raised and makes the achievements ignore events.

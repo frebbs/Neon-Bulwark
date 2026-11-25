@@ -567,15 +567,20 @@ static void test_hazards(void)
     CHECK(blast);
     CHECK(hazards_bomb_count(&w.hazards) == 0);
 
-    /* A bomb hanging above the ship is shot down: a clash (value 1), no blast. */
+    /* A bomb hanging above the ship is shot down: EVT_BOMB_SHOT, no blast.
+     * The invaders hold fire, so no enemy shot can cause a real SHOT_CLASH. */
     world_init(&w, 7, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    bullet_pool_clear(&w.enemy_bullets);
     hazards_drop_bomb(&w.hazards, vec2(w.player.pos.x, 700.0f), vec2(0.0f, 0.0f), 1.0f);
     bool clash = false, bomb_blast = false;
     for (int t = 0; t < GAME_TICK_RATE && !clash; t++) {
         fake_input(&in, t == 0, 0.0f);   /* one press on the first tick */
         world_update(&w, &in, GAME_TICK_DT);
-        clash = saw_event(&w, EVT_SHOT_CLASH, 1);
+        clash = saw_event(&w, EVT_BOMB_SHOT, 0);
+        CHECK(!saw_event(&w, EVT_SHOT_CLASH, 0));   /* a bomb is not an enemy SHOT (Bullet Ballet) */
         bomb_blast = bomb_blast || saw_event(&w, EVT_BLAST, 1);
     }
     CHECK(clash);
@@ -600,6 +605,51 @@ static void test_hazards(void)
     }
     CHECK(landed);
 
+    /* Blast pool full: a landing Splitling makes no blast at all, so no
+     * blast event (no sound, no flash) either. It still leaves play. */
+    world_init(&w, 9, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    for (int i = 0; i < BLAST_MAX; i++) {
+        CHECK(hazards_add_blast(&w.hazards, vec2(60.0f, w.player.pos.y + 60.0f), 5.0f, white) != NULL);
+    }
+    CHECK(hazards_add_blast(&w.hazards, vec2(60.0f, 0.0f), 5.0f, white) == NULL);
+    CHECK(formation_split(&w.formation, vec2(576.0f, w.player.pos.y + 45.0f), parts) == 2);
+    bool escaped = false, phantom = false;
+    for (int t = 0; t < 10; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        escaped = escaped || saw_event(&w, EVT_ENEMY_ESCAPED, ENEMY_SPLITLING);
+        phantom = phantom || saw_event(&w, EVT_BLAST, 0);
+    }
+    CHECK(escaped);
+    CHECK(!phantom);
+
+    /* Invasion game over: a bomb in the air must not hang frozen behind
+     * the GAME OVER banner. */
+    world_init(&w, 10, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    hazards_drop_bomb(&w.hazards, vec2(576.0f, 300.0f), vec2(0.0f, 50.0f), 100.0f);
+    hazards_add_blast(&w.hazards, vec2(1500.0f, 1030.0f), 50.0f, white);
+    /* Bullets in flight too: they must not freeze behind the banner either. */
+    bullet_spawn(&w.enemy_bullets, vec2(1500.0f, 400.0f), vec2(0.0f, 300.0f));
+    bullet_spawn(&w.player_bullets, vec2(200.0f, 600.0f), vec2(0.0f, -1500.0f));
+    /* March them onto the player's row. Bounded: if the formation had no
+     * enemies in the grid, formation_lowest_y would never get there. */
+    for (int k = 0; k < 200 && formation_lowest_y(&w.formation) < w.player.pos.y; k++) {
+        w.formation.origin.y += 10.0f;
+    }
+    CHECK(formation_lowest_y(&w.formation) >= w.player.pos.y);
+    w.formation.prev_origin = w.formation.origin;
+    for (int t = 0; t < 3 && w.phase != PHASE_GAME_OVER; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.phase == PHASE_GAME_OVER);
+    CHECK(bullet_pool_count(&w.enemy_bullets) == 0);
+    CHECK(bullet_pool_count(&w.player_bullets) == 0);
+    CHECK(hazards_bomb_count(&w.hazards) == 0);
+    CHECK(hazards_blast_count(&w.hazards) == 0);
+
     /* Harder levels: bigger blasts, at least as many bombs per dive. */
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
         CHECK(difficulty_profile((Difficulty)d)->blast_radius > difficulty_profile((Difficulty)(d - 1))->blast_radius);
@@ -623,7 +673,11 @@ static void test_barriers(void)
     CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp);
 
     /* Stand under the first wall (x 384) and keep shooting: each shot hits
-     * it, and after max_hp hits a segment breaks. */
+     * it, and after max_hp hits a segment breaks. The invaders hold their
+     * fire and dives, so the player's shots are the only thing hitting it. */
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    bullet_pool_clear(&w.enemy_bullets);
     w.player.pos.x = 384.0f;
     w.player.prev_pos = w.player.pos;
     int hits = 0, broken = 0;
@@ -734,6 +788,127 @@ static void test_barriers(void)
     world_cheat_skip_wave(&w);
     CHECK(barriers_alive_count(&w.barriers) == fresh);
 
+    /* PROTECTION: an enemy shot falling straight at the ship is stopped by
+     * the wall in between. The ship is unhurt and the shot is gone. */
+    world_init(&w, 13, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    bullet_pool_clear(&w.enemy_bullets);
+    w.player.pos.x = 768.0f;                  /* under the second wall */
+    w.player.prev_pos = w.player.pos;
+    w.player.invuln_timer = 0.0f;
+    int lives = w.lives;
+    bullet_spawn(&w.enemy_bullets, vec2(768.0f, 700.0f), vec2(0.0f, 600.0f));
+    bool blocked = false, player_hit = false;
+    for (int t = 0; t < GAME_TICK_RATE; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        blocked    = blocked    || saw_event(&w, EVT_BARRIER_HIT, 1);
+        player_hit = player_hit || saw_event(&w, EVT_PLAYER_HIT, 0);
+    }
+    CHECK(blocked);
+    CHECK(!player_hit);
+    CHECK(w.lives == lives);
+    CHECK(bullet_pool_count(&w.enemy_bullets) == 0);
+
+    /* A player shot already ABOVE the walls still reaches the invaders: the
+     * walls only stop what passes through them. Aim at an enemy over a wall. */
+    Enemy *target = NULL;
+    for (int i = 0; i < FORMATION_MAX && target == NULL; i++) {
+        Enemy *e = &w.formation.enemies[i];
+        if (e->alive && SDL_fabsf(formation_enemy_pos(&w.formation, e).x - 768.0f) < 80.0f) target = e;
+    }
+    CHECK(target != NULL);
+    if (target != NULL) {
+        before = barriers_alive_count(&w.barriers);
+        shoot_at(&w, target);
+        bool target_hit = false;
+        for (int t = 0; t < 10 && !target_hit; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            target_hit = saw_event(&w, EVT_ENEMY_KILLED, (int)target->type) || saw_event(&w, EVT_ENEMY_DAMAGED, (int)target->type);
+        }
+        CHECK(target_hit);
+        CHECK(barriers_alive_count(&w.barriers) == before);
+    }
+
+    /* A diving Diver that rams the ship crashes: one life lost, but the
+     * Diver isn't killed and flies back to its slot. */
+    world_init(&w, 14, DIFFICULTY_NORMAL);
+    formation_spawn(&w.formation, 2);
+    skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    w.player.invuln_timer = 0.0f;
+    lives = w.lives;
+    diver = formation_launch_diver(&w.formation, &w.rng, w.player.pos.x);
+    CHECK(diver != NULL);
+    if (diver != NULL) {
+        /* x 960: the gap between the second and third walls. */
+        w.player.pos.x = 960.0f;
+        w.player.prev_pos = w.player.pos;
+        diver->pos = diver->prev_pos = vec2(960.0f, w.player.pos.y - 80.0f);
+        diver->vel = vec2(0.0f, 300.0f);
+        diver->target_x = 960.0f;
+        int alive = w.formation.alive_count;
+        bool rammed = false, diver_killed = false;
+        for (int t = 0; t < GAME_TICK_RATE / 2 && !rammed; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            rammed       = saw_event(&w, EVT_ENEMY_CRASHED, ENEMY_DIVER);
+            diver_killed = diver_killed || saw_event(&w, EVT_ENEMY_KILLED, ENEMY_DIVER);
+        }
+        CHECK(rammed);
+        CHECK(saw_event(&w, EVT_PLAYER_HIT, 0));
+        CHECK(!diver_killed);
+        CHECK(diver->alive && diver->state == ENEMY_RETURNING);
+        CHECK(w.lives == lives - 1);
+        CHECK(w.formation.alive_count == alive);
+    }
+
+    /* The marching formation wipes out the walls it reaches and carries on:
+     * segments are lost, but no enemy is lost or crashes. */
+    world_init(&w, 15, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    w.formation.base_speed = 0.0f;
+    while (formation_lowest_y(&w.formation) < WORLD_BARRIER_Y) {   /* lower it onto the walls */
+        w.formation.origin.y += 5.0f;
+    }
+    w.formation.prev_origin = w.formation.origin;
+    before = barriers_alive_count(&w.barriers);
+    int alive_before = w.formation.alive_count;
+    bool any_crash = false;
+    for (int t = 0; t < 5; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_ENEMY_CRASHED) any_crash = true;
+        }
+    }
+    CHECK(barriers_alive_count(&w.barriers) < before);
+    CHECK(w.formation.alive_count == alive_before);
+    CHECK(!any_crash);
+
+    /* A REAL wave clear (not the skip cheat) rebuilds damaged walls. */
+    world_init(&w, 16, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    barriers_erase_circle(&w.barriers, vec2(384.0f, WORLD_BARRIER_Y), 60.0f);
+    CHECK(barriers_alive_count(&w.barriers) < fresh);
+    for (int i = 0; i < FORMATION_CAPACITY; i++) {
+        if (w.formation.enemies[i].alive) formation_kill(&w.formation, &w.formation.enemies[i]);
+    }
+    bool cleared = false;
+    for (int t = 0; t < 5 && !cleared; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        cleared = saw_event(&w, EVT_WAVE_CLEARED, 0);
+    }
+    CHECK(cleared);
+    CHECK(barriers_alive_count(&w.barriers) == fresh);
+
     /* Easier levels have tougher walls. */
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
         CHECK(difficulty_profile((Difficulty)d)->barrier_hp <= difficulty_profile((Difficulty)(d - 1))->barrier_hp);
@@ -806,6 +981,20 @@ static void test_cheats(void)
     world_init(&w, 99, DIFFICULTY_HARD);
     CHECK(!w.cheated);
     CHECK(!w.cheat_infinite_lives);
+
+    /* A game created with the cheat already on is cheated from its very
+     * first events ("game started", "wave 1"), which the App dispatches
+     * straight after world_init. */
+    world_init_with_cheats(&w, 99, DIFFICULTY_HARD, true);
+    CHECK(w.cheated && w.cheat_infinite_lives);
+    CHECK(w.events.count >= 2);
+    for (int i = 0; i < w.events.count; i++) {
+        CHECK(w.events.items[i].cheated);
+    }
+    world_init_with_cheats(&w, 99, DIFFICULTY_HARD, false);
+    for (int i = 0; i < w.events.count; i++) {
+        CHECK(!w.events.items[i].cheated);
+    }
 }
 
 int main(void)

@@ -5,11 +5,14 @@
 #include "audio/wav.h"
 
 #include <SDL3/SDL.h>
+#include "core/paths.h"
 
 bool wav_load(const char *path, int sample_rate, float gain, float **out_samples, int *out_count)
 {
     char full_path[1024];
-    SDL_snprintf(full_path, sizeof full_path, "%s%s", SDL_GetBasePath(), path);
+    if (!asset_path(full_path, sizeof full_path, path)) {
+        return false;
+    }
 
     /* SDL_LoadWAV fills 'spec' with the file's format and gives us a buffer
      * of raw bytes in THAT format. We own the buffer (SDL_free). */

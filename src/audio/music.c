@@ -7,6 +7,7 @@
 #include <stdlib.h>   /* free: stb_vorbis allocates its result with malloc */
 #include <string.h>   /* memset */
 #include "audio/audio.h"   /* AUDIO_SAMPLE_RATE */
+#include "core/paths.h"
 
 /* stb_vorbis is a single-file library too (see the notes on stb_image in
  * render/texture.c). It's a .c file, so including it here compiles its code
@@ -34,7 +35,9 @@ bool music_load(Music *out, const char *path)
     memset(out, 0, sizeof *out);
 
     char full_path[1024];
-    SDL_snprintf(full_path, sizeof full_path, "%s%s", SDL_GetBasePath(), path);
+    if (!asset_path(full_path, sizeof full_path, path)) {
+        return false;
+    }
 
     size_t file_size = 0;
     void *file_data = SDL_LoadFile(full_path, &file_size);   /* we own it: SDL_free */

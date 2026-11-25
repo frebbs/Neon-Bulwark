@@ -51,6 +51,7 @@ add_library(neon_core STATIC
         src/render/neon.c
         src/render/font.c
         src/game/world.c
+        src/game/world_draw.c
         src/game/player.c
         src/game/bullet.c
         src/game/particle.c
@@ -60,6 +61,7 @@ add_library(neon_core STATIC
         src/game/difficulty.c
         src/game/hazard.c
         src/game/barrier.c
+        src/core/paths.c
         src/systems/kvfile.c
         src/systems/save.c
         src/systems/achievements.c
