@@ -51,6 +51,7 @@ enum { STATE_STACK_MAX = 8 };
 typedef struct StateStack {
     StateId items[STATE_STACK_MAX];   /* items[0] is the bottom, items[count-1] the top */
     int     count;
+    float   fade;   /* M10: 1 = just switched screens (black), falls to 0 = fully shown */
 } StateStack;
 
 /* Each state's definition, in its own .c file. 'extern' says "this exists,
@@ -62,7 +63,10 @@ extern const StateDef STATE_DEF_SETTINGS;
 extern const StateDef STATE_DEF_ACHIEVEMENTS;
 
 /* Stack operations. They call the new top state's 'enter'. Call them from
- * a state's update and return straight after: the stack has changed. */
+ * a state's update and return straight after: the stack has changed.
+ * A change of FULL screen (not an overlay like pause) fades the new screen
+ * in from black (M10 polish): the switch itself is instant, so input never
+ * waits on the effect. */
 void state_push(struct App *app, StateId id);
 void state_pop(struct App *app);            /* the state below is NOT re-entered */
 void state_reset(struct App *app, StateId id);  /* clear the stack, then push 'id' */

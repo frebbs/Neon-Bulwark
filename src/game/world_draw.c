@@ -65,8 +65,26 @@ static Vec2 shake_offset(const World *w, float alpha)
     return vec2(x * amount / 1.5f, y * amount / 1.5f);
 }
 
-/* Space colour and nebula: the far background, never shaken. */
-static void draw_space(Renderer *r, const Art *art)
+#define BG_FADE_TIME 1.5f   /* seconds a new wave's background takes to fade in (the intro is 1.8 s) */
+
+/* One full-screen background image at 'alpha' (1 = opaque). The textures are
+ * premultiplied and the shader multiplies the tint by its alpha, so drawing
+ * the new image at alpha t over the old one gives old x (1-t) + new x t:
+ * a true crossfade. */
+static void draw_background(Renderer *r, const Art *art, ArtId id, float alpha)
+{
+    const Texture *tex = art_get(art, id);
+    if (tex == NULL || alpha <= 0.0f) return;
+    const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, alpha };
+    renderer_sprite(r, tex, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                    (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
+}
+
+/* Space colour and nebula: the far background, never shaken. 'w' may be
+ * NULL (the menus): then it's the first background. In a game it's this
+ * wave's background (M10), crossfading from the last wave's during the
+ * wave intro. */
+static void draw_space(Renderer *r, const Art *art, const World *w)
 {
     /* Background of the play area (the letterbox bars outside it stay
      * black). It's drawn unshaken, so its edges never show. */
@@ -76,17 +94,22 @@ static void draw_space(Renderer *r, const Art *art)
 
     /* Generated nebula layer, also unshaken (it's "far away"). It's dimmed
      * so it stays a backdrop and doesn't trigger the bloom. */
-    const Texture *nebula = art_get(art, ART_NEBULA);
-    if (nebula != NULL) {
-        const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, 1.0f };
-        renderer_sprite(r, nebula, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
-                        (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
+    int wave = (w != NULL) ? w->wave : 1;
+    ArtId now = art_background(wave);
+    float fade = 1.0f;
+    if (w != NULL && w->phase == PHASE_WAVE_INTRO && wave > 1) {
+        fade = clampf(w->phase_time / BG_FADE_TIME, 0.0f, 1.0f);
+        fade = fade * fade * (3.0f - 2.0f * fade);   /* "smoothstep": eases in and out */
     }
+    if (fade < 1.0f) {
+        draw_background(r, art, art_background(wave - 1), 1.0f);
+    }
+    draw_background(r, art, now, fade);
 }
 
 void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
 {
-    draw_space(r, art);
+    draw_space(r, art, NULL);
     draw_starfield(r, tick);
 }
 
@@ -145,7 +168,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
         alpha = 1.0f;
     }
 
-    draw_space(r, art);
+    draw_space(r, art, w);
 
     /* Everything in the game world shakes... */
     renderer_set_offset(r, shake_offset(w, alpha));

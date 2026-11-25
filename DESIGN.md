@@ -168,7 +168,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 7 ✅ | **Variety** | More enemy types, destructible cover, first boss. |
 | 8 ✅ | **Procedural waves and bosses** | Wave data files, seeded generator (Endless), wave modifiers, six bosses with their own looks and weapons, boss variants, difficulty rebalance. (Daily and the top-10 tables moved to M11.) |
 | 9 ✅ | **Power-ups and upgrades** | Weapons (rapid, spread, laser; timed, 3 levels), specials in 3 storage slots (shield, drones, smart bomb, slow-mo, repair), drops from enemies / bosses / a bonus carrier, combo, medals, extra lives, 10 upgrades picked after each boss, generated icons and carrier sprite. |
-| 10 | **Co-op, adaptive music, polish** | ... |
+| 10 | **Adaptive music and polish** | In progress (branch `feature/m10-polish`; co-op moved later). Stages: (1) wave backgrounds + screen fades, (2) adaptive music (intensity layers), (3) key rebinding + how to play, (4) new achievements + stats screen, (5) accessibility + attract mode, (6) performance pass. |
 | 11 | **Daily challenge and high-score tables** | Daily mode on the title (seeded by the date, any difficulty, best of the day per difficulty), top-10 tables with initials per mode and difficulty, a hi-score screen. Moved here from M8. The Daily seed and replay are already built and tested; only the title entry and scoring are missing. |
 | - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |
 

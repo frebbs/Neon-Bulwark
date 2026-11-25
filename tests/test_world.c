@@ -1430,6 +1430,19 @@ static void test_walls_on_restart(void)
     CHECK(over && w.lives == 0);
 }
 
+/* M10: each wave has its background, wave 1 the menus' nebula, cycling. */
+static void test_backgrounds(void)
+{
+    CHECK(art_background(1) == ART_NEBULA);
+    CHECK(art_background(0) == ART_NEBULA && art_background(-5) == ART_NEBULA);   /* never out of range */
+    for (int wave = 1; wave <= 60; wave++) {
+        ArtId id = art_background(wave);
+        CHECK(id >= ART_NEBULA && id < ART_NEBULA + ART_BACKGROUND_COUNT);
+        CHECK(art_background(wave + ART_BACKGROUND_COUNT) == id);            /* a cycle */
+        if (wave > 1) CHECK(id != art_background(wave - 1));                 /* every wave changes */
+    }
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -1453,6 +1466,7 @@ int main(void)
     test_boss();
     test_progression();
     test_walls_on_restart();
+    test_backgrounds();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;
