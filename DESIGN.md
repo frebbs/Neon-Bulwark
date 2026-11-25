@@ -167,7 +167,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 6 ✅ | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
 | 7 ✅ | **Variety** | More enemy types, destructible cover, first boss. |
 | 8 ✅ | **Procedural waves and bosses** | Wave data files, seeded generator (Endless), wave modifiers, six bosses with their own looks and weapons, boss variants, difficulty rebalance. (Daily and the top-10 tables moved to M11.) |
-| 9 | **Power-ups and upgrades** | In progress (branch `feature/m9-powerups`). Stages: (1) capsules + weapons, (2) specials + storage, (3) carrier, boss drops, extra lives, medals, combo, (4) upgrade picks after bosses, (5) sprites. |
+| 9 ✅ | **Power-ups and upgrades** | Weapons (rapid, spread, laser; timed, 3 levels), specials in 3 storage slots (shield, drones, smart bomb, slow-mo, repair), drops from enemies / bosses / a bonus carrier, combo, medals, extra lives, 10 upgrades picked after each boss, generated icons and carrier sprite. |
 | 10 | **Co-op, adaptive music, polish** | ... |
 | 11 | **Daily challenge and high-score tables** | Daily mode on the title (seeded by the date, any difficulty, best of the day per difficulty), top-10 tables with initials per mode and difficulty, a hi-score screen. Moved here from M8. The Daily seed and replay are already built and tested; only the title entry and scoring are missing. |
 | - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |

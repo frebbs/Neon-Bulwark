@@ -168,7 +168,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     };
     boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
     hazards_draw(&w->hazards, r, alpha, w->tick);
-    pickups_draw(&w->pickups, r, alpha);
+    pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
     bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);

@@ -32,6 +32,7 @@
 #include "render/renderer.h"
 #include "game/formation.h"   /* EnemyType, for the drop chances */
 #include "game/weapon.h"
+#include "game/art.h"
 
 typedef enum PickupType {
     PICKUP_RAPID,
@@ -104,4 +105,14 @@ float pickup_drop_chance(EnemyType type);
  * World's drop stream). */
 PickupType pickup_choose(Rng *rng);
 
-void pickups_draw(const Pickups *p, Renderer *r, float alpha);
+/* The icon sprite for 'type', or NULL (no art, vector mode, not loaded). */
+const Texture *pickup_icon(const Art *art, PickupType type);
+
+/* Draws 'type''s icon fitted inside a 'size' x 'size' box at 'center'
+ * (keeping its shape), with 'brightness' (HDR above 1). Returns false if
+ * there's no icon (the caller then draws its vector fallback). Used by the
+ * capsules and by the HUD's storage slots. */
+bool pickup_draw_icon(Renderer *r, const Art *art, PickupType type, Vec2 center, float size, float brightness);
+
+/* 'art' may be NULL: then the capsules are drawn as vectors. */
+void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha);

@@ -154,7 +154,47 @@ PickupType pickup_choose(Rng *rng)
     return PICKUP_RAPID;   /* not reached; keeps the compiler sure we return something */
 }
 
-void pickups_draw(const Pickups *p, Renderer *r, float alpha)
+/* pickup_icon relies on the ART_PU_* entries being in PickupType order.
+ * _Static_assert checks that WHILE COMPILING: if someone reorders one enum
+ * but not the other, the build fails with this message instead of the game
+ * quietly showing the wrong icons. */
+_Static_assert(ART_PU_MEDAL - ART_PU_RAPID == PICKUP_MEDAL - PICKUP_RAPID &&
+               ART_PU_SLOWMO - ART_PU_RAPID == PICKUP_SLOWMO - PICKUP_RAPID,
+               "ART_PU_* must list the icons in PickupType order");
+
+const Texture *pickup_icon(const Art *art, PickupType type)
+{
+    if (type < 0 || type >= PICKUP_TYPE_COUNT) return NULL;
+    /* The icons are listed in the ArtId enum in PickupType order, so the
+     * type is an offset from the first one. */
+    return art_get(art, (ArtId)(ART_PU_RAPID + (int)type));
+}
+
+bool pickup_draw_icon(Renderer *r, const Art *art, PickupType type, Vec2 center, float size, float brightness)
+{
+    const Texture *tex = pickup_icon(art, type);
+    if (tex == NULL) return false;
+    /* Fit the longer side into 'size'; the other keeps the image's aspect. */
+    float aspect = (float)tex->width / (float)tex->height;
+    float w = aspect >= 1.0f ? size : size * aspect;
+    float h = aspect >= 1.0f ? size / aspect : size;
+    renderer_sprite(r, tex, center, w, h, 0.0f, (Color){ brightness, brightness, brightness, 1.0f });
+    return true;
+}
+
+/* A neon ring of 'radius' round 'c' (24 straight pieces). */
+static void draw_ring(Renderer *r, Vec2 c, float radius, Color col)
+{
+    enum { SEGMENTS = 24 };
+    for (int i = 0; i < SEGMENTS; i++) {
+        float a0 = (float)i / (float)SEGMENTS * 2.0f * SDL_PI_F;
+        float a1 = (float)(i + 1) / (float)SEGMENTS * 2.0f * SDL_PI_F;
+        neon_line(r, vec2(c.x + SDL_cosf(a0) * radius, c.y + SDL_sinf(a0) * radius),
+                     vec2(c.x + SDL_cosf(a1) * radius, c.y + SDL_sinf(a1) * radius), 2.0f, col);
+    }
+}
+
+void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
 {
     for (int i = 0; i < PICKUP_MAX; i++) {
         const Pickup *c = &p->items[i];
@@ -174,6 +214,22 @@ void pickups_draw(const Pickups *p, Renderer *r, float alpha)
         float pulse = 1.0f + 0.2f * SDL_sinf(c->age * 7.0f);
         Color line  = { col.r * pulse, col.g * pulse, col.b * pulse, 1.0f };
         Color fill  = { col.r * 0.18f, col.g * 0.18f, col.b * 0.18f, 0.85f };
+
+        /* Sprite mode (M9 stage 5): the generated icon in a pulsing ring of
+         * its colour (the ring keeps every capsule reading as "pick me up",
+         * whatever the icon). A medal spins: its width follows a cosine. */
+        if (pickup_icon(art, c->type) != NULL) {
+            if (c->type == PICKUP_MEDAL) {
+                const Texture *tex = pickup_icon(art, c->type);
+                float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
+                float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
+                renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
+            } else {
+                draw_ring(r, o, PICKUP_SIZE * 0.74f, color_with_alpha(line, 0.8f));
+                pickup_draw_icon(r, art, c->type, o, PICKUP_SIZE * 1.1f, 2.0f * pulse);
+            }
+            continue;
+        }
 
         if (c->type == PICKUP_MEDAL) {
             /* A medal is a small spinning gem, not a capsule: a diamond

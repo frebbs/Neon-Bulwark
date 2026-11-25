@@ -118,7 +118,7 @@ static void draw_tag_frame(Renderer *r, Vec2 c, float w, float h, Color col, flo
 /* The 3 storage slots (M9), bottom right under the ground line. Filled slots
  * show their special's letter in its colour; the selected one has a bright
  * frame and its name beside it, so the player knows what USE will do. */
-static void draw_storage(const Storage *s, Renderer *r, Uint64 tick)
+static void draw_storage(const Storage *s, Renderer *r, Uint64 tick, const Art *art)
 {
     const float y = 1055.0f, slot_w = 60.0f, gap = 12.0f;
     const float right = (float)GAME_WIDTH - 40.0f;
@@ -133,8 +133,11 @@ static void draw_storage(const Storage *s, Renderer *r, Uint64 tick)
         /* The selected frame pulses gently. */
         float pulse = sel ? 0.85f + 0.15f * SDL_sinf((float)tick * 0.15f) : 0.4f;
         draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(col, pulse), sel ? 3.0f : 1.5f);
-        char letter[2] = { pickup_letter(s->slots[i]), '\0' };
-        font_draw_text(r, letter, vec2(c.x, y - 9.0f), 18.0f, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
+        /* The special's icon (sprite mode), or its letter. */
+        if (!pickup_draw_icon(r, art, s->slots[i], c, 26.0f, sel ? 1.4f : 0.7f)) {
+            char letter[2] = { pickup_letter(s->slots[i]), '\0' };
+            font_draw_text(r, letter, vec2(c.x, y - 9.0f), 18.0f, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
+        }
     }
     if (s->count > 0) {
         float left_edge = right - (float)s->capacity * (slot_w + gap) + gap;
@@ -283,7 +286,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     }
     draw_owned_upgrades(&w->upgrades, r);
     if (w->phase != PHASE_GAME_OVER) {
-        draw_storage(&w->storage, r, w->tick);   /* stored specials survive a death: keep showing them */
+        draw_storage(&w->storage, r, w->tick, art);   /* stored specials survive a death: keep showing them */
     }
 
     /* The boss's health bar, across the top under the scores. */

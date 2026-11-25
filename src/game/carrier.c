@@ -51,8 +51,18 @@ bool carrier_hit(Carrier *c)
 void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
 {
     if (!c->active) return;
-    (void)art;   /* stage 5 gives it a sprite; until then it is always vectors */
     Vec2 o = vec2_lerp(c->prev_pos, c->pos, alpha);
+
+    /* The generated hull (M9 stage 5), 160 units long, flashing bright white
+     * when hit. Its lights are part of the image; the cargo pod pulses. */
+    const Texture *tex = art_get(art, ART_CARRIER);
+    if (tex != NULL) {
+        float w = 160.0f, h = w * (float)tex->height / (float)tex->width;
+        float glow = c->flash > 0.0f ? 3.0f : 1.4f + 0.15f * SDL_sinf(c->anim * 6.0f);
+        renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ glow, glow, glow, 1.0f });
+        return;
+    }
+
     const Color gold  = { 1.0f, 0.78f, 0.3f, 1.0f };
     const Color white = { 1.2f, 1.2f, 1.2f, 1.0f };
     Color hull = c->flash > 0.0f ? white : gold;
