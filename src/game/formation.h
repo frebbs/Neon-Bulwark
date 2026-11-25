@@ -28,7 +28,6 @@ typedef struct Enemy {
     Vec2      local;        /* offset from the formation origin */
     EnemyType type;
     bool      alive;
-    float     death_timer;  /* > 0 while the "pop" effect plays after being destroyed */
 } Enemy;
 
 enum {
@@ -61,7 +60,7 @@ void formation_update(Formation *f, float dt, bool moving);
 /* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f. */
 Vec2 formation_enemy_pos(const Formation *f, const Enemy *e);
 
-/* Marks an enemy destroyed and starts its pop effect. */
+/* Marks an enemy destroyed. (The explosion is a particle effect, spawned by the World.) */
 void formation_kill(Formation *f, Enemy *e);
 
 /* Picks an enemy to shoot: the lowest living enemy in a random column, so
@@ -71,5 +70,6 @@ const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
 /* The y coordinate of the bottom edge of the lowest living enemy. */
 float formation_lowest_y(const Formation *f);
 
-int  enemy_score(EnemyType type);
+int   enemy_score(EnemyType type);
+Color enemy_color(EnemyType type);   /* base neon colour, also used for its explosion */
 void formation_draw(const Formation *f, Renderer *r, float alpha);

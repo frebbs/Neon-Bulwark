@@ -60,7 +60,7 @@ static void test_full_session(void)
     CHECK(w.formation.alive_count == FORMATION_MAX);
 
     bool saw_playing = false, saw_dead = false, saw_game_over = false, saw_restart = false;
-    int  max_wave = 0, max_score = 0;
+    int  max_wave = 0, max_score = 0, max_particles = 0;
     WorldPhase prev = w.phase;
 
     for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 600; t++) {   /* 10 simulated minutes */
@@ -84,6 +84,8 @@ static void test_full_session(void)
         CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_MAX);
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
+        CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
+        if (particles_alive(&w.particles) > max_particles) max_particles = particles_alive(&w.particles);
 
         if (w.wave > max_wave)   max_wave = w.wave;
         if (w.score > max_score) max_score = w.score;
@@ -94,7 +96,9 @@ static void test_full_session(void)
     CHECK(saw_game_over);
     CHECK(saw_restart);
     CHECK(max_score > 0);
-    printf("  session: best score %d, reached wave %d\n", max_score, max_wave);
+    CHECK(max_particles > 0);   /* kills and shots produced effects */
+    printf("  session: best score %d, reached wave %d, peak particles %d\n",
+           max_score, max_wave, max_particles);
 }
 
 static void test_determinism(void)
@@ -119,6 +123,7 @@ static void test_determinism(void)
     CHECK(a.lives == b.lives);
     CHECK(a.formation.alive_count == b.formation.alive_count);
     CHECK(a.player.pos.x == b.player.pos.x);
+    CHECK(particles_alive(&a.particles) == particles_alive(&b.particles));
 }
 
 static void test_bullet_pool(void)
@@ -139,6 +144,42 @@ static void test_bullet_pool(void)
         bullet_pool_update(&pool, GAME_TICK_DT);
     }
     CHECK(bullet_pool_count(&pool) == 0);
+}
+
+/* Counts live particles the slow way, to cross-check alive_count. */
+static int count_particles(const ParticleSystem *ps)
+{
+    int n = 0;
+    for (int i = 0; i < PARTICLE_MAX; i++) {
+        if (ps->items[i].alive) n++;
+    }
+    return n;
+}
+
+static void test_particle_pool(void)
+{
+    /* ParticleSystem is ~90 KB. 'static' puts it in the program's data
+     * area instead of on the stack, which is the usual choice for big
+     * objects that a function needs. */
+    static ParticleSystem ps;
+    particles_init(&ps, 42);
+    CHECK(particles_alive(&ps) == 0);
+
+    /* Spawning far more than fits must fill the pool and then fail safely. */
+    for (int i = 0; i < PARTICLE_MAX / 20; i++) {
+        particles_explosion(&ps, vec2(960.0f, 540.0f), (Color){ 1.0f, 0.5f, 0.2f, 1.0f });
+    }
+    CHECK(particles_alive(&ps) == PARTICLE_MAX);
+    CHECK(particle_spawn(&ps, PARTICLE_DOT, vec2(0.0f, 0.0f)) == NULL);
+    CHECK(count_particles(&ps) == particles_alive(&ps));
+
+    /* Every effect is short-lived: after 3 seconds the pool is empty again. */
+    for (int t = 0; t < GAME_TICK_RATE * 3; t++) {
+        particles_update(&ps, GAME_TICK_DT);
+        CHECK(count_particles(&ps) == particles_alive(&ps));
+    }
+    CHECK(particles_alive(&ps) == 0);
+    CHECK(particle_spawn(&ps, PARTICLE_DOT, vec2(0.0f, 0.0f)) != NULL);   /* slots are reusable */
 }
 
 static void test_fire_needs_presses(void)
@@ -173,6 +214,7 @@ int main(void)
 {
     printf("test_world\n");
     test_bullet_pool();
+    test_particle_pool();
     test_full_session();
     test_determinism();
     test_fire_needs_presses();

@@ -13,7 +13,6 @@
 #define SCREEN_MARGIN      40.0f   /* how close to the screen edge they come */
 #define DROP_DISTANCE      36.0f   /* how far they descend at each edge      */
 #define DROP_SPEED        260.0f   /* units per second while descending      */
-#define DEATH_EFFECT_TIME   0.30f
 
 /* Row layout from top to bottom. A table like this ("data, not code") makes
  * it easy to change the layout without touching any logic. */
@@ -71,12 +70,6 @@ void formation_update(Formation *f, float dt, bool moving)
     f->prev_origin = f->origin;
     f->anim_time  += dt;
 
-    for (int i = 0; i < FORMATION_MAX; i++) {
-        if (f->enemies[i].death_timer > 0.0f) {
-            f->enemies[i].death_timer -= dt;
-        }
-    }
-
     if (!moving || f->alive_count == 0) {
         return;
     }
@@ -119,8 +112,7 @@ Vec2 formation_enemy_pos(const Formation *f, const Enemy *e)
 void formation_kill(Formation *f, Enemy *e)
 {
     if (!e->alive) return;
-    e->alive       = false;
-    e->death_timer = DEATH_EFFECT_TIME;
+    e->alive = false;
     f->alive_count--;
 }
 
@@ -160,6 +152,11 @@ int enemy_score(EnemyType type)
     case ENEMY_TYPE_COUNT: break;
     }
     return 0;
+}
+
+Color enemy_color(EnemyType type)
+{
+    return ENEMY_COLORS[type];
 }
 
 /* ---------------------------------------------------------------------------
@@ -221,19 +218,6 @@ static void draw_shard(Renderer *r, Vec2 p, float t, Color c)
     neon_line(r, vec2(p.x - 22.0f, p.y), vec2(p.x - 36.0f, p.y - 8.0f + spike), 2.5f, c);
 }
 
-/* An expanding, fading octagon, the "pop" when an enemy is destroyed. */
-static void draw_pop(Renderer *r, Vec2 p, float progress, Color c)
-{
-    enum { SIDES = 8 };
-    Vec2 pts[SIDES];
-    float radius = 14.0f + 50.0f * progress;
-    for (int i = 0; i < SIDES; i++) {
-        float angle = (float)i * (SDL_PI_F * 2.0f / (float)SIDES);
-        pts[i] = vec2(SDL_cosf(angle) * radius, SDL_sinf(angle) * radius);
-    }
-    neon_poly(r, pts, SIDES, p, 3.0f, color_with_alpha(c, 1.0f - progress));
-}
-
 void formation_draw(const Formation *f, Renderer *r, float alpha)
 {
     Vec2 origin = vec2_lerp(f->prev_origin, f->origin, alpha);
@@ -243,12 +227,7 @@ void formation_draw(const Formation *f, Renderer *r, float alpha)
         Vec2  p = vec2_add(origin, e->local);
         Color c = ENEMY_COLORS[e->type];
 
-        if (!e->alive) {
-            if (e->death_timer > 0.0f) {
-                draw_pop(r, p, 1.0f - e->death_timer / DEATH_EFFECT_TIME, c);
-            }
-            continue;
-        }
+        if (!e->alive) continue;
 
         /* Each enemy gets its own animation phase (from its index), so they
          * don't all move in perfect unison. */

@@ -22,7 +22,7 @@ void player_init(Player *p)
     p->prev_pos = p->pos;
 }
 
-void player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
+bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
 {
     p->prev_pos   = p->pos;
     p->anim_time += dt;
@@ -42,13 +42,15 @@ void player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     }
     if (bullets != NULL && input_pressed(input, ACTION_FIRE) && p->fire_cooldown <= 0.0f &&
         bullet_pool_count(bullets) < PLAYER_MAX_SHOTS) {
-        Vec2 muzzle = vec2(p->pos.x, p->pos.y - 40.0f);
+        Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
         /* We don't need the returned pointer here; if the pool is full,
          * bullet_spawn returns NULL and nothing happens. */
         if (bullet_spawn(bullets, muzzle, vec2(0.0f, -PLAYER_BULLET_SPEED)) != NULL) {
             p->fire_cooldown = PLAYER_FIRE_COOLDOWN;
+            return true;
         }
     }
+    return false;
 }
 
 /* Helper: a triangle given as offsets from a centre point. */

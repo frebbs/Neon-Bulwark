@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 3 in progress (HDR + bloom done).
+Last updated: milestone 3 in progress (HDR + bloom, particles done).
 
 ## Module map
 
@@ -26,6 +26,7 @@ src/
     world.h/.c              game rules: phase state machine, collisions, score, waves
     player.h/.c             ship movement, auto-fire, invulnerability blink, life icon
     bullet.h/.c             fixed-size bullet pool (used for player AND enemy bullets)
+    particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings + effect recipes
     formation.h/.c          enemy grid: movement, shooter selection, enemy drawing
     hud.h/.c                score / hi-score / wave / lives, phase banners
 tests/
@@ -86,6 +87,7 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 - **Collisions:** AABB (`aabb_overlap`), brute force (64 bullets x 50 enemies max).
 - Player bullets can shoot down enemy bullets (+5). Enemy bullets vanish at the ground line.
 - **Player fire:** one shot per FIRE *press* (holding does nothing), 0.18 s cooldown, at most 3 player shots on screen. Rapid fire is planned as a power-up.
+- **Effects (particles):** `world.c` spawns them where things happen: enemy killed -> `particles_explosion` (enemy colour); player killed or invasion -> `particles_player_explosion`; player shot (`player_update` returns true) -> `particles_muzzle_flash`; enemy shot -> small downward sparks; bullet vs bullet -> sparks; enemy bullet hits the ground -> upward sparks; every live bullet leaves a trail segment each tick. `particles_update` runs first in every phase, so effects play out during death and game over. Particles use their **own RNG** (stream 2), so tuning effects never changes gameplay randomness.
 - Passing `NULL` as the bullet pool to `player_update` means "can't fire" (used in the wave intro).
 
 ## Memory & ownership
@@ -100,7 +102,7 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 | Post pipelines (down, up, composite), sampler | GPU | PostFx | `postfx_init` / `postfx_shutdown` |
 | Scene texture + up to 6 bloom textures | GPU | PostFx | `postfx_resize` (recreated when the game area's pixel size changes) / `postfx_shutdown` |
 | `SDL_Gamepad *` (up to 4) | SDL | Input | opened on GAMEPAD_ADDED, closed on REMOVED / shutdown |
-| Player, 2 BulletPools, Formation, Rng | embedded in World | World | `world_init` (no heap memory) |
+| Player, 2 BulletPools, Formation, Rng, ParticleSystem (~90 KB, with its own Rng) | embedded in World | World | `world_init` (no heap memory) |
 | Keyboard state array | SDL | SDL (borrowed, read-only) | |
 | Glyph table, enemy shapes, binding tables | static read-only data | the module | compile time |
 
@@ -131,7 +133,7 @@ Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles 
 - `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
 
-Draw order in `world_draw`: background, starfield, ground line, formation, bullets, player / explosion, HUD.
+Draw order in `world_draw`: background, starfield, ground line, formation, bullets, player (hidden while dead), particles, HUD.
 Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment samplers `set = 2`, fragment uniforms `set = 3`. Uniform blocks are padded to 16 bytes (std140) and mirrored by C structs in `postfx.c`.
 
 ## Input (`input/input.c`)
@@ -143,6 +145,7 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 
 ## Testing
 
+- Particle pool test: overfilling fails safely (NULL), `alive_count` matches a recount every tick, everything expires within 3 s, slots are reused. The session test checks particle counts stay in range and that effects appear.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
 - Run: `ctest --test-dir build --output-on-failure`. Runs under ASan/UBSan in Debug.
 

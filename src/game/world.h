@@ -1,8 +1,8 @@
 /* =============================================================================
  * game/world.h: everything that exists in one play session
  *
- * The World OWNS the player, the bullet pools, the enemy formation and the
- * random number generator. They are plain struct members (not pointers), so
+ * The World OWNS the player, the bullet pools, the enemy formation, the
+ * particle system and the random number generator. They are plain struct members (not pointers), so
  * their memory is part of the World itself: no separate allocations,
  * nothing to free.
  *
@@ -27,6 +27,7 @@
 #include "game/player.h"
 #include "game/bullet.h"
 #include "game/formation.h"
+#include "game/particle.h"
 
 typedef enum WorldPhase {
     PHASE_WAVE_INTRO,
@@ -45,7 +46,8 @@ typedef struct World {
     BulletPool player_bullets;
     BulletPool enemy_bullets;
     Formation  formation;
-    Rng        rng;
+    Rng        rng;              /* gameplay randomness */
+    ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;
     int   hi_score;              /* survives restarts (saved to disk in M5) */

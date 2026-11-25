@@ -13,6 +13,9 @@
 #define PLAYER_HIT_W 64.0f
 #define PLAYER_HIT_H 40.0f
 
+/* Where shots leave the ship, relative to its centre. */
+#define PLAYER_MUZZLE_Y (-40.0f)
+
 typedef struct Player {
     Vec2  pos;            /* centre of the ship, in game units */
     Vec2  prev_pos;
@@ -30,7 +33,9 @@ void player_init(Player *p);
  * during the wave intro). Using NULL to mean "nothing" is common in C, but
  * the function MUST check before using the pointer: following a NULL
  * pointer crashes the program. */
-void player_update(Player *p, const Input *input, BulletPool *bullets, float dt);
+/* Returns true if the player fired a shot this tick (the World uses that to
+ * add a muzzle flash; the player module knows nothing about particles). */
+bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt);
 void player_draw(const Player *p, Renderer *r, float alpha);
 
 /* Draws a small ship icon (used for the lives display in the HUD). */

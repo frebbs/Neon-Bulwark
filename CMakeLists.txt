@@ -51,6 +51,7 @@ add_library(neon_core STATIC
         src/game/world.c
         src/game/player.c
         src/game/bullet.c
+        src/game/particle.c
         src/game/formation.c
         src/game/hud.c
 )
