@@ -58,6 +58,7 @@ add_library(neon_core STATIC
         src/game/hud.c
         src/game/art.c
         src/game/difficulty.c
+        src/game/hazard.c
         src/systems/kvfile.c
         src/systems/save.c
         src/systems/achievements.c

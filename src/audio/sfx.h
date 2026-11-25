@@ -29,6 +29,8 @@ typedef enum SfxId {
     SFX_ACHIEVEMENT,      /* jingle for an unlocked achievement */
     SFX_SHIELD_HIT,       /* a shot bounced off a Shielded enemy's shield */
     SFX_DIVE,             /* a Diver peels off the formation */
+    SFX_BOMB_DROP,        /* a Diver lets go of a bomb */
+    SFX_BLAST,            /* a bomb or Splitling explodes on the ground */
     SFX_COUNT
 } SfxId;
 

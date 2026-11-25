@@ -39,9 +39,11 @@ typedef enum EventType {
     EVT_ENEMY_DIVE,      /* a Diver left the formation */
     EVT_ENEMY_SPAWNED,   /* a new enemy appeared mid-wave (a Splitling); value = EnemyType */
     EVT_ENEMY_ESCAPED,   /* an enemy left play without being shot (a Splitling hit the ground) */
-    EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
+    EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot (value 0) or a bomb (value 1) */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
-    EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed */
+    EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed, 2 if a bomb or blast */
+    EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */
+    EVT_BLAST,           /* something exploded on the ground; value = 0 Splitling, 1 bomb */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

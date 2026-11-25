@@ -111,6 +111,20 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_SINE, .freq_start = 1400, .freq_end = 380, .duration = 0.55f,
           .attack = 0.02f, .decay_power = 0.9f, .volume = 0.16f,
           .filter_start = 1.0f, .filter_end = 1.0f } } },
+    /* Bomb drop: a short, soft downward "bloop". */
+    [SFX_BOMB_DROP] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 700, .freq_end = 320, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.12f, .duty = 0.25f,
+          .filter_start = 0.4f, .filter_end = 0.3f } } },
+    /* Ground blast: a deep thump (falling sine) under a rumble of noise
+     * whose filter closes as it fades, so it sounds heavy and far-reaching. */
+    [SFX_BLAST] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 140, .freq_end = 40, .duration = 0.5f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.5f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 1500, .freq_end = 200, .duration = 0.45f,
+          .attack = 0.002f, .decay_power = 1.4f, .volume = 0.3f,
+          .filter_start = 0.6f, .filter_end = 0.15f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -232,6 +246,8 @@ const char *sfx_name(SfxId id)
         [SFX_ACHIEVEMENT]    = "achievement",
         [SFX_SHIELD_HIT]     = "shield_hit",
         [SFX_DIVE]           = "dive",
+        [SFX_BOMB_DROP]      = "bomb_drop",
+        [SFX_BLAST]          = "blast",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

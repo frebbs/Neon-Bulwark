@@ -463,6 +463,8 @@ static void test_new_enemies(void)
 /* The bot rarely gets past wave 2, so start sessions directly on later
  * layouts (every enemy type) and check the invariants and that every change
  * in the enemy count was reported by an event. */
+static int g_bombs_dropped, g_blasts;   /* counted by test_late_waves */
+
 static void test_late_waves(void)
 {
     static World w;
@@ -485,6 +487,8 @@ static void test_late_waves(void)
                 if (ty == EVT_ENEMY_KILLED || ty == EVT_ENEMY_ESCAPED) delta--;
                 if (ty == EVT_WAVE_STARTED) restarted = true;
                 if (ty == EVT_ENEMY_DIVE) divers_seen++;
+                if (ty == EVT_BOMB_DROPPED) g_bombs_dropped++;
+                if (ty == EVT_BLAST) g_blasts++;
             }
             if (!restarted) CHECK(w.formation.alive_count - alive_before == delta);
             CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_CAPACITY);
@@ -492,6 +496,109 @@ static void test_late_waves(void)
             CHECK(w.lives >= 0);
         }
         if (wave <= 7) CHECK(divers_seen > 0);   /* every layout up to 7 has Divers */
+    }
+    /* Over 8 minutes of Hard, Divers must have bombed and things exploded. */
+    CHECK(g_bombs_dropped > 0);
+    CHECK(g_blasts > 0);
+    printf("  late waves: %d bombs dropped, %d ground blasts\n", g_bombs_dropped, g_blasts);
+}
+
+/* Bombs and blasts: a blast catches a ship inside its ring (and not one far
+ * away), bombs blow up on the ground, a shot bomb bursts harmlessly, a
+ * landing Splitling explodes, and the sizes follow the difficulty. */
+static bool saw_event(const World *w, EventType type, int value)
+{
+    for (int i = 0; i < w->events.count; i++) {
+        if (w->events.items[i].type == type && w->events.items[i].value == value) return true;
+    }
+    return false;
+}
+
+static void test_hazards(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    const Color white = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+    /* A blast just beside the ship kills it, reported as cause 2. */
+    world_init(&w, 5, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    w.player.invuln_timer = 0.0f;
+    int lives = w.lives;
+    hazards_add_blast(&w.hazards, vec2(w.player.pos.x + 40.0f, w.player.pos.y + 30.0f), 85.0f, white);
+    bool hit = false;
+    for (int t = 0; t < 30 && !hit; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        hit = saw_event(&w, EVT_PLAYER_HIT, 2);
+    }
+    CHECK(hit);
+    CHECK(w.lives == lives - 1);
+
+    /* A blast far away never reaches the ship. */
+    world_init(&w, 5, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    hazards_add_blast(&w.hazards, vec2(w.player.pos.x + 400.0f, w.player.pos.y + 30.0f), 85.0f, white);
+    for (int t = 0; t < 60; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        CHECK(!saw_event(&w, EVT_PLAYER_HIT, 2));
+    }
+    CHECK(hazards_blast_count(&w.hazards) == 0);   /* it faded away */
+
+    /* A bomb far from the ship lands and goes off (value 1), harmlessly. */
+    world_init(&w, 6, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    float far_x = w.player.pos.x > 960.0f ? w.player.pos.x - 600.0f : w.player.pos.x + 600.0f;
+    hazards_drop_bomb(&w.hazards, vec2(far_x, 600.0f), vec2(0.0f, 100.0f), 520.0f);
+    bool blast = false;
+    for (int t = 0; t < 3 * GAME_TICK_RATE && !blast; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        blast = saw_event(&w, EVT_BLAST, 1);
+        CHECK(!saw_event(&w, EVT_PLAYER_HIT, 2));
+    }
+    CHECK(blast);
+    CHECK(hazards_bomb_count(&w.hazards) == 0);
+
+    /* A bomb hanging above the ship is shot down: a clash (value 1), no blast. */
+    world_init(&w, 7, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    hazards_drop_bomb(&w.hazards, vec2(w.player.pos.x, 700.0f), vec2(0.0f, 0.0f), 1.0f);
+    bool clash = false, bomb_blast = false;
+    for (int t = 0; t < GAME_TICK_RATE && !clash; t++) {
+        fake_input(&in, t == 0, 0.0f);   /* one press on the first tick */
+        world_update(&w, &in, GAME_TICK_DT);
+        clash = saw_event(&w, EVT_SHOT_CLASH, 1);
+        bomb_blast = bomb_blast || saw_event(&w, EVT_BLAST, 1);
+    }
+    CHECK(clash);
+    CHECK(!bomb_blast);
+    CHECK(hazards_bomb_count(&w.hazards) == 0);
+
+    /* A Splitling that reaches the ground explodes (EVT_BLAST value 0) in the
+     * same tick as it escapes. */
+    world_init(&w, 8, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    Enemy *parts[2];
+    CHECK(formation_split(&w.formation, vec2(far_x, w.player.pos.y - 150.0f), parts) == 2);
+    bool landed = false;
+    for (int t = 0; t < 3 * GAME_TICK_RATE && !landed; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        if (saw_event(&w, EVT_ENEMY_ESCAPED, ENEMY_SPLITLING)) {
+            landed = true;
+            CHECK(saw_event(&w, EVT_BLAST, 0));
+            CHECK(hazards_blast_count(&w.hazards) >= 1);
+        }
+    }
+    CHECK(landed);
+
+    /* Harder levels: bigger blasts, at least as many bombs per dive. */
+    for (int d = 1; d < DIFFICULTY_COUNT; d++) {
+        CHECK(difficulty_profile((Difficulty)d)->blast_radius > difficulty_profile((Difficulty)(d - 1))->blast_radius);
+        CHECK(difficulty_profile((Difficulty)d)->diver_bombs >= difficulty_profile((Difficulty)(d - 1))->diver_bombs);
     }
 }
 
@@ -576,6 +683,7 @@ int main(void)
     test_new_enemies();
     test_late_waves();
     test_cheats();
+    test_hazards();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

@@ -59,6 +59,8 @@ typedef struct Enemy {
     Vec2       prev_pos;    /* last tick (for interpolation) */
     Vec2       vel;         /* units per second */
     float      target_x;    /* DIVING: the x it swoops towards */
+    int        bombs;       /* DIVING Diver: bombs it may still drop this dive (set by the World) */
+    float      bomb_timer;  /* DIVING Diver: seconds until it may drop the next one */
 } Enemy;
 
 enum {

@@ -34,6 +34,12 @@ static const Color PLAYER_TRAIL = { 0.4f, 1.1f, 1.0f, 0.8f };
 static const Color ENEMY_TRAIL  = { 1.1f, 0.45f, 0.12f, 0.8f };
 static const Color SPARK_ORANGE = { 1.0f, 0.6f, 0.2f, 1.0f };
 static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
+static const Color SPARK_PINK   = { 1.0f, 0.3f, 0.8f, 1.0f };
+/* Blast rings: HDR (above 1.0) so they glow hard. Splitlings burst red-orange,
+ * bombs hot pink (the bomb's own colour). */
+static const Color BLAST_SPLIT  = { 2.2f, 0.7f, 0.25f, 1.0f };
+static const Color BLAST_BOMB   = { 2.0f, 0.4f, 1.5f, 1.0f };
+static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 
 /* How long each trail segment lasts, which sets the trail's length. The
  * player's shots are faster, so their trail is kept shorter. */
@@ -96,6 +102,7 @@ static const DifficultyProfile *profile(const World *w)
 static void spawn_formation(World *w)
 {
     bullet_pool_clear(&w->enemy_bullets);
+    hazards_clear(&w->hazards);
     formation_spawn(&w->formation, w->wave);
     w->formation.base_speed *= profile(w)->enemy_speed;
     w->formation.dive_scale  = profile(w)->enemy_speed;
@@ -226,10 +233,97 @@ static void update_dives(World *w, float dt)
     if (formation_diving_count(&w->formation) >= max_divers) {
         return;
     }
-    const Enemy *diver = formation_launch_diver(&w->formation, &w->rng, w->player.pos.x);
+    Enemy *diver = formation_launch_diver(&w->formation, &w->rng, w->player.pos.x);
     if (diver != NULL) {
+        /* The difficulty decides how many bombs it carries; the formation
+         * code doesn't know about difficulty, so the World arms it here. */
+        diver->bombs      = profile(w)->diver_bombs;
+        diver->bomb_timer = 0.0f;
         emit(w, EVT_ENEMY_DIVE, diver->type, diver->pos.x);
     }
+}
+
+/* A diving Diver lets a bomb go when it's roughly above the player and
+ * still high enough for the player to see it coming (and dodge or shoot it). */
+#define BOMB_DROP_RANGE_X   160.0f   /* how far to the side of the player it may drop  */
+#define BOMB_MIN_HEIGHT     260.0f   /* minimum height above the player when dropped   */
+#define BOMB_GAP            0.3f     /* seconds between two bombs from the same Diver  */
+#define BOMB_MAX_FALL       520.0f   /* terminal speed, x the difficulty's bullet speed */
+
+static void update_diver_bombs(World *w, float dt)
+{
+    for (int k = 0; k < FORMATION_CAPACITY; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_DIVER || e->state != ENEMY_DIVING || e->bombs <= 0) continue;
+        e->bomb_timer -= dt;
+        bool above  = SDL_fabsf(e->pos.x - w->player.pos.x) < BOMB_DROP_RANGE_X;
+        bool high   = e->pos.y > 150.0f && e->pos.y < w->player.pos.y - BOMB_MIN_HEIGHT;
+        if (e->bomb_timer > 0.0f || !above || !high) continue;
+
+        /* The bomb starts with part of the Diver's speed, then gravity takes over. */
+        Vec2 vel = vec2(e->vel.x * 0.4f, SDL_max(e->vel.y * 0.4f, 120.0f));
+        Vec2 pos = vec2(e->pos.x, e->pos.y + 24.0f);
+        if (hazards_drop_bomb(&w->hazards, pos, vel, BOMB_MAX_FALL * profile(w)->enemy_bullet_speed) != NULL) {
+            e->bombs--;
+            e->bomb_timer = BOMB_GAP;
+            emit(w, EVT_BOMB_DROPPED, 0, pos.x);
+        }
+    }
+}
+
+/* Something hit the ground: start a blast there (the World owns the radius,
+ * which depends on the difficulty). */
+static void ground_blast(World *w, float x, Color color, int what)
+{
+    Vec2 at = vec2(x, GROUND_Y);
+    hazards_add_blast(&w->hazards, at, profile(w)->blast_radius, color);
+    particles_sparks(&w->particles, at, color, 16, -1.0f);
+    emit(w, EVT_BLAST, what, x);
+    add_trauma(w, 0.3f);
+}
+
+/* Moves bombs and blasts; bombs that reach the ground go off. */
+static void update_hazards(World *w, float dt)
+{
+    hazards_update(&w->hazards, dt);
+    for (int i = 0; i < BOMB_MAX; i++) {
+        Bomb *b = &w->hazards.bombs[i];
+        if (b->alive && b->pos.y >= GROUND_Y - 6.0f) {
+            b->alive = false;
+            ground_blast(w, b->pos.x, BLAST_BOMB, 1);
+        }
+    }
+}
+
+/* Returns true if a bomb or a blast caught the player. */
+static bool collide_hazards(World *w)
+{
+    if (w->player.invuln_timer > 0.0f) {
+        return false;
+    }
+    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+    const Vec2 bomb_size   = vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE);
+    for (int i = 0; i < BOMB_MAX; i++) {
+        Bomb *b = &w->hazards.bombs[i];
+        if (b->alive && aabb_overlap(b->pos, bomb_size, w->player.pos, player_size)) {
+            b->alive = false;
+            return true;
+        }
+    }
+    /* Circle (the blast) against box (the ship): find the point of the box
+     * nearest the circle's centre, and check its distance. clampf pins the
+     * centre's coordinates inside the box's edges. */
+    for (int i = 0; i < BLAST_MAX; i++) {
+        const Blast *b = &w->hazards.blasts[i];
+        float reach = blast_lethal_radius(b);
+        if (reach <= 0.0f) continue;
+        Vec2 nearest = vec2(clampf(b->pos.x, w->player.pos.x - PLAYER_HIT_W * 0.5f, w->player.pos.x + PLAYER_HIT_W * 0.5f),
+                            clampf(b->pos.y, w->player.pos.y - PLAYER_HIT_H * 0.5f, w->player.pos.y + PLAYER_HIT_H * 0.5f));
+        if (vec2_length(vec2_sub(nearest, b->pos)) < reach) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* Leaves a fading dot behind every live bullet in 'pool'. */
@@ -283,6 +377,22 @@ static void collide_player_bullets(World *w)
                 b->alive  = false;
                 eb->alive = false;
                 add_score(w, 5);
+                break;
+            }
+        }
+        if (!b->alive) continue;
+
+        /* ...and bombs, which then burst harmlessly in the air. */
+        const Vec2 bomb_size = vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE);
+        for (int j = 0; j < BOMB_MAX; j++) {
+            Bomb *bomb = &w->hazards.bombs[j];
+            if (bomb->alive && aabb_overlap(b->pos, bullet_size, bomb->pos, bomb_size)) {
+                particles_sparks(&w->particles, bomb->pos, SPARK_PINK, 12, 0.0f);
+                emit(w, EVT_SHOT_CLASH, 1, bomb->pos.x);
+                add_trauma(w, 0.12f);
+                b->alive    = false;
+                bomb->alive = false;
+                add_score(w, 10);
                 break;
             }
         }
@@ -346,15 +456,16 @@ static bool collide_enemy_bullets(World *w)
     return false;
 }
 
-/* Splitlings that reach the ground line fizzle out (no points). */
+/* Splitlings that reach the ground line explode (no points): the blast
+ * can catch the player if they're close. */
 static void ground_free_enemies(World *w)
 {
     for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (e->alive && e->pos.y > GROUND_Y - 10.0f) {
-            particles_sparks(&w->particles, vec2(e->pos.x, GROUND_Y), enemy_color(e->type), 10, -1.0f);
             emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
             formation_kill(&w->formation, e);
+            ground_blast(w, e->pos.x, BLAST_SPLIT, 0);
         }
     }
 }
@@ -392,7 +503,9 @@ static void respawn_player(World *w)
     w->player.invuln_timer = profile(w)->respawn_invuln;
 }
 
-static void kill_player(World *w)
+/* 'cause' goes out as the EVT_PLAYER_HIT value: 0 = shot or rammed,
+ * 2 = a bomb or a blast (1, "the invaders landed", is sent elsewhere). */
+static void kill_player(World *w, int cause)
 {
     if (!w->cheat_infinite_lives) {
         w->lives--;
@@ -400,10 +513,11 @@ static void kill_player(World *w)
     w->wave_life_lost = true;
     w->death_pos = w->player.pos;
     particles_player_explosion(&w->particles, w->death_pos);
-    emit(w, EVT_PLAYER_HIT, 0, w->death_pos.x);
+    emit(w, EVT_PLAYER_HIT, cause, w->death_pos.x);
     add_trauma(w, 0.85f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
+    hazards_clear_bombs(&w->hazards);
     set_phase(w, PHASE_PLAYER_DEAD);
 }
 
@@ -480,6 +594,8 @@ void world_update(World *w, const Input *input, float dt)
         }
         formation_update(&w->formation, dt, true);
         update_dives(w, dt);
+        update_diver_bombs(w, dt);
+        update_hazards(w, dt);
         update_enemy_fire(w, dt);
         update_player_bullets(w, dt);
         bullet_pool_update(&w->enemy_bullets, dt);
@@ -501,7 +617,7 @@ void world_update(World *w, const Input *input, float dt)
                    && w->cheat_infinite_lives) {
             /* Dev cheat: a landing is just one more (free) death, and the
              * same wave starts again from the top of the screen. */
-            kill_player(w);
+            kill_player(w, 0);
             spawn_formation(w);
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: instant game over. */
@@ -515,7 +631,9 @@ void world_update(World *w, const Input *input, float dt)
             w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
             set_phase(w, PHASE_GAME_OVER);
         } else if (collide_enemy_bullets(w) || collide_enemy_bodies(w)) {
-            kill_player(w);
+            kill_player(w, 0);
+        } else if (collide_hazards(w)) {
+            kill_player(w, 2);
         } else {
             ground_free_enemies(w);
         }
@@ -526,6 +644,7 @@ void world_update(World *w, const Input *input, float dt)
         update_player_bullets(w, dt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         collide_player_bullets(w);   /* shots already in flight still count */
+        update_hazards(w, dt);       /* blasts finish their animation */
         ground_free_enemies(w);
         if (w->phase_time >= PLAYER_DEAD_TIME) {
             if (w->lives > 0) {
@@ -619,6 +738,37 @@ void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
     draw_starfield(r, tick);
 }
 
+/* A warning on the ground under every falling bomb and Splitling, as wide
+ * as the blast it will make, brightening as it gets closer. What you see
+ * is exactly the danger zone, which keeps the blasts fair. */
+static void draw_danger_marks(const World *w, Renderer *r)
+{
+    const float warn_height = 450.0f;   /* start warning this far above the ground */
+    const float radius = profile(w)->blast_radius;
+    for (int i = 0; i < BOMB_MAX + FORMATION_EXTRA; i++) {
+        float x, y;
+        if (i < BOMB_MAX) {
+            const Bomb *b = &w->hazards.bombs[i];
+            if (!b->alive) continue;
+            x = b->pos.x;  y = b->pos.y;
+        } else {
+            const Enemy *e = &w->formation.enemies[FORMATION_MAX + (i - BOMB_MAX)];
+            if (!e->alive || e->type != ENEMY_SPLITLING) continue;
+            x = e->pos.x;  y = e->pos.y;
+        }
+        float closeness = 1.0f - (GROUND_Y - y) / warn_height;   /* 0 far .. 1 landing */
+        if (closeness <= 0.0f) continue;
+        Color c = DANGER_MARK;
+        c.a = 0.25f + 0.75f * clampf(closeness, 0.0f, 1.0f);
+        /* A bar just below the ground line, with an upward tick at each end
+         * marking the edge of the blast. */
+        const float y0 = GROUND_Y + 10.0f;
+        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
+        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
+        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+    }
+}
+
 void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
 {
     /* During hit-stop nothing moves, so draw exactly at the current
@@ -638,7 +788,9 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
     neon_line(r, vec2(0.0f, GROUND_Y), vec2((float)GAME_WIDTH, GROUND_Y), 3.0f, ground);
 
+    draw_danger_marks(w, r);
     formation_draw(&w->formation, r, art, alpha);
+    hazards_draw(&w->hazards, r, alpha, w->tick);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
     bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
