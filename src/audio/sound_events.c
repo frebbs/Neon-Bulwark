@@ -25,6 +25,7 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_ENEMY_DIVE]    = { true, SFX_DIVE,           0.8f },
     /* EVT_ENEMY_ESCAPED has no sound of its own: a landing Splitling also
      * sends EVT_BLAST, and that one is heard. */
+    [EVT_ENEMY_CRASHED] = { true, SFX_ENEMY_EXPLODE,  0.9f },
     [EVT_BOMB_DROPPED]  = { true, SFX_BOMB_DROP,      0.7f },
     [EVT_BLAST]         = { true, SFX_BLAST,          1.0f },
     [EVT_BARRIER_HIT]   = { true, SFX_BARRIER_HIT,    0.8f },

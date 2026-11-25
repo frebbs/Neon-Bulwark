@@ -284,6 +284,17 @@ int formation_diving_count(const Formation *f)
     return n;
 }
 
+void formation_send_home(Formation *f, Enemy *e)
+{
+    (void)f;   /* not needed today; kept so all formation_* calls look alike */
+    e->pos        = vec2(e->pos.x, -60.0f);
+    e->prev_pos   = e->pos;   /* no interpolation across the jump */
+    e->vel        = vec2(0.0f, 0.0f);
+    e->state      = ENEMY_RETURNING;
+    e->bombs      = 0;
+    e->hit_flash  = 0.0f;
+}
+
 int formation_split(Formation *f, Vec2 pos, Enemy *out[2])
 {
     int made = 0;

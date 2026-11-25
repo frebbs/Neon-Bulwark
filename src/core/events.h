@@ -38,7 +38,10 @@ typedef enum EventType {
     EVT_ENEMY_DAMAGED,   /* a hit that didn't destroy it (a Shielded lost shield); value = EnemyType */
     EVT_ENEMY_DIVE,      /* a Diver left the formation */
     EVT_ENEMY_SPAWNED,   /* a new enemy appeared mid-wave (a Splitling); value = EnemyType */
-    EVT_ENEMY_ESCAPED,   /* an enemy left play without being shot (a Splitling hit the ground) */
+    EVT_ENEMY_ESCAPED,   /* an enemy left play without being shot (a Splitling hit the ground or crashed) */
+    EVT_ENEMY_CRASHED,   /* a flying enemy crashed into a barrier or the ship; value = EnemyType. NOT a kill:
+                          * no points, no kill achievements. A Diver survives and flies back to its slot;
+                          * a Splitling is gone (EVT_ENEMY_ESCAPED is sent for it too). */
     EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot (value 0) or a bomb (value 1) */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
     EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed, 2 if a bomb or blast */

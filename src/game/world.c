@@ -382,18 +382,41 @@ static void barrier_hit_effects(World *w, const BarrierSegment *seg, int who)
     }
 }
 
-/* Invaders erase the barrier segments they touch: Divers and Splitlings
- * crashing through, or the whole formation marching down onto them. */
+/* A flying enemy crashed (into a wall or the ship). It's NOT a kill: no
+ * points, and EVT_ENEMY_CRASHED instead of EVT_ENEMY_KILLED so kill
+ * achievements don't count it. A Diver isn't destroyed either: it blows
+ * up visually, then reappears above the screen and flies back to its slot,
+ * so crashing can never be used to clear a wave. A Splitling has no slot;
+ * it's simply gone, like when it reaches the ground (EVT_ENEMY_ESCAPED). */
+static void crash_enemy(World *w, Enemy *e, Vec2 pos)
+{
+    particles_explosion(&w->particles, pos, enemy_color(e->type));
+    emit(w, EVT_ENEMY_CRASHED, (int)e->type, pos.x);
+    add_trauma(w, 0.2f);
+    if (e->type == ENEMY_SPLITLING) {
+        emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
+        formation_kill(&w->formation, e);
+    } else {
+        formation_send_home(&w->formation, e);
+    }
+}
+
+/* Invaders erase the barrier segments they touch. The formation marching
+ * down (and a Diver flying back to its slot) simply wipes them out and
+ * carries on. A DIVING Diver or a Splitling crashes into the wall instead
+ * (crash_enemy), so the walls really do protect the player. */
 static void erase_barriers_under_enemies(World *w)
 {
     for (int k = 0; k < FORMATION_CAPACITY; k++) {
-        const Enemy *e = &w->formation.enemies[k];
+        Enemy *e = &w->formation.enemies[k];
         if (!e->alive) continue;
         Vec2 pos = formation_enemy_pos(&w->formation, e);
         int removed = barriers_erase_box(&w->barriers, pos, enemy_hit_size(e->type));
-        if (removed > 0) {
-            particles_sparks(&w->particles, pos, SPARK_GREEN, 4 * removed, 0.0f);
-            emit(w, EVT_BARRIER_BROKEN, removed, pos.x);
+        if (removed == 0) continue;
+        particles_sparks(&w->particles, pos, SPARK_GREEN, 4 * removed, 0.0f);
+        emit(w, EVT_BARRIER_BROKEN, removed, pos.x);
+        if (e->state == ENEMY_DIVING || e->state == ENEMY_FREE) {
+            crash_enemy(w, e, pos);
         }
     }
 }
@@ -527,7 +550,7 @@ static void ground_free_enemies(World *w)
 }
 
 /* Returns true if a flying enemy (Diver, Splitling) rammed the player. The
- * enemy is destroyed too, but earns no points. */
+ * enemy crashes (crash_enemy): no points, and a Diver flies back home. */
 static bool collide_enemy_bodies(World *w)
 {
     if (w->player.invuln_timer > 0.0f) {
@@ -539,9 +562,7 @@ static bool collide_enemy_bodies(World *w)
         if (!e->alive || e->state == ENEMY_IN_FORMATION) continue;
         Vec2 pos = formation_enemy_pos(&w->formation, e);
         if (aabb_overlap(pos, enemy_hit_size(e->type), w->player.pos, player_size)) {
-            particles_explosion(&w->particles, pos, enemy_color(e->type));
-            emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
-            formation_kill(&w->formation, e);
+            crash_enemy(w, e, pos);   /* not a kill: a Diver flies back to its slot */
             return true;
         }
     }

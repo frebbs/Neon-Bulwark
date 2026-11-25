@@ -424,6 +424,9 @@ static void test_new_enemies(void)
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.player.invuln_timer = 1000.0f;     /* the dive mustn't end in a collision */
+    /* ...nor in a barrier (a Diver crashing into a wall is tested in
+     * test_barriers). All-zero Barriers = no walls at all. */
+    memset(&w.barriers, 0, sizeof w.barriers);
     Enemy *d = formation_launch_diver(&w.formation, &w.rng, 960.0f);
     CHECK(d != NULL && d->state == ENEMY_DIVING);
     w.dive_timer = 1000.0f;
@@ -669,15 +672,63 @@ static void test_barriers(void)
     CHECK(barriers_alive_count(&w.barriers) <= before - 2);
     CHECK(hazards_bomb_count(&w.hazards) == 0);
 
-    /* Splitlings falling through the fourth wall (x 1536) erase segments. */
+    /* Splitlings falling onto the fourth wall (x 1536) crash: they take
+     * segments out but are destroyed, for no points. */
     Enemy *parts[2];
-    CHECK(formation_split(&w.formation, vec2(1536.0f, 790.0f), parts) == 2);
+    CHECK(formation_split(&w.formation, vec2(1536.0f, 770.0f), parts) == 2);
     before = barriers_alive_count(&w.barriers);
+    int score = w.score, crashed = 0, escaped = 0, killed = 0;
     for (int t = 0; t < GAME_TICK_RATE / 2; t++) {
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *e = &w.events.items[i];
+            if (e->type == EVT_ENEMY_CRASHED && e->value == ENEMY_SPLITLING) crashed++;
+            if (e->type == EVT_ENEMY_ESCAPED && e->value == ENEMY_SPLITLING) escaped++;
+            if (e->type == EVT_ENEMY_KILLED) killed++;
+        }
     }
+    CHECK(crashed == 2);
+    CHECK(escaped == 2);    /* gone from play... */
+    CHECK(killed == 0);     /* ...but NOT a kill (achievements never see one) */
+    CHECK(!parts[0]->alive && !parts[1]->alive);
     CHECK(barriers_alive_count(&w.barriers) < before);
+    CHECK(w.score == score);
+
+    /* A diving Diver that flies into a wall crashes too, but isn't destroyed:
+     * it goes back to its slot, so crashing can't thin out the wave. */
+    formation_spawn(&w.formation, 2);    /* wave 2's layout has Divers */
+    Enemy *diver = formation_launch_diver(&w.formation, &w.rng, 384.0f);
+    if (diver != NULL) {
+        /* Put it just above the first wall (x 384), falling. */
+        diver->pos = diver->prev_pos = vec2(384.0f, 740.0f);
+        diver->vel = vec2(0.0f, 300.0f);
+        diver->target_x = 384.0f;
+        before = barriers_alive_count(&w.barriers);
+        score = w.score;
+        int alive = w.formation.alive_count;
+        bool diver_crashed = false, diver_killed = false;
+        for (int t = 0; t < GAME_TICK_RATE / 2 && !diver_crashed; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+            diver_crashed = saw_event(&w, EVT_ENEMY_CRASHED, ENEMY_DIVER);
+            diver_killed  = diver_killed || saw_event(&w, EVT_ENEMY_KILLED, ENEMY_DIVER);
+        }
+        CHECK(diver_crashed);
+        CHECK(!diver_killed);
+        CHECK(diver->alive && diver->state == ENEMY_RETURNING);
+        CHECK(diver->pos.y < 0.0f);                    /* reappeared above the screen */
+        CHECK(w.formation.alive_count == alive);       /* the wave lost nobody */
+        /* ...and it really does get home. */
+        for (int t = 0; t < 5 * GAME_TICK_RATE && diver->state != ENEMY_IN_FORMATION; t++) {
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+        }
+        CHECK(diver->alive && diver->state == ENEMY_IN_FORMATION);
+        CHECK(barriers_alive_count(&w.barriers) < before);
+        CHECK(w.score == score);
+    }
+    CHECK(diver != NULL);
 
     /* The next wave brings fresh walls. */
     world_cheat_skip_wave(&w);

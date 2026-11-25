@@ -107,6 +107,12 @@ bool formation_hit(Formation *f, Enemy *e);
 /* Marks an enemy destroyed. (The explosion is a particle effect, spawned by the World.) */
 void formation_kill(Formation *f, Enemy *e);
 
+/* Sends a flying enemy back to its slot: it reappears just above the top of
+ * the screen and flies home (RETURNING), exactly as when a dive leaves the
+ * bottom of the screen. Used when a Diver crashes, so crashing never thins
+ * out the wave. Only for grid enemies (Splitlings have no slot). */
+void formation_send_home(Formation *f, Enemy *e);
+
 /* Picks an enemy to shoot: the lowest enemy IN FORMATION in a random column,
  * so enemies never shoot through their friends. NULL if there is none. */
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
