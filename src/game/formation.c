@@ -482,19 +482,12 @@ static void draw_diver(Renderer *r, Vec2 p, float t, float angle, Color c)
     renderer_rect(r, vec2_add(p, back[0]), flicker, flicker, c);
 }
 
-/* Shielded: a small octagon core inside a ring whose segments show the
- * hits left: hp 3 = full ring, hp 2 = every other segment, hp 1 = none. */
-static void draw_shielded(Renderer *r, Vec2 p, float t, int hp, Color c)
+/* The Shielded's ring, whose segments show the hits left: hp 3 = full
+ * ring, hp 2 = every other segment, hp 1 = none. Shared by the vector shape
+ * and the sprite (the sprite is only the body; the ring must change). */
+static void draw_shield_ring(Renderer *r, Vec2 p, float t, int hp)
 {
-    enum { CORE_N = 8, RING_N = 12 };
-    Vec2 core[CORE_N];
-    for (int i = 0; i < CORE_N; i++) {
-        float a = (float)i * 2.0f * SDL_PI_F / (float)CORE_N + t * 0.8f;
-        core[i] = vec2(15.0f * SDL_cosf(a), 15.0f * SDL_sinf(a));
-    }
-    neon_poly(r, core, CORE_N, p, 3.0f, c);
-    renderer_rect(r, p, 6.0f, 6.0f, c);
-
+    enum { RING_N = 12 };
     float pulse = 0.75f + 0.25f * SDL_sinf(t * 4.0f);
     Color ring = color_scale(SHIELD_COLOR, pulse);
     for (int i = 0; i < RING_N; i++) {
@@ -505,6 +498,20 @@ static void draw_shielded(Renderer *r, Vec2 p, float t, int hp, Color c)
         neon_line(r, vec2(p.x + 30.0f * SDL_cosf(a0), p.y + 24.0f * SDL_sinf(a0)),
                      vec2(p.x + 30.0f * SDL_cosf(a1), p.y + 24.0f * SDL_sinf(a1)), 2.5f, ring);
     }
+}
+
+/* Shielded: a small octagon core inside its shield ring. */
+static void draw_shielded(Renderer *r, Vec2 p, float t, int hp, Color c)
+{
+    enum { CORE_N = 8 };
+    Vec2 core[CORE_N];
+    for (int i = 0; i < CORE_N; i++) {
+        float a = (float)i * 2.0f * SDL_PI_F / (float)CORE_N + t * 0.8f;
+        core[i] = vec2(15.0f * SDL_cosf(a), 15.0f * SDL_sinf(a));
+    }
+    neon_poly(r, core, CORE_N, p, 3.0f, c);
+    renderer_rect(r, p, 6.0f, 6.0f, c);
+    draw_shield_ring(r, p, t, hp);
 }
 
 /* Splitter: two triangles tip to tip with a crack line between them. */
@@ -544,20 +551,22 @@ static void draw_gunner(Renderer *r, Vec2 p, float t, Color c)
 /* ---------------------------------------------------------------------------
  * Drawing with sprites (generated images). The images are still, so a bit
  * of code-driven motion stands in for the vector shapes' animation:
- * Rays flap (squash and stretch), Hexes pulse brighter, Shards rock.
+ * Rays flap (squash and stretch), Hexes pulse brighter, Shards rock,
+ * Divers turn to face where they fly, Splitters strain apart, Splitlings
+ * spin, Gunners recoil, and the Shielded keep their live shield ring.
  * --------------------------------------------------------------------------- */
 
-/* Which image each enemy type uses. ART_COUNT = no sprite yet (drawn as
- * its vector shape): the M7 types get sprites in a later stage. */
+/* Which image each enemy type uses. ART_COUNT would mean "no sprite"
+ * (drawn as its vector shape). */
 static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
     [ENEMY_RAY]       = ART_RAY,
     [ENEMY_HEX]       = ART_HEX,
     [ENEMY_SHARD]     = ART_SHARD,
-    [ENEMY_DIVER]     = ART_COUNT,
-    [ENEMY_SHIELDED]  = ART_COUNT,
-    [ENEMY_SPLITTER]  = ART_COUNT,
-    [ENEMY_SPLITLING] = ART_COUNT,
-    [ENEMY_GUNNER]    = ART_COUNT,
+    [ENEMY_DIVER]     = ART_DIVER,
+    [ENEMY_SHIELDED]  = ART_SHIELDED,
+    [ENEMY_SPLITTER]  = ART_SPLITTER,
+    [ENEMY_SPLITLING] = ART_SPLITLING,
+    [ENEMY_GUNNER]    = ART_GUNNER,
 };
 
 /* On-screen width of each enemy sprite in logical units (the hitbox is
@@ -567,13 +576,31 @@ static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
     [ENEMY_RAY]   = 88.0f,
     [ENEMY_HEX]   = 74.0f,
     [ENEMY_SHARD] = 78.0f,
+    [ENEMY_DIVER]     = 64.0f,
+    [ENEMY_SHIELDED]  = 50.0f,   /* the body; the ring (60 wide) goes round it */
+    [ENEMY_SPLITTER]  = 64.0f,
+    [ENEMY_SPLITLING] = 22.0f,   /* a tall diamond: about 39 high */
+    [ENEMY_GUNNER]    = 44.0f,   /* the long cannon makes it about 67 high */
 };
 /* Sprites are multiplied by this (HDR) so their bright lines bloom like
  * the vector outlines do. */
 #define ENEMY_SPRITE_GLOW 1.3f
 
-static void draw_enemy_sprite(Renderer *r, const Texture *tex, EnemyType type, Vec2 p, float t)
+/* The angle a flying enemy faces: 0 = straight down (+y). atan2 gives the
+ * angle of the velocity vector; the shape points along +y, hence the
+ * swapped arguments and minus sign. */
+static float heading(const Enemy *e)
 {
+    if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING) return 0.0f;
+    if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
+    return -SDL_atan2f(e->vel.x, e->vel.y);
+}
+
+/* 'e' is borrowed, read-only (const): only its type, hp, heading and hit
+ * flash are used. 'p' is where to draw it this frame (interpolated). */
+static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, Vec2 p, float t)
+{
+    EnemyType type = e->type;
     float w = ENEMY_SPRITE_WIDTH[type];
     /* Keep the image's own proportions: height = width x (rows / columns). */
     float h = w * (float)tex->height / (float)tex->width;
@@ -593,21 +620,25 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, EnemyType type, V
     case ENEMY_SHARD:
         angle = 0.12f * SDL_sinf(t * 3.0f);   /* radians: about +/- 7 degrees */
         break;
+    case ENEMY_DIVER:
+        angle = heading(e);                   /* the image points down, like angle 0 */
+        break;
+    case ENEMY_SPLITTER:
+        w *= 1.0f + 0.06f * SDL_sinf(t * 7.0f);   /* the halves strain apart */
+        break;
+    case ENEMY_SPLITLING:
+        angle = t * 6.0f;                     /* spins as it falls */
+        break;
+    case ENEMY_GUNNER:
+        p.y += 2.0f * SDL_sinf(t * 9.0f);     /* recoil ('p' is our own copy) */
+        break;
     default:
         break;
     }
+    if (e->hit_flash > 0.0f) glow *= 2.0f;    /* just hit: white-hot, like the vector shapes */
     Color tint = { glow, glow, glow, 1.0f };
     renderer_sprite(r, tex, p, w, h, angle, tint);
-}
-
-/* The angle a flying enemy faces: 0 = straight down (+y). atan2 gives the
- * angle of the velocity vector; the shape points along +y, hence the
- * swapped arguments and minus sign. */
-static float heading(const Enemy *e)
-{
-    if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING) return 0.0f;
-    if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
-    return -SDL_atan2f(e->vel.x, e->vel.y);
+    if (type == ENEMY_SHIELDED) draw_shield_ring(r, p, t, e->hp);
 }
 
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha)
@@ -635,7 +666,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         /* A sprite if there is one for this type, else the vector shape. */
         const Texture *tex = art_get(art, ENEMY_ART[e->type]);
         if (tex != NULL) {
-            draw_enemy_sprite(r, tex, e->type, p, t);
+            draw_enemy_sprite(r, tex, e, p, t);
             continue;
         }
 

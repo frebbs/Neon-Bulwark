@@ -143,7 +143,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
     formation_draw(&w->formation, r, art, alpha);
-    boss_draw(&w->boss, r, alpha, WORLD_GROUND_Y);
+    boss_draw(&w->boss, r, art_get(art, ART_BOSS), alpha, WORLD_GROUND_Y);
     hazards_draw(&w->hazards, r, alpha, w->tick);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);

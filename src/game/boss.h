@@ -25,6 +25,7 @@
 #include "core/math.h"
 #include "core/rng.h"
 #include "render/renderer.h"
+#include "render/texture.h"   /* Texture, for the hull sprite */
 
 typedef enum BossState {
     BOSS_NONE,       /* no boss (every normal wave) */
@@ -50,7 +51,7 @@ typedef enum BossPart {
 
 enum { BOSS_TURRETS = 2, BOSS_MAX_SHOTS = 12 };
 
-#define BOSS_HOVER_Y      250.0f   /* where it settles (below the HUD's health bar) */
+#define BOSS_HOVER_Y      300.0f   /* where it settles (the top of the sprite clears the HUD health bar) */
 #define BOSS_LASER_WIDTH   60.0f   /* the beam's width (and what it can hit) */
 
 typedef struct Boss {
@@ -71,6 +72,7 @@ typedef struct Boss {
     float laser_x;                 /* where the beam is / will be */
     float flash;                   /* core hit flash */
     float turret_flash[BOSS_TURRETS];
+    float turret_aim[BOSS_TURRETS]; /* barrel angle, radians from straight down (+ = towards +x) */
     float time;                    /* seconds alive, for animation */
     float death_timer;             /* seconds into the death sequence */
     float next_explosion;          /* death sequence: time of the next blast */
@@ -107,7 +109,10 @@ BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed);
 
 bool  boss_active(const Boss *b);            /* there is a boss on screen (any state but NONE) */
 bool  boss_laser_deadly(const Boss *b);      /* the beam is on right now */
+Vec2  boss_turret_pos(const Boss *b, int i);  /* centre of turret i (0 = left) */
 float boss_bottom(const Boss *b);            /* y of the hull's lower edge (where the beam starts) */
 Vec2  boss_core_pos(const Boss *b);
 
-void boss_draw(const Boss *b, Renderer *r, float alpha, float ground_y);
+/* 'hull_sprite' (borrowed, may be NULL) is the hull image; NULL draws the
+ * vector hull. The turrets, core and laser are always drawn in code. */
+void boss_draw(const Boss *b, Renderer *r, const Texture *hull_sprite, float alpha, float ground_y);

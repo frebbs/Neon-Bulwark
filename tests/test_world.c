@@ -1007,7 +1007,7 @@ static void test_boss(void)
     bool turret_gone = false;
     for (int i = 0; i < 40 && w.boss.turret_hp[0] > 0; i++) {
         hold_boss_fire(&w);
-        shoot_up_at(&w, &in, vec2(w.boss.pos.x - 150.0f, w.boss.pos.y + 45.0f));
+        shoot_up_at(&w, &in, boss_turret_pos(&w.boss, 0));
         turret_gone = turret_gone || saw_event(&w, EVT_BOSS_TURRET_DESTROYED, 0);
     }
     CHECK(w.boss.turret_hp[0] == 0);
@@ -1135,6 +1135,8 @@ static void test_boss(void)
             const Bullet *eb = &w.enemy_bullets.items[i];
             if (eb->alive) CHECK(SDL_fabsf(eb->vel.x) <= 0.64f * eb->vel.y);
         }
+        /* The barrels obey the same limit (they show where it can shoot). */
+        for (int i = 0; i < BOSS_TURRETS; i++) CHECK(SDL_fabsf(w.boss.turret_aim[i]) <= 0.44f + 1e-4f);
         if (w.boss.hp < w.boss.max_hp / 4) w.boss.hp = w.boss.max_hp / 4 + 1;   /* keep it alive in phase 3 */
         if (t == (Uint64)GAME_TICK_RATE * 5) w.boss.hp = w.boss.max_hp / 4 + 1; /* jump to phase 3 */
     }
@@ -1161,6 +1163,18 @@ static void test_boss(void)
         }
     }
     CHECK(widest > 1.0f);
+
+    /* The barrels follow the player: ship far left -> both swing left
+     * (negative angle) within a second or two; far right -> right. */
+    for (int side = -1; side <= 1; side += 2) {
+        for (int t = 0; t < 2 * GAME_TICK_RATE; t++) {
+            w.player.pos.x = w.boss.pos.x + (float)side * 700.0f;
+            w.player.prev_pos = w.player.pos;
+            fake_input(&in, false, 0.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+        }
+        for (int i = 0; i < BOSS_TURRETS; i++) CHECK((float)side * w.boss.turret_aim[i] > 0.5f);
+    }
 }
 
 /* Dev cheats: infinite lives never loses a life or ends the game (even when
@@ -1198,8 +1212,9 @@ static void test_cheats(void)
     CHECK(all_cheated);
 
     /* Skip a few waves: the wave number goes up, the score doesn't, and no
-     * "wave cleared" is reported. */
-    for (int k = 0; k < 3; k++) {
+     * "wave cleared" is reported. Two skips (to wave 3), not three: wave 4 is
+     * a boss, and the scoring check below needs a formation to shoot at. */
+    for (int k = 0; k < 2; k++) {
         int wave  = w.wave;
         int score = w.score;
         events_clear(&w.events);

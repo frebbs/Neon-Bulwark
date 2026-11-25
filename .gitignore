@@ -4,3 +4,5 @@ build/
 *.o
 compile_commands.json
 REVIEW.md
+# Asset candidates waiting to be picked (cleared after approval)
+review/

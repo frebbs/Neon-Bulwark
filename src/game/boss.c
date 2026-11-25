@@ -11,6 +11,8 @@
 #define ENTER_SPEED       260.0f   /* flying in: about the length of the wave intro */
 #define PATROL_SPEED      150.0f   /* side to side, x1 / x1.3 / x1.6 by phase */
 #define TRACK_SPEED       420.0f   /* phase 3: sliding over the player before a laser */
+#define TURRET_TURN_SPEED   1.6f   /* radians per second the barrels can swing */
+#define TURRET_BARREL      34.0f   /* barrel tip, from the turret's centre */
 #define SIDE_MARGIN       230.0f   /* how close the hull's centre comes to the screen edges */
 #define TRACK_TIME_MIN      0.5f   /* tracks at least this long...                */
 #define TRACK_TIME_MAX      2.0f   /* ...and at most this long, stopping early once over the ship */
@@ -20,17 +22,21 @@
 #define DEATH_TIME          2.2f
 #define DEATH_BLAST_GAP     0.12f
 
-/* Where the parts are, relative to the hull's centre, and how big they are. */
-static const Vec2 CORE_OFFSET   = {   0.0f, 20.0f };   /* where the core is drawn */
+/* Where the parts are, relative to the hull's centre, and how big they are.
+ * They were measured on the hull sprite (assets/sprites/boss.png drawn
+ * BOSS_SPRITE_WIDTH wide): the turrets sit in its two round sockets and the
+ * core in its hexagonal opening, with a channel below it to shoot up. */
+#define BOSS_SPRITE_WIDTH 624.0f
+static const Vec2 CORE_OFFSET   = {   0.0f,  6.0f };   /* where the core is drawn */
 /* The core's HIT box reaches down to the bottom of the hull: shots come from
  * below, and must be able to fly up the middle to the core. (Earlier the
  * hull's box covered the core from below, so the core could never be hit:
  * the test caught it.) */
 static const Vec2 CORE_HIT_OFFSET = { 0.0f, 32.0f };
 static const Vec2 CORE_HIT_SIZE   = { 64.0f, 86.0f };
-static const Vec2 HULL_SIZE     = { 380.0f, 110.0f };
+static const Vec2 HULL_SIZE     = { 500.0f, 150.0f };
 static const Vec2 TURRET_SIZE   = {  64.0f, 50.0f };
-static const Vec2 TURRET_OFFSET[BOSS_TURRETS] = { { -150.0f, 45.0f }, { 150.0f, 45.0f } };
+static const Vec2 TURRET_OFFSET[BOSS_TURRETS] = { { -121.0f, 70.0f }, { 121.0f, 70.0f } };
 
 void boss_spawn(Boss *b, int tier, int core_hp, int turret_hp)
 {
@@ -54,10 +60,10 @@ void boss_spawn(Boss *b, int tier, int core_hp, int turret_hp)
 
 bool boss_active(const Boss *b)       { return b->state != BOSS_NONE; }
 bool boss_laser_deadly(const Boss *b) { return b->state == BOSS_FIGHTING && b->laser == LASER_FIRING; }
-float boss_bottom(const Boss *b)      { return b->pos.y + 75.0f; }
+float boss_bottom(const Boss *b)      { return b->pos.y + 105.0f; }
 Vec2 boss_core_pos(const Boss *b)     { return vec2_add(b->pos, CORE_OFFSET); }
 
-static Vec2 turret_pos(const Boss *b, int i)
+Vec2 boss_turret_pos(const Boss *b, int i)
 {
     return vec2_add(b->pos, TURRET_OFFSET[i]);
 }
@@ -72,13 +78,27 @@ static Vec2 rotate(Vec2 v, float angle)
 /* Adds a fan of 'count' shots from 'from', centred on the direction to
  * 'target' (but never more than 'max_angle' radians away from straight
  * down), 'spread' radians apart. Stops when the to-do list is full. */
-static void add_fan(BossActions *out, Vec2 from, Vec2 target, int count, float spread, float max_angle)
+/* The angle from 'from' to 'target', measured from straight down (+y), and
+ * clamped to +/- max_angle. atan2(x, y) (note: x first) gives exactly that:
+ * 0 = down, positive = towards +x. Shared by the shots and the barrels, so a
+ * barrel always points where its shots can go. */
+static float aim_angle(Vec2 from, Vec2 target, float max_angle)
 {
     Vec2 to = vec2_sub(target, from);
-    /* atan2(x, y) is the angle away from straight down (+y): 0 = down. */
     float angle_from_down = SDL_atan2f(to.x, SDL_max(to.y, 1.0f));
-    angle_from_down = SDL_clamp(angle_from_down, -max_angle, max_angle);
-    Vec2 aim = vec2(SDL_sinf(angle_from_down), SDL_cosf(angle_from_down));
+    return SDL_clamp(angle_from_down, -max_angle, max_angle);
+}
+
+/* The unit vector for an aim_angle (angle 0 = straight down). */
+static Vec2 aim_dir(float angle_from_down)
+{
+    return vec2(SDL_sinf(angle_from_down), SDL_cosf(angle_from_down));
+}
+
+static void add_fan(BossActions *out, Vec2 from, Vec2 target, int count, float spread, float max_angle)
+{
+    float angle_from_down = aim_angle(from, target, max_angle);
+    Vec2 aim = aim_dir(angle_from_down);
     for (int i = 0; i < count && out->shot_count < BOSS_MAX_SHOTS; i++) {
         float angle = ((float)i - (float)(count - 1) * 0.5f) * spread;
         out->shot_pos[out->shot_count] = from;
@@ -176,6 +196,17 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
     b->pos.x = SDL_clamp(b->pos.x, SIDE_MARGIN, (float)GAME_WIDTH - SIDE_MARGIN);
     b->pos.y = BOSS_HOVER_Y + 10.0f * SDL_sinf(b->time * 1.7f);   /* a slow hover bob */
 
+    /* The barrels turn towards the player, at a limited speed so they swing
+     * rather than snap, and never past this boss's aim limit (so on the
+     * first boss they also show how far it can shoot). With no player to
+     * aim at they swing back to straight down. */
+    const FireStyle *aim_style = fire_style(b);
+    for (int i = 0; i < BOSS_TURRETS; i++) {
+        float want = attack ? aim_angle(boss_turret_pos(b, i), player, aim_style->max_angle) : 0.0f;
+        float step = TURRET_TURN_SPEED * dt;
+        b->turret_aim[i] += SDL_clamp(want - b->turret_aim[i], -step, step);
+    }
+
     if (!attack) return;
 
     /* Volleys (not while the laser is warming up or firing: one threat at a time). */
@@ -190,7 +221,9 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
             for (int i = 0; i < BOSS_TURRETS; i++) {
                 if (b->turret_hp[i] <= 0) continue;
                 any_turret = true;
-                add_fan(out, vec2_add(turret_pos(b, i), vec2(0.0f, 30.0f)), player, fan,
+                /* From the barrel's tip: turret centre + barrel length along its aim. */
+                Vec2 muzzle = vec2_add(boss_turret_pos(b, i), vec2_scale(aim_dir(b->turret_aim[i]), TURRET_BARREL));
+                add_fan(out, muzzle, player, fan,
                         style->spread, style->max_angle);
             }
             if (!any_turret) {   /* both turrets gone: the core shoots instead */
@@ -271,7 +304,7 @@ BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed)
         return BOSS_PART_NONE;   /* flying in or blowing up: shots pass */
     }
     for (int i = 0; i < BOSS_TURRETS; i++) {
-        if (b->turret_hp[i] > 0 && aabb_overlap(center, size, turret_pos(b, i), TURRET_SIZE)) {
+        if (b->turret_hp[i] > 0 && aabb_overlap(center, size, boss_turret_pos(b, i), TURRET_SIZE)) {
             b->turret_hp[i]--;
             b->turret_flash[i] = 0.12f;
             *destroyed = (b->turret_hp[i] == 0);
@@ -334,21 +367,36 @@ static void draw_hull(Renderer *r, Vec2 p, Color c)
     neon_line(r, vec2(p.x + 120.0f, p.y - 5.0f), vec2(p.x + 190.0f, p.y - 5.0f), 2.0f, inner);
 }
 
-static void draw_turret(Renderer *r, Vec2 p, Color c, bool alive)
+/* Fills 'out' with 'count' points on a circle of the given radius around
+ * (0, 0), for neon_poly. A circle drawn as a many-sided polygon: with 16+
+ * sides the straight edges are too short to see. */
+static void circle_points(Vec2 *out, int count, float radius)
 {
-    static const Vec2 BODY[] = {
-        { -30.0f, -20.0f }, { 30.0f, -20.0f }, { 32.0f, 8.0f }, { 14.0f, 24.0f },
-        { -14.0f, 24.0f }, { -32.0f, 8.0f },
-    };
-    neon_poly(r, BODY, 6, p, 3.0f, c);
-    if (alive) {   /* the barrel, pointing down */
-        neon_line(r, vec2(p.x, p.y + 24.0f), vec2(p.x, p.y + 42.0f), 5.0f, c);
-    } else {       /* broken: a crack across it */
-        neon_line(r, vec2(p.x - 24.0f, p.y - 14.0f), vec2(p.x + 20.0f, p.y + 18.0f), 2.0f, c);
+    for (int i = 0; i < count; i++) {
+        float a = (float)i * 2.0f * SDL_PI_F / (float)count;
+        out[i] = vec2(radius * SDL_cosf(a), radius * SDL_sinf(a));
     }
 }
 
-void boss_draw(const Boss *b, Renderer *r, float alpha, float ground_y)
+/* A turret: a round gun pod, so it sits neatly in the hull sprite's round
+ * socket (square corners looked wrong against the curved hull), with a
+ * short barrel pointing down. */
+static void draw_turret(Renderer *r, Vec2 p, float aim, Color c, bool alive)
+{
+    enum { N = 20 };
+    Vec2 ring[N];
+    circle_points(ring, N, 18.0f);
+    neon_poly(r, ring, N, p, 3.0f, c);
+    if (alive) {   /* a glowing centre and the barrel, turned to its aim */
+        Vec2 d = aim_dir(aim);
+        renderer_rect(r, p, 8.0f, 8.0f, c);
+        neon_line(r, vec2_add(p, vec2_scale(d, 18.0f)), vec2_add(p, vec2_scale(d, TURRET_BARREL)), 5.0f, c);
+    } else {       /* broken: a crack across it */
+        neon_line(r, vec2(p.x - 13.0f, p.y - 13.0f), vec2(p.x + 13.0f, p.y + 13.0f), 2.0f, c);
+    }
+}
+
+void boss_draw(const Boss *b, Renderer *r, const Texture *hull_sprite, float alpha, float ground_y)
 {
     if (b->state == BOSS_NONE) return;
     Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
@@ -381,21 +429,32 @@ void boss_draw(const Boss *b, Renderer *r, float alpha, float ground_y)
         }
     }
 
-    draw_hull(r, p, HULL_COLOR);
+    if (hull_sprite != NULL) {
+        /* Keep the image's proportions; x1.3 makes its lines bloom like the
+         * vector outlines (the same trick as the enemy sprites). */
+        float h = BOSS_SPRITE_WIDTH * (float)hull_sprite->height / (float)hull_sprite->width;
+        renderer_sprite(r, hull_sprite, p, BOSS_SPRITE_WIDTH, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
+    } else {
+        draw_hull(r, p, HULL_COLOR);
+    }
     for (int i = 0; i < BOSS_TURRETS; i++) {
         bool alive = b->turret_hp[i] > 0;
         Color c = !alive ? DEAD_COLOR : (b->turret_flash[i] > 0.0f ? WHITE : TURRET_COLOR);
-        draw_turret(r, vec2_add(p, TURRET_OFFSET[i]), c, alive);
+        draw_turret(r, vec2_add(p, TURRET_OFFSET[i]), b->turret_aim[i], c, alive);
     }
 
-    /* The core: a pulsing diamond with a glow, coloured by phase. */
+    /* The core: a pulsing round orb with a glow, coloured by phase (round,
+     * like the turrets, to suit the curved hull). */
     Vec2 cp = vec2_add(p, CORE_OFFSET);
     Color cc = (b->flash > 0.0f) ? WHITE : CORE_COLORS[SDL_clamp(b->phase, 1, 3)];
     float pulse = 1.0f + 0.12f * SDL_sinf(b->time * (3.0f + 2.0f * (float)b->phase));
-    const Vec2 diamond[4] = { {0.0f, -26.0f * pulse}, {28.0f * pulse, 0.0f}, {0.0f, 26.0f * pulse}, {-28.0f * pulse, 0.0f} };
+    enum { CORE_N = 24 };
+    Vec2 orb[CORE_N], inner[CORE_N];
+    circle_points(orb, CORE_N, 26.0f * pulse);
+    circle_points(inner, CORE_N, 12.0f * pulse);
     Color glow = cc;
     glow.a = 0.5f;
     renderer_glow(r, cp, 46.0f * pulse, glow);
-    neon_poly(r, diamond, 4, cp, 4.0f, cc);
-    renderer_rect(r, cp, 12.0f, 12.0f, color_scale(cc, 1.5f));
+    neon_poly(r, orb, CORE_N, cp, 4.0f, cc);
+    neon_poly(r, inner, CORE_N, cp, 2.5f, color_scale(cc, 1.5f));
 }

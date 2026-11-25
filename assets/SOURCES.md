@@ -23,6 +23,24 @@ and every sprite prompt ends with:
 | `hex.png` | `hex_b` | 6642166650042742463 | a small alien drone with a hexagon-shaped body, a glowing square core in the centre and two short antennae on top, amber orange neon outlines |
 | `shard.png` | `shard_b` | 2659345233711322521 | a crystalline alien shaped like a tall diamond, a smaller diamond nested inside it, two thin spikes pointing out sideways from the left and right corners, magenta pink neon outlines |
 
+**M7 sprites** (same project, prompt shape and suffix; picked from the a/b/c candidates):
+
+| File | Key | Seed | Subject prompt |
+|---|---|---|---|
+| `diver.png` | `diver_a` | 8433475842880468629 | a small swift alien interceptor shaped like an arrowhead pointing straight down, two swept claw-like wings reaching up at the back, a small glowing engine at the top, electric blue neon outlines |
+| `shielded.png` | `shielded_c` | 1391734543913765551 | a small armoured alien drone with an octagon-shaped body and a glowing round core in the centre, thick armour plates, violet purple neon outlines |
+| `splitter.png` | `splitter_a` | 3242303324688331623 | a crystalline alien made of two triangles meeting tip to tip like a bow tie, a glowing jagged crack running down the middle between them, hot red neon outlines |
+| `splitling.png` | `splitling_a` | 63991396220624376 | a tiny triangular alien shard pointing up with a single small glowing dot in its centre, orange red neon outlines |
+| `gunner.png` | `gunner_a` | 5209538042390131658 | a small alien gun turret with a wide trapezoid armoured body, one long cannon barrel pointing straight down, two short horns on the top corners, a glowing square sensor in the middle, acid yellow neon outlines |
+| `boss.png` | `boss_e` | 2514745390665090888 | a huge alien battle fortress hull, a very wide flat angular armoured crescent shape like a crown or a crab shell, much wider than tall, layered armour plates, a hollow empty diamond-shaped opening in the very centre, two empty round sockets on the lower left and lower right, not an aircraft, no wings, no engines, violet purple neon outlines (1280x720; keys boss_a-c with an "alien mothership" prompt came out as jet fighters and were rejected) |
+
+Extra processing: `diver.png` hue-shifted from cyan to electric blue so it doesn't look like the player's ship
+(`magick diver.png -modulate 100,100,119 diver.png`). `boss.png` was padded first because its horns touch the frame
+edge (`magick <generated.png> -depth 8 -background black -gravity center -extent 1400x800 padded.png`), then processed
+with `--size 1024`, then padded 42 px on the left (`magick boss.png -background none -gravity east -extent 1066x493 boss.png`) so the
+symmetry axis through its sockets and hexagon is the image centre (the horns are uneven, so trimming centred it 21 px off).
+The boss's turret and core positions in `game/boss.c` were measured on this image (flood-fill centroids of the socket holes).
+
 **Processing:** `~/ai/ComfyUI/.venv/bin/python -I tools/process_sprite.py <generated.png> assets/sprites/<name>.png`
 (alpha from brightness with a 0.035 noise floor, trim with a 4 % margin, longest side 256 px).
 No BiRefNet needed: neon on black separates by brightness.
