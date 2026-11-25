@@ -16,6 +16,7 @@
  * ============================================================================= */
 
 #include "core/app.h"
+#include "game/wavegen.h"   /* wavegen_daily_seed */
 
 #include <stdio.h>   /* snprintf */
 #include <string.h>  /* memset   */
@@ -196,10 +197,23 @@ bool app_init(App *app, const char *title)
          * here and call audio_set_sfx_set(&app->audio, 1). */
     }
 
+    /* The Classic waves are data. If the file is missing or broken, the
+     * set stays empty and Classic plays generated waves instead (logged). */
+    char waves_path[1024];
+    if (asset_path(waves_path, sizeof waves_path, "data/waves/classic.txt")) {
+        wave_set_load(&app->classic_waves, waves_path);
+    }
+
     input_init(&app->input);
     /* A world exists from the start (so nothing ever reads an
      * uninitialised one); app_start_game makes a fresh one per game. */
-    world_init(&app->world, SDL_GetTicksNS(), (Difficulty)app->save.settings.difficulty);
+    GameSetup setup = {
+        .mode       = MODE_CLASSIC,
+        .difficulty = (Difficulty)app->save.settings.difficulty,
+        .seed       = SDL_GetTicksNS(),
+        .classic    = &app->classic_waves,
+    };
+    world_start(&app->world, &setup);
 
     app_apply_settings(app);
     app->running = true;
@@ -368,16 +382,37 @@ void app_save(App *app)
     }
 }
 
+/* Today's Daily seed, from the LOCAL date (so "today" changes at the
+ * player's midnight). Falls back to a fixed day if the clock can't be read. */
+static Uint64 daily_seed(void)
+{
+    SDL_Time now;
+    SDL_DateTime dt;
+    if (!SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &dt, true)) {
+        SDL_Log("Daily: can't read the date (%s)", SDL_GetError());
+        return wavegen_daily_seed(2026, 1, 1);
+    }
+    return wavegen_daily_seed(dt.year, dt.month, dt.day);
+}
+
 void app_start_game(App *app)
 {
-    Difficulty d = (Difficulty)app->save.settings.difficulty;
-    /* A new seed every game, from the clock. A fixed seed would replay the
-     * same game (the tests rely on that). */
-    /* With the F9 dev cheat on, the World is created already cheated, so the
-     * "game started" events dispatched below are marked cheated too. */
-    world_init_with_cheats(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d,
-                           app->dev_infinite_lives);
-    app->world.hi_score = app->save.hi_scores[d];
+    Difficulty d    = (Difficulty)app->save.settings.difficulty;
+    GameMode   mode = (GameMode)app->save.settings.mode;
+    GameSetup setup = {
+        .mode       = mode,
+        .difficulty = d,
+        /* A new seed every game, from the clock (Daily: from the date). A
+         * fixed seed would replay the same game (the tests rely on that). */
+        .seed       = (mode == MODE_DAILY) ? daily_seed()
+                                           : SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(),
+        .classic    = &app->classic_waves,   /* borrowed: App outlives the World */
+        /* With the F9 dev cheat on, the World is created already cheated, so
+         * the "game started" events dispatched below are marked cheated too. */
+        .infinite_lives = app->dev_infinite_lives,
+    };
+    world_start(&app->world, &setup);
+    app->world.hi_score = app->save.hi_scores[app->world.mode][d];
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
 }
@@ -394,8 +429,9 @@ void app_record_progress(App *app)
     Difficulty d = app->world.difficulty;
     /* A run that used a dev cheat at ANY point never saves a hi-score, even
      * one reached before the cheat was switched on: the whole run is void. */
-    if (!app->world.cheated && app->world.hi_score > app->save.hi_scores[d]) {
-        app->save.hi_scores[d] = app->world.hi_score;
+    int *best = &app->save.hi_scores[app->world.mode][d];   /* a pointer to the saved number */
+    if (!app->world.cheated && app->world.hi_score > *best) {
+        *best = app->world.hi_score;
         app_save(app);
     }
     if (app->achievements.dirty) {

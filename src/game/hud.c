@@ -17,8 +17,34 @@ static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color CHEAT  = { 1.0f, 0.55f, 0.1f, 0.9f };   /* orange: stands out from the cyan HUD */
 
 static const Color BOSS_RED = { 1.0f, 0.2f, 0.25f, 1.0f };
+static const Color MODIFIER = { 1.0f, 0.45f, 0.15f, 1.0f };   /* hot orange: "this wave is different" */
 
-/* "CORE WARDEN" and a bar whose filled part is the core's health left. The
+/* Writes the names of the modifiers in 'mods' into 'out' ('size' bytes),
+ * separated by 'sep': "FAST MARCH + BARRAGE". Empty string if none. */
+static void modifier_text(unsigned mods, const char *sep, char *out, size_t size)
+{
+    out[0] = '\0';
+    size_t used = 0;
+    for (int m = 0; m < WAVE_MOD_COUNT; m++) {
+        if (!(mods & (1u << m))) continue;
+        /* snprintf into the part of the buffer that's still free. It returns
+         * how much it wanted to write; stop if that didn't fit. */
+        int n = snprintf(out + used, size - used, "%s%s", used > 0 ? sep : "", wave_mod_name(m));
+        if (n < 0 || (size_t)n >= size - used) break;
+        used += (size_t)n;
+    }
+}
+
+/* "HIVE CARRIER" or "HIVE CARRIER: LANCER". */
+static void boss_title(const Boss *b, char *out, size_t size)
+{
+    const char *name    = boss_type_info(b->type)->name;
+    const char *variant = boss_variant_info(b->variant)->name;
+    if (variant[0] == '\0') snprintf(out, size, "%s", name);
+    else                    snprintf(out, size, "%s: %s", name, variant);
+}
+
+/* The boss's name and a bar whose filled part is the core's health left. The
  * fill takes the core's colour for the phase: cyan, yellow, then red. */
 static void draw_boss_bar(const Boss *b, Renderer *r)
 {
@@ -30,7 +56,9 @@ static void draw_boss_bar(const Boss *b, Renderer *r)
         { 1.0f, 0.9f, 0.2f, 1.0f },
         { 1.0f, 0.2f, 0.25f, 1.0f },
     };
-    font_draw_text(r, "CORE WARDEN", vec2(cx, y + 14.0f), 18.0f, FONT_ALIGN_CENTER, BOSS_RED);
+    char title[48];
+    boss_title(b, title, sizeof title);
+    font_draw_text(r, title, vec2(cx, y + 14.0f), 18.0f, FONT_ALIGN_CENTER, BOSS_RED);
     float health = (float)b->hp / (float)SDL_max(b->max_hp, 1);
     Color frame = { 0.8f, 0.4f, 1.0f, 0.8f };
     const Vec2 box[4] = {
@@ -50,7 +78,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
      * writes past 'sizeof text' bytes. */
-    char text[64];
+    char text[96];   /* room for "WAVE 99   CORE WARDEN: FORTIFIED APPROACHING" */
     const float center_x = (float)GAME_WIDTH * 0.5f;
 
     /* Score (left). "%07d" pads with zeros to 7 digits: 0001230. */
@@ -68,6 +96,13 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     font_draw_text(r, text, vec2((float)GAME_WIDTH - 40.0f, 24.0f), 20.0f, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
         player_draw_icon(r, art, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
+    }
+
+    /* This wave's modifiers, small, under the lives, for as long as it lasts. */
+    char mods[96];
+    modifier_text(w->wave_def.modifiers, "  ", mods, sizeof mods);
+    if (mods[0] != '\0' && w->wave_def.kind == WAVE_FORMATION) {
+        font_draw_text(r, mods, vec2((float)GAME_WIDTH - 40.0f, 112.0f), 16.0f, FONT_ALIGN_RIGHT, MODIFIER);
     }
 
     /* Dev cheats: say so, so a cheated run is never mistaken for a real one. */
@@ -88,12 +123,21 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         if ((t - (float)(int)t) < 0.7f) {
             font_draw_text(r, "WARNING", vec2(center_x, 420.0f), 90.0f, FONT_ALIGN_CENTER, BOSS_RED);
         }
-        snprintf(text, sizeof text, "WAVE %d   CORE WARDEN APPROACHING", w->wave);
+        char title[48];
+        boss_title(&w->boss, title, sizeof title);
+        snprintf(text, sizeof text, "WAVE %d   %s APPROACHING", w->wave, title);
         font_draw_text(r, text, vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
     } else if (w->phase == PHASE_WAVE_INTRO) {
         snprintf(text, sizeof text, "WAVE %d", w->wave);
         font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f, FONT_ALIGN_CENTER, BANNER);
-        font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
+        if (mods[0] != '\0') {
+            /* A modified wave: name the twists instead of "GET READY". */
+            modifier_text(w->wave_def.modifiers, " + ", mods, sizeof mods);
+            font_draw_text(r, mods, vec2(center_x, 540.0f), 40.0f, FONT_ALIGN_CENTER, MODIFIER);
+            font_draw_text(r, "BONUS UP", vec2(center_x, 600.0f), 24.0f, FONT_ALIGN_CENTER, VALUE);
+        } else {
+            font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
+        }
     } else if (w->phase == PHASE_GAME_OVER) {
         font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f, FONT_ALIGN_CENTER, BANNER);
         snprintf(text, sizeof text, "FINAL SCORE %d", w->score);

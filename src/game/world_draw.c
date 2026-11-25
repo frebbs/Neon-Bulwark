@@ -121,6 +121,22 @@ static void draw_danger_marks(const World *w, Renderer *r)
     }
 }
 
+/* A committed missile flies straight, so where it will land is known:
+ * mark that spot on the ground (projecting its line down to the ground). */
+static void draw_missile_marks(const World *w, Renderer *r)
+{
+    for (int i = 0; i < MISSILE_MAX; i++) {
+        const Missile *m = &w->hazards.missiles[i];
+        if (!m->alive || !m->committed || m->vel.y <= 0.0f) continue;
+        float x = m->pos.x + m->vel.x * (WORLD_GROUND_Y - m->pos.y) / m->vel.y;
+        const float y0 = WORLD_GROUND_Y + 10.0f, half = 22.0f;
+        Color c = DANGER_MARK;
+        c.a = 0.9f;
+        neon_line(r, vec2(x - half, y0), vec2(x + half, y0), 3.0f, c);
+        neon_line(r, vec2(x, y0), vec2(x, y0 - 14.0f), 3.0f, c);
+    }
+}
+
 void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
 {
     /* During hit-stop nothing moves, so draw exactly at the current
@@ -142,8 +158,14 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
 
     barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
+    draw_missile_marks(w, r);
     formation_draw(&w->formation, r, art, alpha);
-    boss_draw(&w->boss, r, art_get(art, ART_BOSS), alpha, WORLD_GROUND_Y);
+    /* Each boss type's hull image, in BossType order. */
+    static const ArtId BOSS_ART[BOSS_TYPE_COUNT] = {
+        [BOSS_WARDEN] = ART_BOSS, [BOSS_HIVE] = ART_BOSS_HIVE, [BOSS_PRISM] = ART_BOSS_PRISM,
+        [BOSS_HELIX] = ART_BOSS_HELIX, [BOSS_STINGER] = ART_BOSS_STINGER, [BOSS_BASTION] = ART_BOSS_BASTION,
+    };
+    boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
     hazards_draw(&w->hazards, r, alpha, w->tick);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);

@@ -322,7 +322,11 @@ static void test_bot_session(void)
     static World w;          /* the World is big (particles): static too */
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 2024, DIFFICULTY_NORMAL);
+    /* The bot is simple (sweeps and taps fire), so whether it clears wave 1
+     * depends on the seed; this one does (it clears 3 waves in 5 minutes).
+     * The test is about the achievements' wiring, not the bot's skill. */
+    GameSetup setup = { .mode = MODE_ENDLESS, .difficulty = DIFFICULTY_NORMAL, .seed = 2027 };
+    world_start(&w, &setup);
     event_bus_dispatch(&bus, &w.events);
 
     int popped = 0;

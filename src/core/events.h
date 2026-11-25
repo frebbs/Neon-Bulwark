@@ -29,7 +29,7 @@
  * event_type_name / event_type_from_name, in the same order. */
 typedef enum EventType {
     EVT_GAME_STARTED,    /* a new game began (also after "play again") */
-    EVT_WAVE_STARTED,    /* wave 'wave' is about to start */
+    EVT_WAVE_STARTED,    /* wave 'wave' is about to start (value 1: it starts again after the invaders landed) */
     EVT_WAVE_CLEARED,    /* every enemy of wave 'wave' destroyed; see flawless/perfect */
     EVT_SHOT_FIRED,      /* the player fired */
     EVT_SHOT_MISSED,     /* a player shot left the top of the screen */
@@ -43,23 +43,25 @@ typedef enum EventType {
                           * no points, no kill achievements. A Diver survives and flies back to its slot;
                           * a Splitling is gone (EVT_ENEMY_ESCAPED is sent for it too). */
     EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
-    EVT_BOMB_SHOT,       /* a player shot destroyed a Diver bomb in the air (NOT a shot clash) */
+    EVT_BOMB_SHOT,       /* a player shot destroyed a bomb (value 0), missile (1) or mine (2) in the air (NOT a shot clash) */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
-    EVT_PLAYER_HIT,      /* the player lost a life; value = 0 shot/rammed, 1 invaders landed, 2 bomb or blast, 3 boss laser */
+    EVT_PLAYER_HIT,      /* the player lost a life; value = 0 shot/rammed, 1 invaders landed, 2 bomb, blast or missile, 3 boss laser or beam */
     EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */
-    EVT_BLAST,           /* something exploded on the ground; value = 0 Splitling, 1 bomb */
+    EVT_BLAST,           /* something exploded; value = 0 Splitling, 1 bomb, 2 mine */
     EVT_BARRIER_HIT,     /* a shot hit a barrier segment; value = 0 player shot, 1 enemy shot */
     EVT_BARRIER_BROKEN,  /* barrier segments destroyed; value = how many */
     /* The boss (game/boss.h). */
     EVT_BOSS_APPEARED,   /* a boss wave began; value = tier (1 on wave 4, 2 on wave 8...) */
-    EVT_BOSS_ARMOR_HIT,  /* a player shot bounced off the hull */
-    EVT_BOSS_DAMAGED,    /* a player shot hurt it; value = 0 core, 1 turret */
+    EVT_BOSS_ARMOR_HIT,  /* a player shot bounced off the Bastion's shield (value 1) */
+    EVT_BOSS_DAMAGED,    /* a player shot hurt it; value = 0 core, 1 a part, 2 the hull (less damage) */
     EVT_BOSS_TURRET_DESTROYED,
     EVT_BOSS_PHASE,      /* it got angrier; value = the new phase (2 or 3) */
     EVT_BOSS_LASER_WARNING, /* the warning line appeared at x */
     EVT_BOSS_LASER_FIRED,   /* the beam switched on at x */
     EVT_BOSS_EXPLOSION,  /* one blast of its death sequence */
     EVT_BOSS_DEFEATED,   /* its core was destroyed; value = tier */
+    EVT_MISSILE_LAUNCHED, /* a boss fired a homing missile */
+    EVT_MINE_DROPPED,    /* a boss dropped a mine */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

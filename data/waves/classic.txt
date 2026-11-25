@@ -1,0 +1,166 @@
+# Neon Invaders: the Classic waves (hand-made). Read by src/game/wave.c.
+#
+# One [wave N] section per wave, numbered from 1 with no gaps.
+#   row = ...      5 rows, top row first, 10 letters each ('.' = empty cell)
+#   boss = warden  a boss fight instead of a formation
+# Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner
+#   boss = hive    the boss: warden, hive, prism, helix, stinger or bastion
+#   variant = ...  optional twist: fortified, brood, lancer, gunship
+#   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low
+# After the last wave, the waves from [loop] "from" onwards repeat forever.
+#
+# Each boss appears once: Warden 4, Hive Carrier 8, Prism Lance 12, Helix 16,
+# Stinger 20, Bastion 24. From wave 13 the formations take shapes.
+#
+# Each new enemy type gets a wave of its own to be introduced.
+
+[wave 1]
+row = SSSSSSSSSS
+row = HHHHHHHHHH
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 2]
+# Divers
+row = SSSSSSSSSS
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 3]
+# Shielded
+row = OOOOOOOOOO
+row = HHHHHHHHHH
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 4]
+boss = warden
+
+[wave 5]
+# Splitters
+row = SSSSSSSSSS
+row = XXXXXXXXXX
+row = HHHHHHHHHH
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 6]
+# Gunners
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+
+[wave 7]
+row = GGGGGGGGGG
+row = OOOOOOOOOO
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 8]
+boss = hive
+
+[wave 9]
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = DDDDDDDDDD
+
+[wave 10]
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+
+[wave 11]
+row = GGGGGGGGGG
+row = OOOOOOOOOO
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 12]
+boss = prism
+
+[wave 13]
+row = O........O
+row = GG......GG
+row = XXX....XXX
+row = .DDD..DDD.
+row = ..HHHHHH..
+
+[wave 14]
+row = OOOO..OOOO
+row = GGGG..GGGG
+row = DDDD..DDDD
+row = XXXX..XXXX
+row = RRRR..RRRR
+
+[wave 15]
+row = GOGOGOGOGO
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = SSSSSSSSSS
+row = HHHHHHHHHH
+
+[wave 16]
+boss = helix
+
+[wave 17]
+row = ....OO....
+row = ..GGGGGG..
+row = XXXXXXXXXX
+row = ..DDDDDD..
+row = ....SS....
+
+[wave 18]
+row = OO..OO..OO
+row = GG..GG..GG
+row = XX..XX..XX
+row = DD..DD..DD
+row = DD..DD..DD
+
+[wave 19]
+row = OOOOOOOOOO
+row = GG......GG
+row = XX......XX
+row = DD......DD
+row = SSSSSSSSSS
+
+[wave 20]
+boss = stinger
+
+[wave 21]
+row = OOO....OOO
+row = GGGG..GGGG
+row = XXXXXXXXXX
+row = DDDD..DDDD
+row = DDD....DDD
+
+[wave 22]
+row = O.O.O.O.O.
+row = .G.G.G.G.G
+row = X.X.X.X.X.
+row = .D.D.D.D.D
+row = S.S.S.S.S.
+
+[wave 23]
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = OOOOOOOOOO
+
+[wave 24]
+boss = bastion
+
+[loop]
+from = 5

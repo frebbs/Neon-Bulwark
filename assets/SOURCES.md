@@ -41,6 +41,25 @@ with `--size 1024`, then padded 42 px on the left (`magick boss.png -background 
 symmetry axis through its sockets and hexagon is the image centre (the horns are uneven, so trimming centred it 21 px off).
 The boss's turret and core positions in `game/boss.c` were measured on this image (flood-fill centroids of the socket holes).
 
+**M8 boss roster** (same project, the `boss_e` prompt shape: subject + ", seen from directly above, perfectly
+symmetrical, centred, single object filling the middle of the frame, plain pure black background, nothing else in the
+image, no text", 1280x720; three keys each, picked from the candidates):
+
+| File | Key | Seed | Subject prompt |
+|---|---|---|---|
+| `boss_hive.png` | `boss_hive_a` | 7178728087216447971 | a huge alien drone carrier mothership hull, a very wide flat hexagonal honeycomb-shaped deck, much wider than tall, rows of small hexagonal hangar cells across its surface, two large empty open hangar bay openings on the lower left and lower right, a hollow empty round opening in the very centre, not an aircraft, no wings, amber orange neon outlines |
+| `boss_prism.png` | `boss_prism_a` | 2880183533230531791 | a huge alien crystal warship shaped like a tall faceted prism or a long vertical diamond crystal, taller than wide, sharp angular crystal facets and inner refracting lines, a hollow empty round opening in the very centre, a pointed crystal tip at the bottom, not an aircraft, no wings, icy cyan and white neon outlines |
+| `boss_helix.png` | `boss_helix_a` | 6132795621413878300 | a huge round alien dreadnought shaped like a ring or a wheel, a large circular hull with spiral curved blades running around it like a turbine, a hollow empty round opening in the very centre, two empty round pods on the left and right edges, not an aircraft, no wings, toxic green neon outlines |
+| `boss_stinger.png` | `boss_stinger_b` | 8678304349311849013 | a huge sleek alien attack frigate hull pointing downwards, an arrowhead or stinger shape, wider than tall, swept back angular armour, two empty round missile pod sockets on the lower left and lower right, a hollow empty round opening in the centre, a sharp stinger point at the bottom centre, hot red and pink neon outlines |
+| `boss_bastion.png` | `boss_bastion_b` | 4204206388978647871 | a huge square alien fortress bastion, a blocky heavily armoured citadel with four corner towers and thick walls, wider than tall, a large empty circular opening in the very centre surrounded by an empty circular ring channel, not an aircraft, no wings, golden yellow neon outlines |
+
+Processing for all five: padded to 1400x800 on black, then `tools/process_sprite.py --size 1024` (no re-centring:
+the part offsets in the `TYPES` table in `game/boss.c` are measured per part, so they needn't be symmetric).
+Core, bay and pod positions were measured as flood-fill centroids of the enclosed holes (alpha < 40) and scaled by
+each type's `sprite_width` (Hive 640, Prism 260, Helix 560, Stinger 360, Bastion 520 game units, before the type's `scale`).
+Hit silhouettes: `~/ai/ComfyUI/.venv/bin/python -I tools/boss_profiles.py` measures every hull sprite (including `boss.png`) and
+writes `src/game/boss_shapes.c`. Rerun it whenever a boss sprite changes.
+
 **Processing:** `~/ai/ComfyUI/.venv/bin/python -I tools/process_sprite.py <generated.png> assets/sprites/<name>.png`
 (alpha from brightness with a 0.035 noise floor, trim with a 4 % margin, longest side 256 px).
 No BiRefNet needed: neon on black separates by brightness.

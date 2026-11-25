@@ -28,14 +28,16 @@ static int g_failures = 0;
 static bool saves_equal(const SaveData *a, const SaveData *b)
 {
     const Settings *x = &a->settings, *y = &b->settings;
-    if (x->difficulty != y->difficulty || x->sprites != y->sprites ||
+    if (x->difficulty != y->difficulty || x->mode != y->mode || x->sprites != y->sprites ||
         x->background != y->background || x->bloom != y->bloom || x->crt != y->crt ||
         x->fullscreen != y->fullscreen || x->shake != y->shake ||
         x->master_volume != y->master_volume || x->music_volume != y->music_volume) {
         return false;
     }
-    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-        if (a->hi_scores[d] != b->hi_scores[d]) return false;
+    for (int m = 0; m < MODE_COUNT; m++) {
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            if (a->hi_scores[m][d] != b->hi_scores[m][d]) return false;
+        }
     }
     return true;
 }
@@ -49,7 +51,10 @@ static void test_save_round_trip(void)
     a.settings.crt           = true;
     a.settings.shake         = 1;
     a.settings.music_volume  = 0;
-    a.hi_scores[DIFFICULTY_HARD] = 123456;
+    a.settings.mode          = MODE_ENDLESS;
+    a.hi_scores[MODE_CLASSIC][DIFFICULTY_HARD] = 123456;
+    a.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] = 654321;
+    a.hi_scores[MODE_DAILY][DIFFICULTY_EASY]   = 42;
 
     char text[2048];
     size_t len = save_format(&a, text, sizeof text);
@@ -78,12 +83,16 @@ static void test_save_tolerant(void)
 
     /* Out-of-range values are clamped; spaces and CRLF are fine. */
     save_parse(&d, "  master_volume   =   99  \r\nshake=-3\ndifficulty = 42\n"
-                   "hiscore_easy = -50\nhiscore_normal = 77\nsprites = 5");
+                   "hiscore_easy = -50\nhiscore_normal = 77\nsprites = 5\n"
+                   "mode = 9\nhiscore_endless_hard = 31\n");
     CHECK(d.settings.master_volume == SAVE_VOLUME_STEPS);
     CHECK(d.settings.shake == 0);
     CHECK(d.settings.difficulty == DIFFICULTY_COUNT - 1);
-    CHECK(d.hi_scores[DIFFICULTY_EASY] == 0);
-    CHECK(d.hi_scores[DIFFICULTY_NORMAL] == 77);
+    CHECK(d.hi_scores[MODE_CLASSIC][DIFFICULTY_EASY] == 0);
+    CHECK(d.hi_scores[MODE_CLASSIC][DIFFICULTY_NORMAL] == 77);   /* old key names = Classic */
+    CHECK(d.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] == 31);
+    CHECK(d.hi_scores[MODE_ENDLESS][DIFFICULTY_NORMAL] == 0);
+    CHECK(d.settings.mode == MODE_COUNT - 1);
     CHECK(d.settings.sprites == true);
     /* A last line without '\n' is still read. */
     save_parse(&d, "crt = 1");
@@ -105,7 +114,7 @@ static void test_save_file(void)
     SaveData a;
     save_defaults(&a);
     a.settings.fullscreen = true;
-    a.hi_scores[DIFFICULTY_INSANE] = 4242;
+    a.hi_scores[MODE_CLASSIC][DIFFICULTY_INSANE] = 4242;
     CHECK(save_write_file(&a, path));
     CHECK(save_read_file(&loaded, path));
     CHECK(saves_equal(&a, &loaded));

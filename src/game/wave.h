@@ -1,0 +1,108 @@
+/* =============================================================================
+ * game/wave.h: what a wave IS (WaveDef), and the hand-made Classic waves
+ *
+ * A WaveDef describes one wave completely: either a FORMATION (which enemy
+ * sits in each cell of the 10 x 5 grid; a cell can be empty, so formations
+ * can have shapes) or a BOSS fight. The game rules (world.c) only ever see
+ * a WaveDef. They don't know or care where it came from:
+ *
+ *     data/waves/classic.txt --wave_set_load--> WaveSet --wave_set_get--+
+ *                                                                       +--> WaveDef --> World
+ *     seed + wave number + difficulty --------wavegen_build-------------+
+ *
+ * The Classic waves are DATA, a text file anyone can edit, in the same
+ * "key = value" format as the save file (systems/kvfile.h):
+ *
+ *     [wave 1]                 <- one section per wave, numbered 1, 2, 3...
+ *     row = SSSSSSSSSS         <- 5 rows, top row first, one letter per cell
+ *     row = HHHH..HHHH         <- '.' = empty cell
+ *     modifiers = fast, barrage  <- optional twists (see WAVE_MOD_*)
+ *     [wave 4]
+ *     boss = warden            <- a boss wave instead of a formation: warden,
+ *                                 hive, prism, helix, stinger or bastion
+ *     variant = brood          <- optional: fortified, brood, lancer, gunship
+ *     [loop]
+ *     from = 9                 <- after the last wave, carry on from wave 9
+ *
+ * Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+#include "game/formation.h"   /* EnemyType, FORMATION_ROWS / _COLS */
+#include "game/mode.h"        /* GameMode: which modes use which waves */
+#include "game/boss.h"        /* BossVariant */
+
+typedef enum WaveKind {
+    WAVE_FORMATION,
+    WAVE_BOSS,
+} WaveKind;
+
+/* An empty grid cell. ENEMY_TYPE_COUNT is one past the last real type, so
+ * it can never be mistaken for an enemy. */
+#define WAVE_EMPTY ENEMY_TYPE_COUNT
+
+/* Wave MODIFIERS: twists on a formation wave. They are BIT FLAGS: each one
+ * is a different power of two (1 << n sets bit n), so several fit in one
+ * unsigned number and combine with '|':
+ *     mods = WAVE_MOD_FAST | WAVE_MOD_BARRAGE;      sets two bits
+ *     if (mods & WAVE_MOD_FAST) ...                 tests one bit
+ * Each modifier also adds WAVE_MOD_BONUS to the wave-clear bonus. */
+enum {
+    WAVE_MOD_FAST       = 1u << 0,   /* FAST MARCH: the formation moves (and dives) faster */
+    WAVE_MOD_BARRAGE    = 1u << 1,   /* BARRAGE: enemies fire more often, more shots on screen */
+    WAVE_MOD_NO_COVER   = 1u << 2,   /* NO COVER: no barriers this wave */
+    WAVE_MOD_DIVE_STORM = 1u << 3,   /* DIVE STORM: Divers peel off twice as often, more at once */
+    WAVE_MOD_LOW        = 1u << 4,   /* LOW ORBIT: the formation starts two rows lower */
+    WAVE_MOD_COUNT      = 5,         /* how many there are (not a flag) */
+};
+#define WAVE_MOD_BONUS 0.5f          /* +50% wave-clear bonus per modifier */
+
+/* Name of modifier number 'index' (0 .. WAVE_MOD_COUNT-1), e.g. "FAST MARCH",
+ * and its short name in data files, e.g. "fast". */
+const char *wave_mod_name(int index);
+const char *wave_mod_key(int index);
+
+/* How many bits are set in 'mods'. */
+int wave_mod_count(unsigned mods);
+
+typedef struct WaveDef {
+    WaveKind  kind;
+    /* WAVE_FORMATION: the grid, top row first. A 2D array: cells[row][col].
+     * In memory it's one block of ROWS x COLS values, row after row. */
+    EnemyType cells[FORMATION_ROWS][FORMATION_COLS];
+    unsigned  modifiers;      /* WAVE_MOD_* flags (formation waves) */
+    BossType    boss_type;    /* WAVE_BOSS: which boss */
+    BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
+} WaveDef;
+
+/* Counts the enemies in a formation wave (0 for a boss wave). */
+int wave_enemy_count(const WaveDef *def);
+
+/* ---------------------------------------------------------------------------
+ * The Classic wave set
+ * --------------------------------------------------------------------------- */
+
+enum { WAVE_SET_MAX = 64 };   /* plenty: Classic has 12 */
+
+/* A list of waves read from a file. Plain arrays, no pointers: a WaveSet
+ * owns nothing and can be copied or zeroed freely. About 13 KB, so it
+ * lives inside the App (or as a 'static' in the tests), not on the stack. */
+typedef struct WaveSet {
+    WaveDef waves[WAVE_SET_MAX];   /* waves[0] is wave 1 */
+    int     count;
+    int     loop_from;             /* 1-based wave the set repeats from after the last one */
+} WaveSet;
+
+/* Reads a wave file. Returns false (and logs why) if the file is missing or
+ * not usable: no waves, a gap in the numbering, a formation wave with no
+ * enemies, or a loop point outside the list. 'set' is then empty. */
+bool wave_set_load(WaveSet *set, const char *path);
+
+/* The same, from text already in memory (the tests use this). */
+bool wave_set_parse(WaveSet *set, const char *text);
+
+/* Wave number 'wave' (1, 2, 3...). Past the end of the list the waves from
+ * loop_from onwards repeat forever, so any wave number works. Returns a
+ * pointer INTO the set (borrowed: valid as long as the set is). */
+const WaveDef *wave_set_get(const WaveSet *set, int wave);

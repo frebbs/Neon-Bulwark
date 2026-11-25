@@ -166,9 +166,10 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 5 ✅ | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 ✅ | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
 | 7 ✅ | **Variety** | More enemy types, destructible cover, first boss. |
-| 8 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. |
-| 9 | **Power-ups and upgrades** | Power-up modules, roguelite picks. |
+| 8 ✅ | **Procedural waves and bosses** | Wave data files, seeded generator (Endless), wave modifiers, six bosses with their own looks and weapons, boss variants, difficulty rebalance. (Daily and the top-10 tables moved to M11.) |
+| 9 | **Power-ups and upgrades** | Next: bonuses, power-up items, and storage for power-ups to use later. Power-up modules, roguelite picks. |
 | 10 | **Co-op, adaptive music, polish** | ... |
+| 11 | **Daily challenge and high-score tables** | Daily mode on the title (seeded by the date, any difficulty, best of the day per difficulty), top-10 tables with initials per mode and difficulty, a hi-score screen. Moved here from M8. The Daily seed and replay are already built and tested; only the title entry and scoring are missing. |
 | - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |
 
 ## 8. Decisions made
@@ -183,6 +184,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Sound effects: the retro synth, chosen over generated Stable Audio Open samples (M4). The mixer keeps sound sets + a WAV loader so a sample set can be tried again later.
 - Screens (M5): a state stack with title, play, pause and settings (M6 adds ACHIEVEMENTS to the title). The title has START / DIFFICULTY / SETTINGS / QUIT; Esc / Start pauses; losing window focus pauses; after game over FIRE plays again and Esc returns to the title. Menu music is `dark_120`, game music `dark_128`.
 - Difficulty (M5): Easy / Normal / Hard / Insane as a `DifficultyProfile` table (enemy speed, fire rate, bullet speed, extra bullets, lives 5/3/3/2, respawn invulnerability, score x0.5/1/1.5/2). Chosen on the title screen. No continues yet.
+- Difficulty curve (M8 balancing): every per-wave increase follows one levelling-off curve (`wave_pressure`); harder levels start further along it with small multipliers, so all four levels stay a fair step apart at any wave. Invaders reaching the bottom cost one life and restart the wave with fresh walls (game over only on the last life). Bosses can be hit anywhere on the hull, the core doing the most damage.
 - Save (M5): one "key = value" text file in the SDL pref path with the settings and a hi-score per difficulty; tolerant parsing (unknown keys ignored, values clamped), written via a temp file + rename.
 - Achievements (M6): 15 achievements (the starter 12 + Sharpshooter, Last Stand, Marathon), defined in `data/achievements.txt`. Toast at the top centre with a synth jingle. No secret achievements; all unlock on any difficulty except those that name one. Progress saved in its own file, `achievements.cfg`, next to `save.cfg`. M7 adds 4 boss achievements (Warden Down, Unbroken, Warden Hunter, Iron Nerve; 19 total). The 15 were a starting set: more are added as the game grows.
 - Event bus (M6): gameplay emits events into a per-tick queue in the World; the App dispatches them to listeners (sounds, achievements). Every event carries a snapshot of wave, lives, score and difficulty.
@@ -192,6 +194,8 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Barriers (M7 stage 2): four segmented neon walls, rebuilt every wave, toughness set per difficulty; both sides' shots wear them down, bombs blow chunks out, invaders erase them.
 - Boss (M7 stage 3): the Core Warden on every 4th wave: armoured hull, two destructible turrets, a core weak spot, three phases (fans; + bombs and Splitlings; + a telegraphed laser), health bar, its own music (dark_136). The formation layouts skip boss waves.
 - Dev cheats (M7): infinite lives (F9) and wave skip (F10) in Debug builds only, so later waves and the boss can be playtested. Cheated games never count for the hi-score or achievements.
+- Procedural waves (M8): three modes, **Classic** (the hand-made waves, now data in `data/waves/classic.txt`), **Endless** (generated, a new seed every game) and **Daily** (generated, seeded by the date, same run for everyone that day, any difficulty with a daily best per difficulty). The generator varies the **enemy mix** (a budget that grows with the wave and difficulty buys enemy types), **formation shapes**, **wave modifiers** and **boss variations**. Hi-scores become a **top-10 table with initials** per mode and difficulty, with a hi-score screen. Built in stages: (1) WaveDef + Classic data file + generator (mix and shapes) + Endless on the title; (2) wave modifiers and boss variations, then the boss roster. Daily and the top-10 tables moved to M11.
+- Boss roster (M8): six bosses, each with its own look (generated sprite + vector hull) and weapons: Core Warden (fans, bombs, tracking laser), Hive Carrier (drones, mines, drone swarm), Prism Lance (gap rings, sweeping beam that walls block), Helix Dreadnought (spirals, rings, counter-spiral), Stinger Frigate (homing missiles, mines, salvo), Bastion (turning shield ring, rings, drones, missiles). Variants (Fortified, Brood, Lancer, Gunship) can apply to any of them. Classic meets each once (waves 4-24); Endless introduces them in a shuffled order, then mixes them with variants.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions

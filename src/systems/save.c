@@ -33,6 +33,7 @@ typedef struct KeyDef {
 
 static const KeyDef KEYS[] = {
     { "difficulty",    KEY_INT,  offsetof(Settings, difficulty),    0, DIFFICULTY_COUNT - 1 },
+    { "mode",          KEY_INT,  offsetof(Settings, mode),          0, MODE_COUNT - 1 },
     { "sprites",       KEY_BOOL, offsetof(Settings, sprites),       0, 1 },
     { "background",    KEY_BOOL, offsetof(Settings, background),    0, 1 },
     { "bloom",         KEY_BOOL, offsetof(Settings, bloom),         0, 1 },
@@ -44,13 +45,26 @@ static const KeyDef KEYS[] = {
 };
 enum { KEY_COUNT = sizeof KEYS / sizeof KEYS[0] };
 
-/* Hi-score keys, one per difficulty: "hiscore_easy", "hiscore_normal"... */
-static const char *const HISCORE_KEYS[DIFFICULTY_COUNT] = {
-    [DIFFICULTY_EASY]   = "hiscore_easy",
-    [DIFFICULTY_NORMAL] = "hiscore_normal",
-    [DIFFICULTY_HARD]   = "hiscore_hard",
-    [DIFFICULTY_INSANE] = "hiscore_insane",
+/* Hi-score keys, one per mode and difficulty. Classic keeps the names it
+ * had before modes existed ("hiscore_normal"), so old save files still
+ * work; the others add the mode: "hiscore_endless_normal". */
+static const char *const DIFFICULTY_KEYS[DIFFICULTY_COUNT] = {
+    [DIFFICULTY_EASY]   = "easy",
+    [DIFFICULTY_NORMAL] = "normal",
+    [DIFFICULTY_HARD]   = "hard",
+    [DIFFICULTY_INSANE] = "insane",
 };
+static const char *const MODE_KEYS[MODE_COUNT] = {
+    [MODE_CLASSIC] = "",   /* no mode part */
+    [MODE_ENDLESS] = "endless_",
+    [MODE_DAILY]   = "daily_",
+};
+
+/* Builds a hi-score key into the caller's buffer 'out'. */
+static void hiscore_key(int mode, int difficulty, char *out, size_t size)
+{
+    SDL_snprintf(out, size, "hiscore_%s%s", MODE_KEYS[mode], DIFFICULTY_KEYS[difficulty]);
+}
 
 /* Hi-scores are capped so a hand-edited file can't overflow an int later. */
 #define SAVE_MAX_SCORE 999999999
@@ -60,6 +74,7 @@ void save_defaults(SaveData *data)
     SDL_memset(data, 0, sizeof *data);
     data->settings = (Settings){
         .difficulty    = DIFFICULTY_NORMAL,
+        .mode          = MODE_CLASSIC,
         .sprites       = true,
         .background    = true,
         .bloom         = true,
@@ -89,10 +104,14 @@ static void apply_key(SaveData *data, const char *key, long value)
         }
         return;
     }
-    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-        if (SDL_strcmp(key, HISCORE_KEYS[d]) == 0) {
-            data->hi_scores[d] = (int)SDL_clamp(value, 0L, (long)SAVE_MAX_SCORE);
-            return;
+    for (int m = 0; m < MODE_COUNT; m++) {
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            char name[48];
+            hiscore_key(m, d, name, sizeof name);
+            if (SDL_strcmp(key, name) == 0) {
+                data->hi_scores[m][d] = (int)SDL_clamp(value, 0L, (long)SAVE_MAX_SCORE);
+                return;
+            }
         }
     }
     /* Unknown key: ignored (maybe a newer version wrote it). */
@@ -135,8 +154,12 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
         int value = (k->type == KEY_INT) ? *(const int *)field : (*(const bool *)field ? 1 : 0);
         APPEND("%s = %d\n", k->name, value);
     }
-    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-        APPEND("%s = %d\n", HISCORE_KEYS[d], data->hi_scores[d]);
+    for (int m = 0; m < MODE_COUNT; m++) {
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            char name[48];
+            hiscore_key(m, d, name, sizeof name);
+            APPEND("%s = %d\n", name, data->hi_scores[m][d]);
+        }
     }
 #undef APPEND
     return used;

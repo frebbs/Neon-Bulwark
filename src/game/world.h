@@ -13,9 +13,9 @@
  *       ^                     |  ^                       |
  *       +---(wave cleared)----+  +---(lives left)--------+
  *                             |                          |
- *                   (enemies reach the ground)     (no lives left)
- *                             v                          v
- *                         GAME_OVER <--------------------+
+ *               (invaders land: a life lost,     (no lives left)
+ *                the wave restarts, fresh walls)         v
+ *                                                    GAME_OVER
  *                             |
  *                  (press FIRE) -> new game -> WAVE_INTRO
  * ============================================================================= */
@@ -35,6 +35,7 @@
 #include "game/boss.h"
 #include "game/art.h"
 #include "game/difficulty.h"
+#include "game/wave.h"
 #include "core/events.h"
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
@@ -49,10 +50,29 @@ typedef enum WorldPhase {
     PHASE_GAME_OVER,
 } WorldPhase;
 
+/* Everything needed to start a game, in one struct so world_start doesn't
+ * need a long list of parameters (and new options don't change every call). */
+typedef struct GameSetup {
+    GameMode       mode;
+    Difficulty     difficulty;
+    Uint64         seed;            /* drives all randomness (Daily: the day's seed) */
+    const WaveSet *classic;         /* BORROWED: the Classic waves. NULL or empty: Classic
+                                     * falls back to generated waves. */
+    bool           infinite_lives;  /* the F9 dev cheat is already on */
+} GameSetup;
+
 typedef struct World {
     WorldPhase phase;
     float      phase_time;       /* seconds spent in the current phase */
-    Difficulty difficulty;       /* chosen at world_init; see difficulty.h */
+    Difficulty difficulty;       /* chosen at world_start; see difficulty.h */
+
+    /* Where the waves come from (M8). */
+    GameMode   mode;
+    Uint64     run_seed;         /* the seed world_start was given */
+    Uint64     wave_seed;        /* the generator's seed for THIS game (Endless: new every game) */
+    const WaveSet *classic;      /* BORROWED from the App (it outlives the World); may be NULL */
+    WaveDef    wave_def;         /* the current wave, a COPY (so it can't change under us) */
+    int        bosses_met;       /* boss waves started this game: the next boss's tier - 1 */
 
     Player     player;
     BulletPool player_bullets;
@@ -60,7 +80,8 @@ typedef struct World {
     Formation  formation;
     Hazards    hazards;          /* Diver bombs and ground blasts */
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
-    Boss       boss;             /* the Core Warden on boss waves (state BOSS_NONE otherwise) */
+    Boss       boss;             /* the boss on boss waves (state BOSS_NONE otherwise) */
+    float      beam_reach;       /* the Prism's sweeping beam: how far it reaches (stops at walls) */
     Rng        rng;              /* gameplay randomness */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
@@ -92,14 +113,12 @@ typedef struct World {
     EventQueue events;
 } World;
 
-/* 'seed' drives all randomness. The same seed and same inputs give the same
- * game. 'difficulty' picks the DifficultyProfile used for the whole session.
- * hi_score starts at 0: the caller sets it (from the save file) if it has one. */
-void world_init(World *w, Uint64 seed, Difficulty difficulty);
-
-/* The same, with the infinite-lives dev cheat already on (or off) for the
- * new game, so even its very first events are marked cheated. */
-void world_init_with_cheats(World *w, Uint64 seed, Difficulty difficulty, bool infinite_lives);
+/* Starts a fresh game as 'setup' says. The same setup and the same inputs
+ * always give the same game. hi_score starts at 0: the caller sets it (from
+ * the save file) if it has one. With setup->infinite_lives the cheat is on
+ * before the first events are emitted, so even they are marked cheated.
+ * 'setup' is only read during the call (except 'classic', kept BORROWED). */
+void world_start(World *w, const GameSetup *setup);
 
 /* Developer cheats. Both mark the game as cheated (w->cheated), which stops
  * the hi-score from being raised and makes the achievements ignore events.
