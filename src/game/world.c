@@ -522,7 +522,12 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
             /* Clear the danger so the victory isn't spoiled by a stray shot. */
             bullet_pool_clear(&w->enemy_bullets);
             hazards_clear_bombs(&w->hazards);
-            emit(w, EVT_BOSS_DEFEATED, w->boss.tier, w->boss.pos.x);
+            /* Built by hand instead of emit() so it can also say whether
+             * the player got through the boss wave without losing a life
+             * (the "UNBROKEN" achievement filters on it). */
+            GameEvent won = make_event(w, EVT_BOSS_DEFEATED, w->boss.tier, w->boss.pos.x);
+            won.flawless = !w->wave_life_lost;
+            events_push(&w->events, &won);
             add_score(w, BOSS_KILL_SCORE * w->boss.tier);
             add_trauma(w, 1.0f);
             w->hitstop_ticks = HITSTOP_PLAYER_DEATH;

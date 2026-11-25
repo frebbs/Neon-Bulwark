@@ -938,6 +938,24 @@ static void shoot_up_at(World *w, Input *in, Vec2 target)
     }
 }
 
+/* Finishes a boss off with one shot at its core and returns the
+ * EVT_BOSS_DEFEATED event's "flawless" flag: 1 or 0, or -1 if the event
+ * never came. Events only live for one tick, so every tick is checked. */
+static int defeat_boss_flawless(World *w, Input *in)
+{
+    w->boss.hp = 1;
+    Vec2 core = boss_core_pos(&w->boss);
+    bullet_spawn(&w->player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
+    for (int t = 0; t < 30; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+        for (int i = 0; i < w->events.count; i++) {
+            if (w->events.items[i].type == EVT_BOSS_DEFEATED) return w->events.items[i].flawless ? 1 : 0;
+        }
+    }
+    return -1;
+}
+
 /* Keeps the boss from attacking (for tests about something else). */
 static void hold_boss_fire(World *w)
 {
@@ -1063,6 +1081,18 @@ static void test_boss(void)
     CHECK(explosions && cleared);
     CHECK(w.wave == 5 && !boss_active(&w.boss));
     CHECK(w.formation.alive_count == FORMATION_MAX);
+
+    /* EVT_BOSS_DEFEATED says whether a life was lost in the boss wave (for
+     * the "UNBROKEN" achievement). */
+    go_to_first_boss(&w, &in, DIFFICULTY_NORMAL, 24);
+    w.player.invuln_timer = 1000.0f;
+    hold_boss_fire(&w);
+    CHECK(defeat_boss_flawless(&w, &in) == 1);
+    go_to_first_boss(&w, &in, DIFFICULTY_NORMAL, 24);
+    w.player.invuln_timer = 1000.0f;
+    hold_boss_fire(&w);
+    w.wave_life_lost = true;
+    CHECK(defeat_boss_flawless(&w, &in) == 0);
 
     /* Health grows with each boss and with the difficulty. */
     world_init(&w, 22, DIFFICULTY_NORMAL);

@@ -261,7 +261,7 @@ static void test_real_data_file(void)
     CHECK(asset_path(path, sizeof path, "data/achievements.txt"));
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
-    CHECK(a.count == 15);
+    CHECK(a.count == 19);
     for (int i = 0; i < a.count; i++) {
         CHECK(a.defs[i].desc[0] != '\0');
     }
@@ -278,6 +278,32 @@ static void test_real_data_file(void)
         CHECK(a.progress[ballet] == 0 && !a.unlocked[ballet]);
         achievements_on_event(&a, &clash);
         CHECK(a.progress[ballet] == 1);
+    }
+
+    /* Boss achievements: any win counts for WARDEN DOWN, UNBROKEN needs the
+     * flawless flag, WARDEN HUNTER needs 3 wins in ONE game, IRON NERVE
+     * needs Insane. */
+    int down = achievements_find(&a, "warden_down"), unbroken = achievements_find(&a, "warden_unbroken");
+    int hunter = achievements_find(&a, "warden_hunter"), nerve = achievements_find(&a, "iron_nerve");
+    CHECK(down >= 0 && unbroken >= 0 && hunter >= 0 && nerve >= 0);
+    if (down >= 0 && unbroken >= 0 && hunter >= 0 && nerve >= 0) {
+        GameEvent start = ev(EVT_GAME_STARTED), win = ev(EVT_BOSS_DEFEATED);
+        achievements_on_event(&a, &start);
+        achievements_on_event(&a, &win);                  /* lost a life, Normal */
+        CHECK(a.unlocked[down] && !a.unlocked[unbroken] && !a.unlocked[nerve]);
+        achievements_on_event(&a, &win);
+        achievements_on_event(&a, &start);                /* new game: hunter restarts */
+        achievements_on_event(&a, &win);
+        achievements_on_event(&a, &win);
+        CHECK(!a.unlocked[hunter]);
+        achievements_on_event(&a, &win);
+        CHECK(a.unlocked[hunter]);
+        win.flawless = true;
+        achievements_on_event(&a, &win);
+        CHECK(a.unlocked[unbroken] && !a.unlocked[nerve]);
+        win.difficulty = DIFFICULTY_INSANE;
+        achievements_on_event(&a, &win);
+        CHECK(a.unlocked[nerve]);
     }
 }
 
