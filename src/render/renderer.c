@@ -22,6 +22,12 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     r->gpu    = gpu;
     r->window = window;
 
+    /* 0. Post-processing first: it decides the anti-aliasing sample count,
+     *    which the shape pipeline below must match. */
+    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
+        return false;
+    }
+
     /* 1. Shaders: small programs that run on the GPU. The vertex shader
      *    positions each vertex; the fragment shader colours each pixel. */
     SDL_GPUShader *vs = shader_load(gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -77,6 +83,8 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
             .num_vertex_attributes      = 2,
         },
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        /* Must match the sample count of the texture we draw into. */
+        .multisample_state = { .sample_count = r->postfx.sample_count },
         .target_info = {
             .color_target_descriptions = &color_target,
             .num_color_targets         = 1,
@@ -118,12 +126,6 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
         renderer_shutdown(r);
         return false;
     }
-
-    /* 4. Post-processing (bloom + tone mapping), which writes the window. */
-    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
-        renderer_shutdown(r);
-        return false;
-    }
     return true;
 }
 
@@ -134,13 +136,13 @@ void renderer_shutdown(Renderer *r)
     if (r->gpu == NULL) {
         return;
     }
-    postfx_shutdown(&r->postfx);   /* created last, so released first */
     if (r->transfer_buffer) SDL_ReleaseGPUTransferBuffer(r->gpu, r->transfer_buffer);
     if (r->vertex_buffer)   SDL_ReleaseGPUBuffer(r->gpu, r->vertex_buffer);
     if (r->pipeline)        SDL_ReleaseGPUGraphicsPipeline(r->gpu, r->pipeline);
     r->transfer_buffer = NULL;
     r->vertex_buffer   = NULL;
     r->pipeline        = NULL;
+    postfx_shutdown(&r->postfx);   /* created first, so released last */
 }
 
 /* ---------------------------------------------------------------------------
@@ -236,15 +238,12 @@ void renderer_end_frame(Renderer *r)
         Uint32 scene_w = (Uint32)(viewport.w + 0.5f);
         Uint32 scene_h = (Uint32)(viewport.h + 0.5f);
         if (postfx_resize(&r->postfx, scene_w, scene_h)) {
-            /* Pass 1: draw all batched shapes into the HDR scene texture.
+            /* Pass 1: draw all batched shapes into the HDR scene texture
+             * (through the 4x MSAA texture, resolved at the end of the pass).
              * Without a SDL_SetGPUViewport call, the viewport is the whole
              * texture, which is exactly the game area. */
-            SDL_GPUColorTargetInfo target = {
-                .texture     = r->postfx.scene,
-                .clear_color = { 0.0f, 0.0f, 0.0f, 1.0f },
-                .load_op     = SDL_GPU_LOADOP_CLEAR,
-                .store_op    = SDL_GPU_STOREOP_STORE,
-            };
+            SDL_GPUColorTargetInfo target;
+            postfx_scene_target(&r->postfx, &target);   /* fills 'target' in */
             SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
             if (r->vertex_count > 0) {
                 float projection[16];

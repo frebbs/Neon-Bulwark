@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 3 in progress (HDR + bloom, particles done).
+Last updated: milestone 3 in progress (HDR + bloom, particles, MSAA done).
 
 ## Module map
 
@@ -98,9 +98,9 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
 | `Renderer`, `Input`, `World` | embedded in App | App | `*_init` / `*_shutdown` |
 | Shape pipeline, vertex buffer, transfer buffer | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
-| `PostFx` | embedded in Renderer | Renderer | `postfx_init` (last in `renderer_init`) / `postfx_shutdown` (first in `renderer_shutdown`) |
+| `PostFx` | embedded in Renderer | Renderer | `postfx_init` (first in `renderer_init`: it picks the MSAA sample count the shape pipeline must match) / `postfx_shutdown` (last in `renderer_shutdown`) |
 | Post pipelines (down, up, composite), sampler | GPU | PostFx | `postfx_init` / `postfx_shutdown` |
-| Scene texture + up to 6 bloom textures | GPU | PostFx | `postfx_resize` (recreated when the game area's pixel size changes) / `postfx_shutdown` |
+| Scene texture, 4x MSAA scene texture, up to 6 bloom textures | GPU | PostFx | `postfx_resize` (recreated when the game area's pixel size changes) / `postfx_shutdown` |
 | `SDL_Gamepad *` (up to 4) | SDL | Input | opened on GAMEPAD_ADDED, closed on REMOVED / shutdown |
 | Player, 2 BulletPools, Formation, Rng, ParticleSystem (~90 KB, with its own Rng) | embedded in World | World | `world_init` (no heap memory) |
 | Keyboard state array | SDL | SDL (borrowed, read-only) | |
@@ -120,7 +120,7 @@ Shapes are batched into one draw call, drawn into an **HDR off-screen texture**,
 3. `renderer_end_frame`:
    - unmaps and runs a copy pass (transfer -> vertex buffer), acquires the swapchain;
    - computes the **letterboxed viewport** (16:9, centred) and calls `postfx_resize` so the scene texture has exactly the viewport's pixel size (sharp at any window size);
-   - **scene pass:** clear to black, push the projection matrix (logical units -> clip space, y flipped), draw all shapes into the RGBA16F scene texture with alpha blending;
+   - **scene pass:** clear to black, push the projection matrix (logical units -> clip space, y flipped), draw all shapes with alpha blending into the **4x MSAA** RGBA16F texture, which is **resolved** (samples averaged) into the scene texture as the pass ends (`postfx_scene_target`). If the GPU lacks 4x MSAA for RGBA16F, shapes go straight into the scene texture;
    - `postfx_apply`: the bloom and composite passes below. Then submit.
 
 **Post-processing (`postfx.c`)**, all full-screen-triangle passes:

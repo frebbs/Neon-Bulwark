@@ -76,19 +76,25 @@ static SDL_GPUGraphicsPipeline *make_pipeline(SDL_GPUDevice *gpu, SDL_GPUShader 
     return pipeline;
 }
 
-/* An HDR texture we can both draw INTO (colour target) and read FROM
- * (sampler) in a later pass. */
-static SDL_GPUTexture *make_target(SDL_GPUDevice *gpu, Uint32 width, Uint32 height)
+/* An HDR texture to draw into. With 'samples' = 1 it can also be READ
+ * (sampled) in a later pass. A multisampled texture can't be sampled
+ * directly: it must first be resolved into a normal one. */
+static SDL_GPUTexture *make_target(SDL_GPUDevice *gpu, Uint32 width, Uint32 height,
+                                   SDL_GPUSampleCount samples)
 {
+    SDL_GPUTextureUsageFlags usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+    if (samples == SDL_GPU_SAMPLECOUNT_1) {
+        usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;   /* '|=' adds a bit flag to the set */
+    }
     SDL_GPUTextureCreateInfo info = {
         .type                 = SDL_GPU_TEXTURETYPE_2D,
         .format               = POSTFX_HDR_FORMAT,
-        .usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+        .usage                = usage,
         .width                = width,
         .height               = height,
         .layer_count_or_depth = 1,
         .num_levels           = 1,
-        .sample_count         = SDL_GPU_SAMPLECOUNT_1,
+        .sample_count         = samples,
     };
     SDL_GPUTexture *tex = SDL_CreateGPUTexture(gpu, &info);
     if (tex == NULL) {
@@ -110,6 +116,10 @@ static void release_targets(PostFx *fx)
     if (fx->scene) {
         SDL_ReleaseGPUTexture(fx->gpu, fx->scene);
         fx->scene = NULL;
+    }
+    if (fx->scene_msaa) {
+        SDL_ReleaseGPUTexture(fx->gpu, fx->scene_msaa);
+        fx->scene_msaa = NULL;
     }
     fx->width  = 0;
     fx->height = 0;
@@ -134,6 +144,15 @@ bool postfx_init(PostFx *fx, SDL_GPUDevice *gpu, SDL_GPUTextureFormat output_for
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
         SDL_Log("This GPU can't render to RGBA16F textures");
         return false;
+    }
+
+    /* Anti-aliasing: use 4x MSAA if the GPU supports it for our format,
+     * otherwise carry on without (the game still works, just more jaggy). */
+    fx->sample_count = SDL_GPU_SAMPLECOUNT_1;
+    if (SDL_GPUTextureSupportsSampleCount(gpu, POSTFX_HDR_FORMAT, POSTFX_MSAA_SAMPLES)) {
+        fx->sample_count = POSTFX_MSAA_SAMPLES;
+    } else {
+        SDL_Log("4x MSAA not supported; anti-aliasing is off");
     }
 
     /* Linear filtering blends the 4 nearest pixels when we sample between
@@ -193,9 +212,16 @@ bool postfx_resize(PostFx *fx, Uint32 width, Uint32 height)
         return false;
     }
 
-    fx->scene = make_target(fx->gpu, width, height);
+    fx->scene = make_target(fx->gpu, width, height, SDL_GPU_SAMPLECOUNT_1);
     if (fx->scene == NULL) {
         return false;
+    }
+    if (fx->sample_count != SDL_GPU_SAMPLECOUNT_1) {
+        fx->scene_msaa = make_target(fx->gpu, width, height, fx->sample_count);
+        if (fx->scene_msaa == NULL) {
+            release_targets(fx);
+            return false;
+        }
     }
     fx->width  = width;
     fx->height = height;
@@ -205,7 +231,7 @@ bool postfx_resize(PostFx *fx, Uint32 width, Uint32 height)
     Uint32 w = width / 2, h = height / 2;
     while (fx->bloom_levels < POSTFX_MAX_BLOOM_LEVELS && w >= 8 && h >= 8) {
         int i = fx->bloom_levels;
-        fx->bloom[i] = make_target(fx->gpu, w, h);
+        fx->bloom[i] = make_target(fx->gpu, w, h, SDL_GPU_SAMPLECOUNT_1);
         if (fx->bloom[i] == NULL) {
             release_targets(fx);
             return false;
@@ -222,6 +248,27 @@ bool postfx_resize(PostFx *fx, Uint32 width, Uint32 height)
 /* ---------------------------------------------------------------------------
  * Per frame
  * --------------------------------------------------------------------------- */
+
+void postfx_scene_target(const PostFx *fx, SDL_GPUColorTargetInfo *info)
+{
+    /* '*info = (SDL_GPUColorTargetInfo){...}' overwrites the whole struct
+     * the pointer points at; unnamed fields become zero. */
+    *info = (SDL_GPUColorTargetInfo){
+        .clear_color = { 0.0f, 0.0f, 0.0f, 1.0f },
+        .load_op     = SDL_GPU_LOADOP_CLEAR,
+    };
+    if (fx->scene_msaa != NULL) {
+        info->texture         = fx->scene_msaa;
+        /* RESOLVE: average the samples into 'scene' when the pass ends,
+         * and throw the multisampled data away (it's never needed again,
+         * and not storing it saves memory bandwidth). */
+        info->store_op        = SDL_GPU_STOREOP_RESOLVE;
+        info->resolve_texture = fx->scene;
+    } else {
+        info->texture  = fx->scene;
+        info->store_op = SDL_GPU_STOREOP_STORE;
+    }
+}
 
 /* One full-screen pass: bind 'pipeline', read 'num_inputs' textures, write
  * 'target'. 'load_op' says what happens to the target's old contents:
