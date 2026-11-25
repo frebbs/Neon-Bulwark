@@ -11,8 +11,15 @@
  * the World decides when one drops and what catching it does.
  *
  * Which pickup does what:
- *   PICKUP_RAPID / SPREAD / LASER   a weapon (game/weapon.h), for WEAPON_TIME s
- * (Stage 2 adds the stored specials: shield, drones, bomb, slow-mo, repair.)
+ *   PICKUP_RAPID / SPREAD / LASER   a weapon (game/weapon.h), for WEAPON_TIME s,
+ *                                   applied the moment it's caught
+ *   PICKUP_SHIELD ... PICKUP_REPAIR SPECIALS: caught into a storage slot
+ *                                   (game/storage.h) and used later with the USE key:
+ *     SHIELD  a bubble that absorbs the next hit
+ *     DRONES  two little drones beside the ship that fire on their own
+ *     BOMB    smart bomb: clears every enemy shot and hazard, hits every enemy once
+ *     SLOWMO  enemies, their shots and hazards move at 40% speed for a while
+ *     REPAIR  rebuilds the walls
  * ============================================================================= */
 #pragma once
 
@@ -28,6 +35,12 @@ typedef enum PickupType {
     PICKUP_RAPID,
     PICKUP_SPREAD,
     PICKUP_LASER,
+    /* Specials (M9 stage 2): stored, used later. */
+    PICKUP_SHIELD,
+    PICKUP_DRONES,
+    PICKUP_BOMB,
+    PICKUP_SLOWMO,
+    PICKUP_REPAIR,
     PICKUP_TYPE_COUNT
 } PickupType;
 
@@ -36,6 +49,7 @@ enum { PICKUP_MAX = 6 };    /* capsules in play at once (the World keeps fewer f
 #define PICKUP_SIZE        44.0f   /* drawn size, and the catch box (generous on purpose) */
 #define PICKUP_FALL_SPEED 170.0f   /* units per second                                    */
 #define PICKUP_GROUND_TIME  3.0f   /* seconds it lies on the ground before fading         */
+#define SLOWMO_TIME         6.0f   /* seconds slow-mo lasts (the drones' time is DRONE_TIME, player.h) */
 
 typedef struct Pickup {
     Vec2       pos, prev_pos;
@@ -63,6 +77,10 @@ int  pickups_count(const Pickups *p);
 
 /* The weapon a pickup gives, or WEAPON_BASIC if it isn't a weapon. */
 WeaponType pickup_weapon(PickupType type);
+/* The other way round: the pickup that gives 'weapon' (PICKUP_TYPE_COUNT for the basic gun). */
+PickupType pickup_for_weapon(WeaponType weapon);
+/* True for the specials, which go into storage instead of acting at once. */
+bool       pickup_is_special(PickupType type);
 
 /* "RAPID", the letter on the capsule ('R') and its neon colour. */
 const char *pickup_name(PickupType type);
@@ -73,7 +91,9 @@ Color       pickup_color(PickupType type);
  * before the difficulty's drop_rate. Tougher enemies drop more often. */
 float pickup_drop_chance(EnemyType type);
 
-/* Chooses which pickup drops. Uses 'rng' (the World's drop stream). */
+/* Chooses which pickup drops, by the weights in pickup.c (weapons are the
+ * most common, the smart bomb and repair the rarest). Uses 'rng' (the
+ * World's drop stream). */
 PickupType pickup_choose(Rng *rng);
 
 void pickups_draw(const Pickups *p, Renderer *r, float alpha);

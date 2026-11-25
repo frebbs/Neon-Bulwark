@@ -65,7 +65,13 @@ typedef enum EventType {
     /* Power-ups (M9, game/pickup.h, game/weapon.h). */
     EVT_PICKUP_DROPPED,  /* a capsule dropped from a destroyed enemy; value = its PickupType */
     EVT_POWERUP_COLLECTED, /* the ship caught a capsule; value = its PickupType */
-    EVT_POWERUP_EXPIRED, /* a power-up weapon ran out (back to the basic gun); value = the WeaponType */
+    EVT_POWERUP_EXPIRED, /* a timed power-up ran out; value = its PickupType (a weapon, or DRONES / SLOWMO) */
+    EVT_SPECIAL_STORED,  /* a caught special went into a storage slot; value = its PickupType */
+    EVT_STORAGE_FULL,    /* a special was caught with every slot full: points instead; value = PickupType */
+    EVT_SLOT_SELECTED,   /* the player chose another slot; value = the slot index */
+    EVT_SPECIAL_USED,    /* the player used a stored special; value = its PickupType */
+    EVT_SPECIAL_DENIED,  /* USE pressed but it can't be used now (empty, or shield already up) */
+    EVT_SHIELD_BROKEN,   /* the shield took a hit and popped (the ship survived) */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT
@@ -91,7 +97,10 @@ typedef struct GameEvent {
  * The queue: events of ONE tick
  * -------------------------------------------------------------------------- */
 
-enum { EVENT_QUEUE_MAX = 64 };   /* far more than one tick ever produces */
+/* Far more than one tick normally produces. The smart bomb (M9) is the
+ * worst case: a full wave destroyed at once is ~2 events per enemy (kill +
+ * points) plus splits: about 150. */
+enum { EVENT_QUEUE_MAX = 256 };
 
 typedef struct EventQueue {
     GameEvent items[EVENT_QUEUE_MAX];

@@ -104,6 +104,71 @@ static void draw_weapon(const Player *p, Renderer *r)
     }
 }
 
+/* A small capsule-shaped frame (the slot boxes and the active-special tags). */
+static void draw_tag_frame(Renderer *r, Vec2 c, float w, float h, Color col, float width)
+{
+    const float cut = h * 0.5f;
+    const Vec2 pts[6] = {
+        { -w * 0.5f, 0.0f }, { -w * 0.5f + cut, -h * 0.5f }, { w * 0.5f - cut, -h * 0.5f },
+        {  w * 0.5f, 0.0f }, {  w * 0.5f - cut,  h * 0.5f }, { -w * 0.5f + cut, h * 0.5f },
+    };
+    neon_poly(r, pts, 6, c, width, col);
+}
+
+/* The 3 storage slots (M9), bottom right under the ground line. Filled slots
+ * show their special's letter in its colour; the selected one has a bright
+ * frame and its name beside it, so the player knows what USE will do. */
+static void draw_storage(const Storage *s, Renderer *r, Uint64 tick)
+{
+    const float y = 1055.0f, slot_w = 60.0f, gap = 12.0f;
+    const float right = (float)GAME_WIDTH - 40.0f;
+    for (int i = 0; i < STORAGE_SLOTS; i++) {
+        Vec2 c = vec2(right - slot_w * 0.5f - (float)(STORAGE_SLOTS - 1 - i) * (slot_w + gap), y);
+        if (i >= s->count) {
+            draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(LABEL, 0.3f), 1.5f);   /* empty */
+            continue;
+        }
+        Color col = pickup_color(s->slots[i]);
+        bool  sel = (i == s->selected);
+        /* The selected frame pulses gently. */
+        float pulse = sel ? 0.85f + 0.15f * SDL_sinf((float)tick * 0.15f) : 0.4f;
+        draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(col, pulse), sel ? 3.0f : 1.5f);
+        char letter[2] = { pickup_letter(s->slots[i]), '\0' };
+        font_draw_text(r, letter, vec2(c.x, y - 9.0f), 18.0f, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
+    }
+    if (s->count > 0) {
+        float left_edge = right - (float)STORAGE_SLOTS * (slot_w + gap) + gap;
+        font_draw_text(r, pickup_name(s->slots[s->selected]), vec2(left_edge - 16.0f, y - 9.0f), 18.0f,
+                       FONT_ALIGN_RIGHT, pickup_color(s->slots[s->selected]));
+    }
+}
+
+/* Active specials, bottom centre: SHIELD while it's up, DRONES and SLOW-MO
+ * with a bar for the time left. */
+static void draw_active(const struct World *w, Renderer *r)
+{
+    const float y = 1055.0f;
+    float x = (float)GAME_WIDTH * 0.5f - 230.0f;   /* tags laid out left to right from here */
+    struct { bool on; PickupType type; float left; } tags[3] = {
+        { w->player.shield,           PICKUP_SHIELD, -1.0f },
+        { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / DRONE_TIME },
+        { w->slowmo_time > 0.0f,       PICKUP_SLOWMO, w->slowmo_time / SLOWMO_TIME },
+    };
+    for (int i = 0; i < 3; i++) {
+        if (!tags[i].on) continue;
+        Color col = pickup_color(tags[i].type);
+        const char *name = pickup_name(tags[i].type);
+        font_draw_text(r, name, vec2(x, y - 9.0f), 18.0f, FONT_ALIGN_LEFT, col);
+        float tx = x + font_text_width(name, 18.0f) + 10.0f;
+        if (tags[i].left >= 0.0f) {
+            tags[i].left = SDL_min(tags[i].left, 1.0f);   /* never longer than a full bar */
+            renderer_rect(r, vec2(tx + 40.0f * tags[i].left, y), 80.0f * tags[i].left, 5.0f, col);
+            tx += 80.0f;
+        }
+        x = tx + 30.0f;
+    }
+}
+
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
@@ -143,6 +208,10 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
 
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
         draw_weapon(&w->player, r);
+        draw_active(w, r);
+    }
+    if (w->phase != PHASE_GAME_OVER) {
+        draw_storage(&w->storage, r, w->tick);   /* stored specials survive a death: keep showing them */
     }
 
     /* The boss's health bar, across the top under the scores. */

@@ -7,7 +7,7 @@
 #include "audio/audio.h"
 #include "core/config.h"
 #include "core/math.h"
-#include "game/weapon.h"   /* WeaponType, for the shot sound */
+#include "game/pickup.h"   /* WeaponType and PickupType, for sounds that depend on the value */
 
 /* One row per event type that makes a sound. Events not listed (score
  * changes, missed shots...) are silent. The volumes are the ones tuned in
@@ -51,6 +51,11 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_PICKUP_DROPPED]    = { true, SFX_PICKUP_DROP, 0.8f },
     [EVT_POWERUP_COLLECTED] = { true, SFX_POWERUP,     1.0f },
     [EVT_POWERUP_EXPIRED]   = { true, SFX_POWER_DOWN,  0.9f },
+    /* EVT_SPECIAL_STORED and EVT_STORAGE_FULL are silent: the catch already chimes. */
+    [EVT_SLOT_SELECTED]     = { true, SFX_MENU_MOVE,   0.9f },
+    [EVT_SPECIAL_USED]      = { true, SFX_SPECIAL_USE, 1.0f },
+    [EVT_SPECIAL_DENIED]    = { true, SFX_DENIED,      1.0f },
+    [EVT_SHIELD_BROKEN]     = { true, SFX_SHIELD_BREAK, 1.0f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
@@ -62,8 +67,12 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
     *volume = EVENT_SOUNDS[e->type].volume;
     /* The one event whose sound depends on its value: the shot sound
      * follows the weapon (M9). Rapid fire is quieter, since it fires
-     * many times a second. */
-    if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
+     * many times a second. The smart bomb and slow-mo have their own. */
+    if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_BOMB) {
+        *id = SFX_SMART_BOMB;            /* these two specials have sounds of their own */
+    } else if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_SLOWMO) {
+        *id = SFX_SLOWMO;
+    } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
         *id = SFX_PLAYER_LASER;
     } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_RAPID) {
         *volume *= 0.6f;

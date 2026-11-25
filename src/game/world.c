@@ -12,6 +12,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "game/wavegen.h"
+#include "game/world_internal.h"   /* helpers shared with world_powerups.c */
 
 #define WAVE_INTRO_TIME     1.8f
 #define PLAYER_DEAD_TIME    1.6f
@@ -32,12 +33,6 @@
 #define DRONE_MAX               8      /* drones alive at once */
 #define MISSILE_SCORE          25
 #define MINE_SCORE             20
-
-/* Power-up drops (M9). The chance per kill is pickup_drop_chance (by enemy
- * type) x the difficulty's drop_rate, plus PICKUP_PITY for every kill since
- * the last drop, so a long dry spell can't last for ever. */
-#define PICKUP_MAX_FALLING      2      /* never more capsules than this in play */
-#define PICKUP_PITY         0.003f
 
 /* The boss (see start_boss and update_boss). */
 #define BOSS_CORE_HP        150.0f   /* first boss on Normal, in damage points: a core hit does
@@ -172,7 +167,6 @@ static void start_boss(World *w)
 }
 
 static void reset_walls(World *w);   /* defined below; declared here so restart_wave can call it */
-static bool drop_pickup(World *w, Vec2 pos);   /* power-ups section, below; used by update_boss */
 
 /* The invaders landed and the player has lives left: the same wave again
  * from the top, with fresh walls. EVT_WAVE_STARTED (value 1 = a restart)
@@ -254,6 +248,8 @@ static void start_new_game(World *w)
     rng_seed(&w->drop_rng, w->wave_seed, 2);
     w->kills_since_drop = 0;
     pickups_clear(&w->pickups);
+    storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
+    w->slowmo_time = 0.0f;
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
@@ -271,6 +267,34 @@ static void add_score(World *w, int points)
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
+}
+
+/* ---------------------------------------------------------------------------
+ * Helpers shared with world_powerups.c (declared in world_internal.h). Thin
+ * wrappers: inside this file the short static names stay in use.
+ * --------------------------------------------------------------------------- */
+
+void world_emit(World *w, EventType type, int value, float x) { emit(w, type, value, x); }
+void world_add_score(World *w, int points)                    { add_score(w, points); }
+void world_add_trauma(World *w, float amount)                 { add_trauma(w, amount); }
+const DifficultyProfile *world_profile(const World *w)       { return profile(w); }
+
+void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool can_drop)
+{
+    particles_explosion(&w->particles, pos, enemy_color(e->type));
+    emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
+    add_trauma(w, 0.25f);
+    add_score(w, enemy_score(e->type, state));
+    if (can_drop) {
+        powerups_maybe_drop(w, pos, e->type);
+    }
+    if (e->type == ENEMY_SPLITTER) {
+        Enemy *parts[2];
+        int made = formation_split(&w->formation, pos, parts);
+        for (int p = 0; p < made; p++) {
+            emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
+        }
+    }
 }
 
 void world_start(World *w, const GameSetup *setup)
@@ -667,7 +691,7 @@ static void update_boss(World *w, float dt, bool attack)
         /* Every phase change shakes a capsule loose (after the M9
          * stage-1 playtest): always, and not limited by PICKUP_MAX_FALLING,
          * a reward for getting the boss this far. */
-        drop_pickup(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));
+        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));
     }
     float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
     if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
@@ -725,7 +749,7 @@ static bool collide_boss_laser(World *w)
 /* A player shot 'b' against the boss. Returns true if the boss took it
  * (the shot is then gone). */
 /* The boss's health ran out (from a core or a hull hit). */
-static void boss_defeated(World *w)
+void world_boss_defeated(World *w)
 {
     /* Clear the danger so the victory isn't spoiled by a stray shot. */
     bullet_pool_clear(&w->enemy_bullets);
@@ -756,7 +780,7 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
     case BOSS_PART_HULL:     /* the hull: less damage the further from the core */
         particles_sparks(&w->particles, b->pos, BOSS_SPARK, 2 + 2 * damage, 1.0f);
         emit(w, EVT_BOSS_DAMAGED, 2, b->pos.x);
-        if (destroyed) boss_defeated(w);
+        if (destroyed) world_boss_defeated(w);
         break;
     case BOSS_PART_TURRET:
         particles_sparks(&w->particles, b->pos, BOSS_FIRE, 8, 1.0f);
@@ -772,7 +796,7 @@ static bool shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
         particles_sparks(&w->particles, b->pos, SPARK_CYAN, 10, 1.0f);
         emit(w, EVT_BOSS_DAMAGED, 0, b->pos.x);
         add_trauma(w, 0.05f);
-        if (destroyed) boss_defeated(w);
+        if (destroyed) world_boss_defeated(w);
         break;
     }
     b->alive = false;
@@ -826,57 +850,6 @@ static void erase_barriers_under_enemies(World *w)
         if (e->state == ENEMY_DIVING || e->state == ENEMY_FREE) {
             crash_enemy(w, e, pos);
         }
-    }
-}
-
-/* ---------------------------------------------------------------------------
- * Power-ups (M9)
- * --------------------------------------------------------------------------- */
-
-/* Drops a random capsule at 'pos' (if the pool has room). */
-static bool drop_pickup(World *w, Vec2 pos)
-{
-    PickupType what = pickup_choose(&w->drop_rng);
-    if (pickups_spawn(&w->pickups, pos, what) == NULL) {
-        return false;
-    }
-    emit(w, EVT_PICKUP_DROPPED, (int)what, pos.x);
-    return true;
-}
-
-/* An enemy was destroyed at 'pos': maybe it drops a capsule. Uses its own
- * random stream (drop_rng), so the gameplay stream is never disturbed. */
-static void maybe_drop_pickup(World *w, Vec2 pos, EnemyType type)
-{
-    if (pickups_count(&w->pickups) >= PICKUP_MAX_FALLING) {
-        return;   /* enough on screen already; this kill doesn't count towards the pity */
-    }
-    float chance = pickup_drop_chance(type) * profile(w)->drop_rate
-                 + PICKUP_PITY * (float)w->kills_since_drop;
-    if (rng_float01(&w->drop_rng) >= chance) {
-        w->kills_since_drop++;
-        return;
-    }
-    if (drop_pickup(w, pos)) {
-        w->kills_since_drop = 0;
-    }
-}
-
-/* Moves the capsules; if 'can_collect', the ship catches those it touches
- * (not while it's a burning wreck). */
-static void update_pickups(World *w, float dt, bool can_collect)
-{
-    pickups_update(&w->pickups, dt, WORLD_GROUND_Y);
-    if (!can_collect) return;
-    const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
-    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
-    for (int i = 0; i < PICKUP_MAX; i++) {
-        Pickup *c = &w->pickups.items[i];
-        if (!c->alive || !aabb_overlap(c->pos, catch_size, w->player.pos, player_size)) continue;
-        c->alive = false;
-        player_give_weapon(&w->player, pickup_weapon(c->type));
-        particles_sparks(&w->particles, c->pos, pickup_color(c->type), 16, 0.0f);
-        emit(w, EVT_POWERUP_COLLECTED, (int)c->type, c->pos.x);
     }
 }
 
@@ -991,19 +964,7 @@ static void collide_player_bullets(World *w)
                 add_trauma(w, 0.08f);
                 break;
             }
-            particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
-            emit(w, EVT_ENEMY_KILLED, (int)e->type, enemy_pos.x);
-            add_trauma(w, 0.25f);
-            add_score(w, enemy_score(e->type, state));
-            maybe_drop_pickup(w, enemy_pos, e->type);
-
-            if (e->type == ENEMY_SPLITTER) {
-                Enemy *parts[2];
-                int made = formation_split(&w->formation, enemy_pos, parts);
-                for (int p = 0; p < made; p++) {
-                    emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
-                }
-            }
+            world_enemy_destroyed(w, e, enemy_pos, state, true);
             break;
         }
     }
@@ -1105,7 +1066,18 @@ static void kill_player(World *w, int cause)
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
+    powerups_on_death(w);
     set_phase(w, PHASE_PLAYER_DEAD);
+}
+
+/* The ship was hit by a shot, a rammer, a hazard or a beam: the shield
+ * (M9) takes it if it's up, otherwise the ship is destroyed. (Invaders
+ * landing go straight to kill_player: a shield can't stop that.) */
+static void player_hit(World *w, int cause)
+{
+    if (!powerups_absorb_hit(w)) {
+        kill_player(w, cause);
+    }
 }
 
 /* ---------------------------------------------------------------------------
@@ -1169,7 +1141,7 @@ void world_update(World *w, const Input *input, float dt)
     switch (w->phase) {
     case PHASE_WAVE_INTRO:
         player_update(&w->player, input, NULL, dt);   /* NULL: can move, can't fire */
-        update_pickups(w, dt, true);                   /* capsules from the last wave can still be caught */
+        powerups_update(w, input, dt, true, false);    /* capsules can still be caught; no USE yet */
         formation_update(&w->formation, dt, false);
         update_boss(w, dt, false);                     /* flies in */
         if (w->phase_time >= WAVE_INTRO_TIME) {
@@ -1179,23 +1151,32 @@ void world_update(World *w, const Input *input, float dt)
 
     case PHASE_PLAYING: {
         WeaponType weapon_before = w->player.weapon;
+        bool       drones_before = w->player.drone_time > 0.0f;
         if (player_update(&w->player, input, &w->player_bullets, dt)) {
             Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
             particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
             emit(w, EVT_SHOT_FIRED, (int)w->player.weapon, muzzle.x);
         }
+        /* Timed power-ups that just ran out (their timers live in the Player). */
         if (weapon_before != WEAPON_BASIC && w->player.weapon == WEAPON_BASIC) {
-            emit(w, EVT_POWERUP_EXPIRED, (int)weapon_before, w->player.pos.x);   /* its time ran out */
+            emit(w, EVT_POWERUP_EXPIRED, (int)pickup_for_weapon(weapon_before), w->player.pos.x);
         }
-        update_pickups(w, dt, true);
-        formation_update(&w->formation, dt, true);
-        update_dives(w, dt);
-        update_diver_bombs(w, dt);
-        update_boss(w, dt, true);
-        update_hazards(w, dt);
-        update_enemy_fire(w, dt);
+        if (drones_before && w->player.drone_time <= 0.0f) {
+            emit(w, EVT_POWERUP_EXPIRED, PICKUP_DRONES, w->player.pos.x);
+        }
+        powerups_update(w, input, dt, true, true);
+
+        /* Everything on the enemy side runs on 'edt': slower during slow-mo
+         * (M9). The player, their shots and the effects keep real time. */
+        float edt = powerups_enemy_dt(w, dt);
+        formation_update(&w->formation, edt, true);
+        update_dives(w, edt);
+        update_diver_bombs(w, edt);
+        update_boss(w, edt, true);
+        update_hazards(w, edt);
+        update_enemy_fire(w, edt);
         update_player_bullets(w, dt);
-        bullet_pool_update(&w->enemy_bullets, dt);
+        bullet_pool_update(&w->enemy_bullets, edt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, ENEMY_TRAIL_LIFE);
 
@@ -1222,11 +1203,11 @@ void world_update(World *w, const Input *input, float dt)
             kill_player(w, 1);   /* 1 = the invaders landed */
             if (w->lives > 0) restart_wave(w);
         } else if (collide_enemy_bullets(w) || collide_enemy_bodies(w)) {
-            kill_player(w, 0);
+            player_hit(w, 0);
         } else if (collide_hazards(w)) {
-            kill_player(w, 2);
+            player_hit(w, 2);
         } else if (collide_boss_laser(w)) {
-            kill_player(w, 3);
+            player_hit(w, 3);
         } else {
             ground_free_enemies(w);
         }
@@ -1240,7 +1221,7 @@ void world_update(World *w, const Input *input, float dt)
         collide_player_bullets(w);   /* shots already in flight still count */
         update_boss(w, dt, false);   /* keeps moving (or finishes blowing up), holds fire */
         update_hazards(w, dt);       /* blasts finish their animation */
-        update_pickups(w, dt, false); /* capsules keep falling; a wreck can't catch them */
+        powerups_update(w, input, dt, false, false); /* capsules keep falling; a wreck can't catch them */
         ground_free_enemies(w);
         if (w->phase_time >= PLAYER_DEAD_TIME) {
             if (w->lives > 0) {

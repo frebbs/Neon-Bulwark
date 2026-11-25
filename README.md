@@ -25,6 +25,8 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 |---|---|---|
 | Move | ← → or A D | D-pad / left stick |
 | Fire (one shot per press, max 3 on screen; rapid fire and level-3 weapons: hold) | Space or Z | A (bottom face button) / right shoulder |
+| Use the selected stored special | Left Shift or X | X (left face button) |
+| Choose a special slot (left / right) | Q / E | Left shoulder / Y |
 | Pause (in game) | Esc | Start |
 | Menus: choose / change a value | ↑ ↓ / ← → (or W S / A D) | D-pad / left stick |
 | Menus: confirm | Enter, Space or Z | A |
@@ -50,6 +52,11 @@ BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss v
 **Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
 (hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
 left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
+**Specials** go into the 3 slots at the bottom right and are used when you choose (Shift / X):
+**O** shield (takes one hit for you), **D** drones (two helpers that fire for 15 s), **B** smart bomb
+(clears every enemy shot and hits every enemy once), **T** slow-mo (enemies at 40% speed for 6 s),
+**W** repair (rebuilds the walls). Stored specials survive losing a life; active ones don't. With
+all slots full, a caught special is worth 250 points.
 If the invaders reach the bottom you lose a life and the wave starts again (with fresh walls).
 Losing window focus pauses the game. Settings and the hi-score per mode and difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to

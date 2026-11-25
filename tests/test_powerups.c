@@ -238,7 +238,7 @@ static void test_weapon_timer(void)
     int expired = 0, ticks = 0;
     while (w.player.weapon == WEAPON_SPREAD && ticks < 20 * GAME_TICK_RATE) {
         tick(&w, &in, false);
-        expired += count_events(&w, EVT_POWERUP_EXPIRED, WEAPON_SPREAD);
+        expired += count_events(&w, EVT_POWERUP_EXPIRED, PICKUP_SPREAD);
         ticks++;
     }
     CHECK(w.player.weapon == WEAPON_BASIC && w.player.weapon_level == 1);
@@ -347,11 +347,12 @@ static void test_capsules(void)
     for (int k = 0; k < (int)(PICKUP_GROUND_TIME * (float)GAME_TICK_RATE) + 2; k++) pickups_update(&pool, GAME_TICK_DT, ground);
     CHECK(!c->alive && pickups_count(&pool) == 0);
 
-    /* Every type has a name, a letter and a weapon. */
+    /* Every type has a name and a letter; weapons give a weapon, specials don't. */
     for (int i = 0; i < PICKUP_TYPE_COUNT; i++) {
         CHECK(pickup_name((PickupType)i)[0] != '\0' && pickup_letter((PickupType)i) != '\0');
-        CHECK(pickup_weapon((PickupType)i) != WEAPON_BASIC);
+        CHECK((pickup_weapon((PickupType)i) != WEAPON_BASIC) == !pickup_is_special((PickupType)i));
     }
+    CHECK(pickup_for_weapon(WEAPON_LASER) == PICKUP_LASER && pickup_for_weapon(WEAPON_BASIC) == PICKUP_TYPE_COUNT);
 
     /* In the World: a capsule dropped above the ship is caught. */
     World w;
@@ -501,6 +502,240 @@ static void test_boss_drops(void)
     CHECK(phase_drops == 2);
 }
 
+/* ---------------------------------------------------------------------------
+ * Stage 2: storage and specials
+ * --------------------------------------------------------------------------- */
+
+static void test_storage(void)
+{
+    Storage s;
+    storage_clear(&s);
+    PickupType t;
+    CHECK(!storage_selected(&s, &t));
+    CHECK(!storage_cycle(&s, 1));                  /* nothing to choose from */
+    CHECK(storage_add(&s, PICKUP_SHIELD));
+    CHECK(!storage_cycle(&s, 1));                  /* one item: still nothing to choose */
+    CHECK(storage_add(&s, PICKUP_BOMB));
+    CHECK(storage_add(&s, PICKUP_REPAIR));
+    CHECK(!storage_add(&s, PICKUP_DRONES));        /* full */
+    CHECK(s.count == 3 && storage_selected(&s, &t) && t == PICKUP_SHIELD);
+    CHECK(storage_cycle(&s, -1) && s.selected == 2);   /* left from 0 wraps to the last */
+    CHECK(storage_cycle(&s, 1) && s.selected == 0);    /* right from the last wraps to 0 */
+    storage_cycle(&s, 1);                              /* select the bomb (middle) */
+    storage_remove_selected(&s);
+    /* The repair slid left into the gap; the selection stays on that slot. */
+    CHECK(s.count == 2 && s.slots[0] == PICKUP_SHIELD && s.slots[1] == PICKUP_REPAIR && s.selected == 1);
+    storage_remove_selected(&s);                       /* the last slot: selection moves back */
+    CHECK(s.count == 1 && s.selected == 0 && s.slots[0] == PICKUP_SHIELD);
+    storage_remove_selected(&s);
+    CHECK(s.count == 0 && s.selected == 0);
+    storage_remove_selected(&s);                       /* empty: harmless */
+    CHECK(s.count == 0);
+}
+
+/* One tick with USE (or another action) pressed. */
+static void press(World *w, Input *in, Action action)
+{
+    hold_enemies(w);
+    fake_input(in, false, 0.0f);
+    in->down[action] = true;
+    in->pressed[action] = true;
+    world_update(w, in, GAME_TICK_DT);
+    in->down[action] = false;
+}
+
+/* A game in PLAYING with the formation where it is, enemies holding fire. */
+static void playing_game(World *w, Input *in, Uint64 seed)
+{
+    memset(in, 0, sizeof *in);
+    start_game(w, seed, DIFFICULTY_NORMAL, false);
+    skip_intro(w, in);
+}
+
+static void test_catching_specials(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 41);
+    /* Catch four specials: three are stored, the fourth turns into points. */
+    PickupType kinds[4] = { PICKUP_SHIELD, PICKUP_SLOWMO, PICKUP_BOMB, PICKUP_DRONES };
+    int stored = 0, full = 0;
+    for (int i = 0; i < 4; i++) {
+        pickups_spawn(&w.pickups, w.player.pos, kinds[i]);
+        int score_before = w.score;
+        tick(&w, &in, false);
+        stored += count_events(&w, EVT_SPECIAL_STORED, kinds[i]);
+        if (count_events(&w, EVT_STORAGE_FULL, kinds[i]) > 0) {
+            full++;
+            CHECK(w.score == score_before + 250);   /* Normal: x1 */
+        }
+    }
+    CHECK(stored == 3 && full == 1);
+    CHECK(w.storage.count == 3 && w.storage.slots[0] == PICKUP_SHIELD && w.storage.slots[2] == PICKUP_BOMB);
+    CHECK(w.player.weapon == WEAPON_BASIC);   /* specials don't touch the gun */
+
+    /* Choosing slots. */
+    press(&w, &in, ACTION_SLOT_NEXT);
+    CHECK(w.storage.selected == 1 && count_events(&w, EVT_SLOT_SELECTED, 1) == 1);
+    press(&w, &in, ACTION_SLOT_PREV);
+    press(&w, &in, ACTION_SLOT_PREV);
+    CHECK(w.storage.selected == 2);
+
+    /* No USE during a wave intro (keys do nothing then). */
+    world_cheat_skip_wave(&w);
+    CHECK(w.phase == PHASE_WAVE_INTRO);
+    press(&w, &in, ACTION_USE);
+    CHECK(w.storage.count == 3 && count_events(&w, EVT_SPECIAL_USED, -1) == 0);
+    CHECK(count_events(&w, EVT_SPECIAL_DENIED, -1) == 0);
+}
+
+static void test_shield(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 43);
+    press(&w, &in, ACTION_USE);                         /* empty storage */
+    CHECK(count_events(&w, EVT_SPECIAL_DENIED, -1) == 1);
+
+    storage_add(&w.storage, PICKUP_SHIELD);
+    storage_add(&w.storage, PICKUP_SHIELD);
+    press(&w, &in, ACTION_USE);
+    CHECK(w.player.shield && w.storage.count == 1 && count_events(&w, EVT_SPECIAL_USED, PICKUP_SHIELD) == 1);
+    press(&w, &in, ACTION_USE);                         /* a second bubble while one is up: kept */
+    CHECK(w.storage.count == 1 && count_events(&w, EVT_SPECIAL_DENIED, -1) == 1);
+
+    /* A shot on the ship pops the shield; the ship lives. */
+    int lives = w.lives;
+    w.player.invuln_timer = 0.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    tick(&w, &in, false);
+    CHECK(w.phase == PHASE_PLAYING && w.lives == lives && !w.player.shield);
+    CHECK(count_events(&w, EVT_SHIELD_BROKEN, -1) == 1 && count_events(&w, EVT_PLAYER_HIT, -1) == 0);
+    CHECK(w.player.invuln_timer > 1.0f);
+
+    /* A death keeps what's stored (the second shield) but not the active ones. */
+    w.player.invuln_timer = 0.0f;
+    player_launch_drones(&w.player);
+    w.slowmo_time = 3.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    tick(&w, &in, false);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.slowmo_time == 0.0f);
+    while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
+    CHECK(w.player.drone_time == 0.0f && !w.player.shield);
+    CHECK(w.storage.count == 1 && w.storage.slots[0] == PICKUP_SHIELD);
+
+    /* A new game empties the storage. */
+    w.lives = 1;
+    w.player.invuln_timer = 0.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    for (int t = 0; t < 4 * GAME_TICK_RATE && w.phase != PHASE_GAME_OVER; t++) tick(&w, &in, false);
+    CHECK(w.phase == PHASE_GAME_OVER);
+    for (int t = 0; t < 2 * GAME_TICK_RATE && w.phase == PHASE_GAME_OVER; t++) tick(&w, &in, (t % 2) == 0);
+    CHECK(w.phase == PHASE_WAVE_INTRO && w.storage.count == 0);
+}
+
+static void test_drones(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 47);
+    hide_formation(&w);
+    w.barriers = (Barriers){0};
+    storage_add(&w.storage, PICKUP_DRONES);
+    press(&w, &in, ACTION_USE);
+    CHECK(w.player.drone_time > DRONE_TIME - 0.1f);
+    for (int t = 0; t < GAME_TICK_RATE; t++) tick(&w, &in, false);
+    int drone_shots = bullet_pool_count_kind(&w.player_bullets, BULLET_DRONE);
+    CHECK(drone_shots >= 2);   /* they fire on their own */
+    /* The drones beside the ship, one each side. */
+    CHECK(w.player.drone_pos[0].x < w.player.pos.x && w.player.drone_pos[1].x > w.player.pos.x);
+    /* Their shots don't use up the gun's 3: three quick presses = 3 basic shots. */
+    int fired = 0;
+    for (int t = 0; t < 40; t++) {
+        tick(&w, &in, (t % 14) == 0);
+        fired += count_events(&w, EVT_SHOT_FIRED, WEAPON_BASIC);
+    }
+    CHECK(fired == 3);
+    CHECK(w.wave_shots_missed <= 3);   /* drone misses are never counted */
+
+    int expired = 0, ticks = 0;
+    while (w.player.drone_time > 0.0f && ticks < 20 * GAME_TICK_RATE) {
+        tick(&w, &in, false);
+        hide_formation(&w);
+        expired += count_events(&w, EVT_POWERUP_EXPIRED, PICKUP_DRONES);
+        ticks++;
+    }
+    CHECK(expired == 1);
+}
+
+static void test_smart_bomb(void)
+{
+    World w;
+    Input in;
+    playing_game(&w, &in, 53);
+    /* Danger in the air: enemy shots and a bomb. */
+    for (int i = 0; i < 5; i++) bullet_spawn(&w.enemy_bullets, vec2(300.0f + 200.0f * (float)i, 600.0f), vec2(0.0f, 400.0f));
+    hazards_drop_bomb(&w.hazards, vec2(900.0f, 500.0f), vec2(0.0f, 100.0f), 500.0f);
+    /* One Shielded among them: it only loses its shield. */
+    Enemy *tough = &w.formation.enemies[0];
+    tough->type = ENEMY_SHIELDED;
+    tough->hp   = enemy_max_hp(ENEMY_SHIELDED);
+    int alive = w.formation.alive_count, score = w.score;
+    storage_add(&w.storage, PICKUP_BOMB);
+    press(&w, &in, ACTION_USE);
+    CHECK(count_events(&w, EVT_SPECIAL_USED, PICKUP_BOMB) == 1);
+    CHECK(bullet_pool_count(&w.enemy_bullets) == 0 && hazards_bomb_count(&w.hazards) == 0);
+    CHECK(count_events(&w, EVT_ENEMY_KILLED, -1) == alive - 1);   /* everyone but the Shielded */
+    CHECK(tough->alive && tough->hp == enemy_max_hp(ENEMY_SHIELDED) - 1);
+    CHECK(count_events(&w, EVT_PICKUP_DROPPED, -1) == 0);         /* no capsule rain */
+    CHECK(w.score > score);
+
+    /* On a boss: 12% of its health. */
+    playing_game(&w, &in, 59);
+    for (int i = 0; i < 3; i++) world_cheat_skip_wave(&w);
+    skip_intro(&w, &in);
+    CHECK(w.boss.state == BOSS_FIGHTING);
+    int hp = w.boss.hp, max = w.boss.max_hp;
+    storage_add(&w.storage, PICKUP_BOMB);
+    press(&w, &in, ACTION_USE);
+    CHECK(w.boss.hp == hp - (int)((float)max * 0.12f));
+}
+
+static void test_slowmo_and_repair(void)
+{
+    /* Two identical games; one uses slow-mo. The formation and an enemy
+     * shot then move at 40% of the other game's speed. */
+    World a, b;
+    Input ia, ib;
+    playing_game(&a, &ia, 61);
+    playing_game(&b, &ib, 61);
+    storage_add(&a.storage, PICKUP_SLOWMO);
+    press(&a, &ia, ACTION_USE);
+    press(&b, &ib, ACTION_USE);   /* empty storage: denied, so the inputs match */
+    CHECK(a.slowmo_time > 0.0f && b.slowmo_time == 0.0f);
+    Bullet *sa = bullet_spawn(&a.enemy_bullets, vec2(100.0f, 300.0f), vec2(0.0f, 300.0f));
+    Bullet *sb = bullet_spawn(&b.enemy_bullets, vec2(100.0f, 300.0f), vec2(0.0f, 300.0f));
+    float ax = a.formation.origin.x, bx = b.formation.origin.x;
+    for (int t = 0; t < 30; t++) { tick(&a, &ia, false); tick(&b, &ib, false); }
+    float slow = SDL_fabsf(a.formation.origin.x - ax), fast = SDL_fabsf(b.formation.origin.x - bx);
+    CHECK(fast > 0.0f && SDL_fabsf(slow / fast - 0.4f) < 0.05f);
+    CHECK(SDL_fabsf((sa->pos.y - 300.0f) / (sb->pos.y - 300.0f) - 0.4f) < 0.02f);
+    int expired = 0;
+    for (int t = 0; t < 8 * GAME_TICK_RATE; t++) {
+        tick(&a, &ia, false);
+        expired += count_events(&a, EVT_POWERUP_EXPIRED, PICKUP_SLOWMO);
+    }
+    CHECK(expired == 1 && a.slowmo_time == 0.0f);
+
+    /* Repair: the walls come back whole. */
+    int full = barriers_alive_count(&a.barriers);
+    barriers_erase_circle(&a.barriers, vec2((float)GAME_WIDTH * 0.2f, WORLD_BARRIER_Y), 80.0f);
+    CHECK(barriers_alive_count(&a.barriers) < full);
+    storage_add(&a.storage, PICKUP_REPAIR);
+    press(&a, &ia, ACTION_USE);
+    CHECK(barriers_alive_count(&a.barriers) == full);
+}
+
 /* The new events have names and the right sounds. */
 static void test_sounds(void)
 {
@@ -522,6 +757,17 @@ static void test_sounds(void)
     CHECK(event_type_from_name("powerup_collected") == EVT_POWERUP_COLLECTED);
     CHECK(event_type_from_name("pickup_dropped") == EVT_PICKUP_DROPPED);
     CHECK(event_type_from_name("powerup_expired") == EVT_POWERUP_EXPIRED);
+    e = (GameEvent){ .type = EVT_SPECIAL_USED, .value = PICKUP_BOMB };
+    CHECK(sound_for_event(&e, &id, &volume, &pan) && id == SFX_SMART_BOMB);
+    e.value = PICKUP_SLOWMO;
+    CHECK(sound_for_event(&e, &id, &volume, &pan) && id == SFX_SLOWMO);
+    e.value = PICKUP_SHIELD;
+    CHECK(sound_for_event(&e, &id, &volume, &pan) && id == SFX_SPECIAL_USE);
+    e.type = EVT_SHIELD_BROKEN;
+    CHECK(sound_for_event(&e, &id, &volume, &pan) && id == SFX_SHIELD_BREAK);
+    e.type = EVT_SPECIAL_DENIED;
+    CHECK(sound_for_event(&e, &id, &volume, &pan) && id == SFX_DENIED);
+    for (int t = 0; t < EVT_COUNT; t++) CHECK(event_type_name((EventType)t) != NULL);   /* every event is named */
 }
 
 int main(void)
@@ -542,6 +788,12 @@ int main(void)
     test_death();
     test_drops();
     test_boss_drops();
+    test_storage();
+    test_catching_specials();
+    test_shield();
+    test_drones();
+    test_smart_bomb();
+    test_slowmo_and_repair();
     test_sounds();
     if (g_failures == 0) {
         printf("All tests passed.\n");

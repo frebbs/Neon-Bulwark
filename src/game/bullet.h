@@ -20,6 +20,8 @@
 typedef enum BulletKind {
     BULLET_SHOT,     /* an ordinary shot: gone after one hit */
     BULLET_LASER,    /* the player's laser bolt: longer, and pierces enemies */
+    BULLET_DRONE,    /* a shot from the player's drones (M9): small, and doesn't count
+                      * towards the gun's on-screen limit */
 } BulletKind;
 
 typedef struct Bullet {
@@ -59,6 +61,7 @@ void bullet_pool_clear(BulletPool *pool);
 Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel);
 
 int  bullet_pool_count(const BulletPool *pool);   /* number of live bullets */
+int  bullet_pool_count_kind(const BulletPool *pool, BulletKind kind);   /* live bullets of one kind */
 void bullet_pool_update(BulletPool *pool, float dt);
 
 /* 'color' may be HDR (channels above 1.0) to make the shots glow. */

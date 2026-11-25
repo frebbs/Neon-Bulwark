@@ -42,6 +42,11 @@ typedef enum SfxId {
     SFX_POWERUP,          /* a capsule caught: a fast rising sparkle */
     SFX_POWER_DOWN,       /* a power-up weapon ran out: two falling notes */
     SFX_PLAYER_LASER,     /* the laser weapon's shot: a bright zap */
+    SFX_SPECIAL_USE,      /* a special switched on: a rising whoosh with a chime */
+    SFX_SMART_BOMB,       /* the smart bomb: a huge deep boom */
+    SFX_SLOWMO,           /* slow-mo: a long falling "tape slowing down" sweep */
+    SFX_SHIELD_BREAK,     /* the shield popped: a glassy crack */
+    SFX_DENIED,           /* can't use that now: a short low buzz */
     SFX_COUNT
 } SfxId;
 

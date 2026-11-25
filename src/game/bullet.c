@@ -42,6 +42,15 @@ Vec2 bullet_hit_size(const Bullet *b)
     return b->kind == BULLET_LASER ? vec2(LASER_HIT_W, LASER_HIT_H) : vec2(BULLET_HIT_W, BULLET_HIT_H);
 }
 
+int bullet_pool_count_kind(const BulletPool *pool, BulletKind kind)
+{
+    int count = 0;
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        if (pool->items[i].alive && pool->items[i].kind == kind) count++;
+    }
+    return count;
+}
+
 int bullet_pool_count(const BulletPool *pool)
 {
     int count = 0;
@@ -84,6 +93,8 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
             const Color core  = { 2.5f, 2.2f, 2.6f, 1.0f };
             renderer_rect(r, p, 8.0f, LASER_HIT_H, outer);
             renderer_rect(r, p, 3.0f, LASER_HIT_H - 8.0f, core);
+        } else if (b->kind == BULLET_DRONE) {
+            renderer_rect(r, p, 3.0f, 18.0f, color_scale(color, 0.8f));   /* thinner, a little dimmer */
         } else if (b->vel.x == 0.0f) {
             renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
         } else {

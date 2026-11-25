@@ -34,6 +34,7 @@
 #include "game/barrier.h"
 #include "game/boss.h"
 #include "game/pickup.h"
+#include "game/storage.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
@@ -88,6 +89,8 @@ typedef struct World {
     Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never
                                   * change which enemy fires or dives (and vice versa) */
     int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
+    Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
+    float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;

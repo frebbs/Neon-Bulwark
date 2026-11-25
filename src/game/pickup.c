@@ -16,12 +16,18 @@ typedef struct PickupInfo {
     char        letter;
     Color       color;
     WeaponType  weapon;   /* the weapon it gives (WEAPON_BASIC: not a weapon) */
+    int         weight;   /* how likely it is to drop, relative to the others */
 } PickupInfo;
 
 static const PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
-    [PICKUP_RAPID]  = { "RAPID",  'R', { 1.0f, 0.85f, 0.15f, 1.0f }, WEAPON_RAPID },   /* amber   */
-    [PICKUP_SPREAD] = { "SPREAD", 'S', { 0.3f, 1.0f, 0.35f, 1.0f },  WEAPON_SPREAD },  /* green   */
-    [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER },   /* magenta */
+    [PICKUP_RAPID]  = { "RAPID",  'R', { 1.0f, 0.85f, 0.15f, 1.0f }, WEAPON_RAPID,  16 },   /* amber   */
+    [PICKUP_SPREAD] = { "SPREAD", 'S', { 0.3f, 1.0f, 0.35f, 1.0f },  WEAPON_SPREAD, 16 },   /* green   */
+    [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14 },   /* magenta */
+    [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12 },   /* blue: a bubble */
+    [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10 },   /* sky     */
+    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   7 },   /* red     */
+    [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10 },   /* violet: T for time */
+    [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8 },   /* white: W for walls */
 };
 
 /* Out-of-range types (a bug) read row 0 instead of memory past the table. */
@@ -34,6 +40,15 @@ const char *pickup_name(PickupType type)   { return info(type)->name; }
 char        pickup_letter(PickupType type) { return info(type)->letter; }
 Color       pickup_color(PickupType type)  { return info(type)->color; }
 WeaponType  pickup_weapon(PickupType type) { return info(type)->weapon; }
+bool        pickup_is_special(PickupType type) { return info(type)->weapon == WEAPON_BASIC; }
+
+PickupType pickup_for_weapon(WeaponType weapon)
+{
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
+        if (weapon != WEAPON_BASIC && PICKUP_INFO[t].weapon == weapon) return (PickupType)t;
+    }
+    return PICKUP_TYPE_COUNT;
+}
 
 void pickups_clear(Pickups *p)
 {
@@ -107,8 +122,18 @@ float pickup_drop_chance(EnemyType type)
 
 PickupType pickup_choose(Rng *rng)
 {
-    /* Stage 1: the three weapons, equally likely. */
-    return (PickupType)rng_range(rng, 0, PICKUP_TYPE_COUNT);
+    /* A WEIGHTED choice: add up all the weights, pick a number below the
+     * total, then walk the table subtracting weights until the number
+     * falls inside one. A type with weight 16 is twice as likely as one
+     * with weight 8. */
+    int total = 0;
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) total += PICKUP_INFO[t].weight;
+    int roll = rng_range(rng, 0, total);
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
+        if (roll < PICKUP_INFO[t].weight) return (PickupType)t;
+        roll -= PICKUP_INFO[t].weight;
+    }
+    return PICKUP_RAPID;   /* not reached; keeps the compiler sure we return something */
 }
 
 void pickups_draw(const Pickups *p, Renderer *r, float alpha)

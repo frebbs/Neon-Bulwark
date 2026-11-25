@@ -180,6 +180,14 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     /* Particles on top of everything except the HUD. */
     particles_draw(&w->particles, r, alpha);
 
+    /* Slow-mo (M9): a faint violet veil over the play area, fading out
+     * over its last second, so it's obvious time is slowed. */
+    if (w->slowmo_time > 0.0f) {
+        float a = 0.06f * clampf(w->slowmo_time, 0.0f, 1.0f);
+        renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                      (float)GAME_WIDTH + 80.0f, (float)GAME_HEIGHT + 80.0f, (Color){ 0.45f, 0.2f, 0.9f, a });
+    }
+
     /* ...but the HUD stays still, so the score is always readable. */
     renderer_set_offset(r, vec2(0.0f, 0.0f));
     hud_draw(w, r, art);

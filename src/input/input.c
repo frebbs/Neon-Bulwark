@@ -31,6 +31,9 @@ static const SDL_Scancode KEY_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_DOWN]       = { SDL_SCANCODE_DOWN,   SDL_SCANCODE_S },
     [ACTION_CONFIRM]    = { SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER },
     [ACTION_BACK]       = { SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE },
+    [ACTION_USE]        = { SDL_SCANCODE_LSHIFT, SDL_SCANCODE_X },
+    [ACTION_SLOT_PREV]  = { SDL_SCANCODE_Q,      SDL_SCANCODE_UNKNOWN },
+    [ACTION_SLOT_NEXT]  = { SDL_SCANCODE_E,      SDL_SCANCODE_UNKNOWN },
 #ifdef NEON_DEV_CHEATS
     /* Only in Debug builds: the preprocessor removes these two lines from
      * Release builds before the compiler even sees them. */
@@ -51,6 +54,10 @@ static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] =
     [ACTION_DOWN]       = { SDL_GAMEPAD_BUTTON_DPAD_DOWN,  SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_CONFIRM]    = { SDL_GAMEPAD_BUTTON_SOUTH,      SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_BACK]       = { SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID },
+    /* Not B (east): B is BACK, which pauses the game. */
+    [ACTION_USE]        = { SDL_GAMEPAD_BUTTON_WEST,       SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_SLOT_PREV]  = { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_SLOT_NEXT]  = { SDL_GAMEPAD_BUTTON_NORTH,      SDL_GAMEPAD_BUTTON_INVALID },
     /* No pad buttons for the dev cheats. These MUST be listed: a missing entry
      * would be zero, and zero is SDL_GAMEPAD_BUTTON_SOUTH (the A button). */
     [ACTION_DEV_LIVES]  = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },

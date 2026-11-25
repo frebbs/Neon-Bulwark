@@ -200,6 +200,36 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 3000, .duration = 0.06f,
           .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
           .filter_start = 0.6f, .filter_end = 0.4f } } },
+    /* M9 stage 2: specials. */
+    [SFX_SPECIAL_USE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 800, .freq_end = 6000, .duration = 0.35f,
+          .attack = 0.05f, .decay_power = 1.2f, .volume = 0.18f,
+          .filter_start = 0.2f, .filter_end = 0.7f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 660, .freq_end = 660, .duration = 0.4f,
+          .attack = 0.002f, .decay_power = 0.7f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 1.335f } } },
+    [SFX_SMART_BOMB] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 2500, .freq_end = 40, .duration = 1.8f,
+          .attack = 0.002f, .decay_power = 1.1f, .volume = 0.7f,
+          .filter_start = 0.9f, .filter_end = 0.04f },
+        { .wave = WAVE_SINE, .freq_start = 120, .freq_end = 25, .duration = 1.4f,
+          .attack = 0.002f, .decay_power = 0.9f, .volume = 0.7f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_SLOWMO] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 900, .freq_end = 90, .duration = 0.9f,
+          .attack = 0.01f, .decay_power = 0.8f, .volume = 0.22f,
+          .filter_start = 0.5f, .filter_end = 0.15f } } },
+    [SFX_SHIELD_BREAK] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 9000, .freq_end = 2500, .duration = 0.3f,
+          .attack = 0.001f, .decay_power = 1.6f, .volume = 0.3f,
+          .filter_start = 0.9f, .filter_end = 0.5f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 1800, .freq_end = 600, .duration = 0.25f,
+          .attack = 0.001f, .decay_power = 1.4f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    [SFX_DENIED] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 140, .freq_end = 130, .duration = 0.12f,
+          .attack = 0.003f, .decay_power = 0.8f, .volume = 0.14f, .duty = 0.5f,
+          .filter_start = 0.3f, .filter_end = 0.3f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -333,6 +363,11 @@ const char *sfx_name(SfxId id)
         [SFX_POWERUP]        = "powerup",
         [SFX_POWER_DOWN]     = "power_down",
         [SFX_PLAYER_LASER]   = "player_laser",
+        [SFX_SPECIAL_USE]    = "special_use",
+        [SFX_SMART_BOMB]     = "smart_bomb",
+        [SFX_SLOWMO]         = "slowmo",
+        [SFX_SHIELD_BREAK]   = "shield_break",
+        [SFX_DENIED]         = "denied",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

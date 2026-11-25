@@ -18,6 +18,9 @@
 /* Where shots leave the ship, relative to its centre. */
 #define PLAYER_MUZZLE_Y (-40.0f)
 
+enum { PLAYER_DRONES = 2 };   /* drones out at once (one each side) */
+#define DRONE_TIME 15.0f      /* seconds the drones stay out */
+
 typedef struct Player {
     Vec2  pos;            /* centre of the ship, in game units */
     Vec2  prev_pos;
@@ -31,6 +34,13 @@ typedef struct Player {
     WeaponType weapon;
     int        weapon_level;   /* 1..WEAPON_MAX_LEVEL */
     float      weapon_time;    /* seconds left; unused for the basic gun */
+
+    /* Active specials (M9 stage 2). Like the weapon, a death (player_init)
+     * takes them away. */
+    bool       shield;         /* a bubble: the next hit pops it instead of killing */
+    float      drone_time;     /* > 0: the two drones are out, seconds left */
+    Vec2       drone_pos[PLAYER_DRONES], drone_prev[PLAYER_DRONES];
+    float      drone_cooldown; /* seconds until the drones fire again */
 } Player;
 
 /* A fresh ship in the middle, with the basic gun. Also used on respawn:
@@ -41,6 +51,9 @@ void player_init(Player *p);
  * (to WEAPON_MAX_LEVEL); a different one replaces it at level 1. Either
  * way the timer is refilled. */
 void player_give_weapon(Player *p, WeaponType weapon);
+
+/* Sends the drones out (or refills their time if they're already out). */
+void player_launch_drones(Player *p);
 
 /* The player READS input (const) and WRITES to the bullet pool (it spawns
  * bullets).
