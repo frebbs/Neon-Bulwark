@@ -1,5 +1,5 @@
 /* =============================================================================
- * states/title.c: the title screen (start, difficulty, settings,
+ * states/title.c: the title screen (start, mode, difficulty, settings,
  * achievements, quit)
 
  * Shown at start-up and after leaving a game. It plays the menu music and
@@ -14,7 +14,11 @@
 #include "render/font.h"
 #include "render/neon.h"
 
-enum { ITEM_START, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_ACHIEVEMENTS, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_START, ITEM_MODE, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_ACHIEVEMENTS, ITEM_QUIT, ITEM_COUNT };
+
+/* How many modes the title offers. Daily comes in a later M8 stage (with its
+ * own "best of the day" scores); until then only Classic and Endless. */
+enum { TITLE_MODES = 2 };
 
 static const Color TITLE_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
@@ -35,6 +39,14 @@ static void change_difficulty(App *app, int delta)
     app_ui_sound(app, SFX_MENU_MOVE);
 }
 
+/* Steps the mode by 'delta', wrapping around the modes on offer. */
+static void change_mode(App *app, int delta)
+{
+    int m = app->save.settings.mode + delta;
+    app->save.settings.mode = (m + TITLE_MODES) % TITLE_MODES;
+    app_ui_sound(app, SFX_MENU_MOVE);
+}
+
 static void title_update(App *app, float dt)
 {
     Menu *m = &app->title_menu;
@@ -44,18 +56,23 @@ static void title_update(App *app, float dt)
         break;
     case MENU_EVENT_LEFT:
         if (m->selected == ITEM_DIFFICULTY) change_difficulty(app, -1);
+        if (m->selected == ITEM_MODE)       change_mode(app, -1);
         break;
     case MENU_EVENT_RIGHT:
         if (m->selected == ITEM_DIFFICULTY) change_difficulty(app, +1);
+        if (m->selected == ITEM_MODE)       change_mode(app, +1);
         break;
     case MENU_EVENT_CONFIRM:
         switch (m->selected) {
         case ITEM_START:
             app_ui_sound(app, SFX_MENU_SELECT);
-            app_save(app);   /* remember the chosen difficulty */
+            app_save(app);   /* remember the chosen mode and difficulty */
             app_start_game(app);
             state_reset(app, STATE_PLAY);
             return;
+        case ITEM_MODE:
+            change_mode(app, +1);
+            break;
         case ITEM_DIFFICULTY:
             change_difficulty(app, +1);
             break;
@@ -101,6 +118,9 @@ static void title_draw(App *app, float alpha)
     font_draw_text(r, "HOLD THE LINE", vec2(cx, 345.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     const Difficulty d = (Difficulty)app->save.settings.difficulty;
+    const GameMode mode = (GameMode)app->save.settings.mode;
+    char mode_text[32];
+    snprintf(mode_text, sizeof mode_text, "< %s >", game_mode_name(mode));
     char diff_text[32];
     snprintf(diff_text, sizeof diff_text, "< %s >", difficulty_profile(d)->name);
 
@@ -111,6 +131,7 @@ static void title_draw(App *app, float alpha)
     /* One view per item, in ITEM_ order. NULL value = a plain centred item. */
     const MenuItemView items[ITEM_COUNT] = {
         [ITEM_START]      = { .label = "START GAME" },
+        [ITEM_MODE]       = { .label = "MODE", .value = mode_text },
         [ITEM_DIFFICULTY] = { .label = "DIFFICULTY", .value = diff_text },
         [ITEM_SETTINGS]   = { .label = "SETTINGS" },
         [ITEM_ACHIEVEMENTS] = { .label = "ACHIEVEMENTS", .value = ach_text },
@@ -118,10 +139,10 @@ static void title_draw(App *app, float alpha)
     };
     menu_draw(&app->title_menu, r, items, 440.0f, 860.0f, app->ui_time);
 
-    char hi_text[48];
-    snprintf(hi_text, sizeof hi_text, "HI SCORE %s  %07d", difficulty_profile(d)->name,
-             app->save.hi_scores[d]);
-    font_draw_text(r, hi_text, vec2(cx, 870.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    char hi_text[64];
+    snprintf(hi_text, sizeof hi_text, "HI SCORE %s %s  %07d", game_mode_name(mode),
+             difficulty_profile(d)->name, app->save.hi_scores[mode][d]);
+    font_draw_text(r, hi_text, vec2(cx, 905.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

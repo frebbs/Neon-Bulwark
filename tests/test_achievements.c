@@ -322,7 +322,8 @@ static void test_bot_session(void)
     static World w;          /* the World is big (particles): static too */
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 2024, DIFFICULTY_NORMAL);
+    GameSetup setup = { .mode = MODE_ENDLESS, .difficulty = DIFFICULTY_NORMAL, .seed = 2024 };
+    world_start(&w, &setup);
     event_bus_dispatch(&bus, &w.events);
 
     int popped = 0;

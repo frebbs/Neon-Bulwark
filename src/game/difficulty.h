@@ -29,6 +29,7 @@ typedef struct DifficultyProfile {
     int   diver_bombs;         /* bombs a Diver may drop on each dive              */
     int   barrier_hp;          /* hits a fresh barrier segment can take            */
     float boss_hp;             /* boss health multiplier (core and turrets)        */
+    float wavegen_budget;      /* generated waves: how much the budget buys (more = tougher enemy mix) */
 } DifficultyProfile;
 
 /* The profile for 'd'. An out-of-range value gets NORMAL, so a corrupted

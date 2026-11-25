@@ -12,8 +12,14 @@
 #include <string.h>
 #include "core/config.h"
 #include "game/world.h"
+#include "core/paths.h"
 
 static int g_failures = 0;
+
+/* The real Classic waves (data/waves/classic.txt), loaded once in main.
+ * 'static' at file level: one copy for the whole program, zeroed at start.
+ * It's about 13 KB, too big to want on the stack in every test. */
+static WaveSet g_classic;
 
 /* Starting lives on Normal, the difficulty most tests use. */
 #define NORMAL_LIVES (difficulty_profile(DIFFICULTY_NORMAL)->lives)
@@ -27,6 +33,28 @@ static int g_failures = 0;
             g_failures++;                                                  \
         }                                                                  \
     } while (0)
+
+/* Starts a Classic game (the mode most tests use). */
+static void start_game_cheats(World *w, Uint64 seed, Difficulty d, bool infinite_lives)
+{
+    GameSetup setup = {
+        .mode = MODE_CLASSIC, .difficulty = d, .seed = seed,
+        .classic = &g_classic, .infinite_lives = infinite_lives,
+    };
+    world_start(w, &setup);
+}
+
+static void start_game(World *w, Uint64 seed, Difficulty d)
+{
+    start_game_cheats(w, seed, d, false);
+}
+
+/* Replaces the current formation with Classic wave 'wave''s. */
+static void spawn_classic(World *w, int wave)
+{
+    const WaveDef *def = wave_set_get(&g_classic, wave);
+    if (def != NULL) formation_spawn(&w->formation, def, wave);
+}
 
 /* Fakes one tick of input: sets the flags directly, as input_update would. */
 static void fake_input(Input *in, bool fire, float move_x)
@@ -56,7 +84,7 @@ static void test_full_session(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 12345, DIFFICULTY_NORMAL);
+    start_game(&w, 12345, DIFFICULTY_NORMAL);
 
     CHECK(w.phase == PHASE_WAVE_INTRO);
     CHECK(w.lives == NORMAL_LIVES);
@@ -150,8 +178,8 @@ static void test_determinism(void)
     Input ia, ib;
     memset(&ia, 0, sizeof ia);
     memset(&ib, 0, sizeof ib);
-    world_init(&a, 777, DIFFICULTY_NORMAL);
-    world_init(&b, 777, DIFFICULTY_NORMAL);
+    start_game(&a, 777, DIFFICULTY_NORMAL);
+    start_game(&b, 777, DIFFICULTY_NORMAL);
 
     for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 120; t++) {
         bot_input(&ia, t);
@@ -228,7 +256,7 @@ static void test_fire_needs_presses(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 1, DIFFICULTY_NORMAL);
+    start_game(&w, 1, DIFFICULTY_NORMAL);
 
     /* Skip the wave intro (firing isn't allowed during it). */
     while (w.phase == PHASE_WAVE_INTRO) {
@@ -256,8 +284,8 @@ static void test_juice(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 99, DIFFICULTY_NORMAL);
-    /* world_init reports the new game and wave 1. */
+    start_game(&w, 99, DIFFICULTY_NORMAL);
+    /* world_start reports the new game and wave 1. */
     CHECK(w.events.count == 2);
     CHECK(w.events.items[0].type == EVT_GAME_STARTED);
     CHECK(w.events.items[1].type == EVT_WAVE_STARTED && w.events.items[1].wave == 1);
@@ -304,7 +332,7 @@ static void test_difficulty(void)
         World w;
         Input in;
         memset(&in, 0, sizeof in);
-        world_init(&w, 4242, (Difficulty)d);
+        start_game(&w, 4242, (Difficulty)d);
         CHECK(w.lives == p->lives);
         CHECK(w.difficulty == (Difficulty)d);
         for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 120; t++) {   /* 2 minutes */
@@ -358,16 +386,14 @@ static void test_new_enemies(void)
     Input in;
     memset(&in, 0, sizeof in);
 
-    /* Wave layouts introduce one new type each. */
-    EnemyType rows[FORMATION_ROWS];
-    formation_wave_rows(2, rows);
-    CHECK(rows[1] == ENEMY_DIVER);
-    formation_wave_rows(100, rows);   /* far past the table: still valid types */
-    for (int r = 0; r < FORMATION_ROWS; r++) CHECK(rows[r] >= 0 && rows[r] < ENEMY_TYPE_COUNT);
+    /* The Classic waves introduce one new type each. */
+    CHECK(wave_set_get(&g_classic, 2)->cells[1][0] == ENEMY_DIVER);
+    const WaveDef *far = wave_set_get(&g_classic, 100);   /* far past the list: still a real wave */
+    CHECK(far != NULL && (far->kind == WAVE_BOSS || wave_enemy_count(far) > 0));
 
     /* Shielded: survives two hits (reported as damage), dies on the third. */
-    world_init(&w, 5, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 3);   /* wave 3's layout: a Shielded row on top */
+    start_game(&w, 5, DIFFICULTY_NORMAL);
+    spawn_classic(&w, 3);   /* wave 3's layout: a Shielded row on top */
     skip_intro(&w, &in);
     w.dive_timer = 1000.0f;             /* keep the Divers home for this test */
     w.enemy_fire_timer = 1000.0f;
@@ -392,8 +418,8 @@ static void test_new_enemies(void)
     }
 
     /* Splitter: dies into two Splitlings, which fall and fizzle at the ground. */
-    world_init(&w, 6, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 5);     /* wave 5: Splitters (wave 4 is the first boss) */
+    start_game(&w, 6, DIFFICULTY_NORMAL);
+    spawn_classic(&w, 5);     /* wave 5: Splitters (wave 4 is the first boss) */
     w.formation.base_speed = 0.0f;       /* hold still so the test is simple */
     skip_intro(&w, &in);
     w.dive_timer = 1000.0f;
@@ -419,8 +445,8 @@ static void test_new_enemies(void)
     }
 
     /* Diver: leaves the formation, and comes back to its slot. */
-    world_init(&w, 7, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 2);
+    start_game(&w, 7, DIFFICULTY_NORMAL);
+    spawn_classic(&w, 2);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.player.invuln_timer = 1000.0f;     /* the dive mustn't end in a collision */
@@ -443,8 +469,8 @@ static void test_new_enemies(void)
     }
 
     /* Gunner: fires spread / aimed shots (some with sideways speed). */
-    world_init(&w, 8, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 7);     /* wave 7: Gunners in the top row */
+    start_game(&w, 8, DIFFICULTY_NORMAL);
+    spawn_classic(&w, 7);     /* wave 7: Gunners in the top row */
     for (int i = FORMATION_COLS; i < FORMATION_MAX; i++) {
         formation_kill(&w.formation, &w.formation.enemies[i]);   /* only the Gunners left */
     }
@@ -474,9 +500,9 @@ static void test_late_waves(void)
     Input in;
     memset(&in, 0, sizeof in);
     for (int wave = 2; wave <= 9; wave++) {
-        world_init(&w, (Uint64)wave * 31, DIFFICULTY_HARD);
+        start_game(&w, (Uint64)wave * 31, DIFFICULTY_HARD);
         w.wave = wave;
-        formation_spawn(&w.formation, wave);
+        spawn_classic(&w, wave);
         int divers_seen = 0;
         for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 60; t++) {
             int alive_before = w.formation.alive_count;
@@ -525,7 +551,7 @@ static void test_hazards(void)
     const Color white = { 1.0f, 1.0f, 1.0f, 1.0f };
 
     /* A blast just beside the ship kills it, reported as cause 2. */
-    world_init(&w, 5, DIFFICULTY_NORMAL);
+    start_game(&w, 5, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     w.player.invuln_timer = 0.0f;
     int lives = w.lives;
@@ -540,7 +566,7 @@ static void test_hazards(void)
     CHECK(w.lives == lives - 1);
 
     /* A blast far away never reaches the ship. */
-    world_init(&w, 5, DIFFICULTY_NORMAL);
+    start_game(&w, 5, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     hazards_add_blast(&w.hazards, vec2(w.player.pos.x + 400.0f, w.player.pos.y + 30.0f), 85.0f, white);
     for (int t = 0; t < 60; t++) {
@@ -551,7 +577,7 @@ static void test_hazards(void)
     CHECK(hazards_blast_count(&w.hazards) == 0);   /* it faded away */
 
     /* A bomb far from the ship lands and goes off (value 1), harmlessly. */
-    world_init(&w, 6, DIFFICULTY_NORMAL);
+    start_game(&w, 6, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     /* 576 = the gap between the first two barriers (at 384 and 768), and
      * far from the ship, which starts in the middle (960). */
@@ -569,7 +595,7 @@ static void test_hazards(void)
 
     /* A bomb hanging above the ship is shot down: EVT_BOMB_SHOT, no blast.
      * The invaders hold fire, so no enemy shot can cause a real SHOT_CLASH. */
-    world_init(&w, 7, DIFFICULTY_NORMAL);
+    start_game(&w, 7, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
@@ -589,7 +615,7 @@ static void test_hazards(void)
 
     /* A Splitling that reaches the ground explodes (EVT_BLAST value 0) in the
      * same tick as it escapes. */
-    world_init(&w, 8, DIFFICULTY_NORMAL);
+    start_game(&w, 8, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     Enemy *parts[2];
     CHECK(formation_split(&w.formation, vec2(far_x, w.player.pos.y - 150.0f), parts) == 2);
@@ -607,7 +633,7 @@ static void test_hazards(void)
 
     /* Blast pool full: a landing Splitling makes no blast at all, so no
      * blast event (no sound, no flash) either. It still leaves play. */
-    world_init(&w, 9, DIFFICULTY_NORMAL);
+    start_game(&w, 9, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     for (int i = 0; i < BLAST_MAX; i++) {
         CHECK(hazards_add_blast(&w.hazards, vec2(60.0f, w.player.pos.y + 60.0f), 5.0f, white) != NULL);
@@ -626,7 +652,7 @@ static void test_hazards(void)
 
     /* Invasion game over: a bomb in the air must not hang frozen behind
      * the GAME OVER banner. */
-    world_init(&w, 10, DIFFICULTY_NORMAL);
+    start_game(&w, 10, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     hazards_drop_bomb(&w.hazards, vec2(576.0f, 300.0f), vec2(0.0f, 50.0f), 100.0f);
     hazards_add_blast(&w.hazards, vec2(1500.0f, 1030.0f), 50.0f, white);
@@ -666,7 +692,7 @@ static void test_barriers(void)
     static World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 11, DIFFICULTY_NORMAL);
+    start_game(&w, 11, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     const int fresh = 4 * (5 + 7 + 4);   /* the SHAPE rows in barrier.c, x 4 walls */
     CHECK(barriers_alive_count(&w.barriers) == fresh);
@@ -695,7 +721,7 @@ static void test_barriers(void)
     CHECK(barriers_alive_count(&w.barriers) == fresh - 1);
 
     /* An enemy shot from above hits the second wall (x 768). */
-    world_init(&w, 12, DIFFICULTY_NORMAL);
+    start_game(&w, 12, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     bullet_pool_clear(&w.enemy_bullets);
     bullet_spawn(&w.enemy_bullets, vec2(768.0f, 700.0f), vec2(0.0f, 600.0f));
@@ -751,7 +777,7 @@ static void test_barriers(void)
 
     /* A diving Diver that flies into a wall crashes too, but isn't destroyed:
      * it goes back to its slot, so crashing can't thin out the wave. */
-    formation_spawn(&w.formation, 2);    /* wave 2's layout has Divers */
+    spawn_classic(&w, 2);    /* wave 2's layout has Divers */
     Enemy *diver = formation_launch_diver(&w.formation, &w.rng, 384.0f);
     if (diver != NULL) {
         /* Put it just above the first wall (x 384), falling. */
@@ -790,7 +816,7 @@ static void test_barriers(void)
 
     /* PROTECTION: an enemy shot falling straight at the ship is stopped by
      * the wall in between. The ship is unhurt and the shot is gone. */
-    world_init(&w, 13, DIFFICULTY_NORMAL);
+    start_game(&w, 13, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
@@ -835,8 +861,8 @@ static void test_barriers(void)
 
     /* A diving Diver that rams the ship crashes: one life lost, but the
      * Diver isn't killed and flies back to its slot. */
-    world_init(&w, 14, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 2);
+    start_game(&w, 14, DIFFICULTY_NORMAL);
+    spawn_classic(&w, 2);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
@@ -869,7 +895,7 @@ static void test_barriers(void)
 
     /* The marching formation wipes out the walls it reaches and carries on:
      * segments are lost, but no enemy is lost or crashes. */
-    world_init(&w, 15, DIFFICULTY_NORMAL);
+    start_game(&w, 15, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
@@ -893,7 +919,7 @@ static void test_barriers(void)
     CHECK(!any_crash);
 
     /* A REAL wave clear (not the skip cheat) rebuilds damaged walls. */
-    world_init(&w, 16, DIFFICULTY_NORMAL);
+    start_game(&w, 16, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     barriers_erase_circle(&w.barriers, vec2(384.0f, WORLD_BARRIER_Y), 60.0f);
     CHECK(barriers_alive_count(&w.barriers) < fresh);
@@ -922,7 +948,7 @@ static void test_barriers(void)
 /* Starts a game and jumps to wave 4 (the first boss), past the intro. */
 static void go_to_first_boss(World *w, Input *in, Difficulty d, Uint64 seed)
 {
-    world_init(w, seed, d);
+    start_game(w, seed, d);
     for (int i = 0; i < 3; i++) world_cheat_skip_wave(w);
     skip_intro(w, in);
 }
@@ -968,17 +994,15 @@ static void test_boss(void)
     Input in;
     memset(&in, 0, sizeof in);
 
-    /* Which waves have a boss, and the layout table skipping them. */
-    CHECK(formation_is_boss_wave(4) && formation_is_boss_wave(8) && formation_is_boss_wave(12));
-    CHECK(!formation_is_boss_wave(1) && !formation_is_boss_wave(5) && !formation_is_boss_wave(0));
-    EnemyType rows[FORMATION_ROWS];
-    formation_wave_rows(5, rows);
-    CHECK(rows[1] == ENEMY_SPLITTER);           /* the Splitters moved from wave 4 to 5 */
-    formation_wave_rows(6, rows);
-    CHECK(rows[1] == ENEMY_GUNNER);             /* and the Gunners to 6 */
+    /* Which Classic waves have a boss (4, 8, 12, and 16 after the loop). */
+    for (int wave = 1; wave <= 20; wave++) {
+        CHECK((wave_set_get(&g_classic, wave)->kind == WAVE_BOSS) == (wave % 4 == 0));
+    }
+    CHECK(wave_set_get(&g_classic, 5)->cells[1][0] == ENEMY_SPLITTER);   /* Splitters on wave 5 */
+    CHECK(wave_set_get(&g_classic, 6)->cells[1][0] == ENEMY_GUNNER);     /* Gunners on wave 6 */
 
     /* Wave 4: no formation, a boss flying in, music cue event. */
-    world_init(&w, 21, DIFFICULTY_NORMAL);
+    start_game(&w, 21, DIFFICULTY_NORMAL);
     world_cheat_skip_wave(&w);
     world_cheat_skip_wave(&w);
     CHECK(!boss_active(&w.boss));               /* wave 3: none */
@@ -1095,7 +1119,7 @@ static void test_boss(void)
     CHECK(defeat_boss_flawless(&w, &in) == 0);
 
     /* Health grows with each boss and with the difficulty. */
-    world_init(&w, 22, DIFFICULTY_NORMAL);
+    start_game(&w, 22, DIFFICULTY_NORMAL);
     for (int i = 0; i < 7; i++) world_cheat_skip_wave(&w);
     CHECK(w.wave == 8 && w.boss.tier == 2);
     int tier2 = w.boss.max_hp;
@@ -1146,7 +1170,7 @@ static void test_boss(void)
 
     /* The third boss (wave 12) keeps the full pattern: with the ship far to
      * the side, it does shoot well sideways (more than 45 degrees). */
-    world_init(&w, 25, DIFFICULTY_NORMAL);
+    start_game(&w, 25, DIFFICULTY_NORMAL);
     for (int i = 0; i < 11; i++) world_cheat_skip_wave(&w);
     skip_intro(&w, &in);
     CHECK(w.wave == 12 && w.boss.tier == 3);
@@ -1184,7 +1208,7 @@ static void test_cheats(void)
 {
     World w;
     Input in = {0};
-    world_init(&w, 99, DIFFICULTY_HARD);
+    start_game(&w, 99, DIFFICULTY_HARD);
     w.hi_score = 5000;
     CHECK(!w.cheated);
 
@@ -1241,20 +1265,20 @@ static void test_cheats(void)
     world_cheat_set_infinite_lives(&w, false);
     CHECK(w.cheated);
     /* ...but a fresh game is clean again. */
-    world_init(&w, 99, DIFFICULTY_HARD);
+    start_game(&w, 99, DIFFICULTY_HARD);
     CHECK(!w.cheated);
     CHECK(!w.cheat_infinite_lives);
 
     /* A game created with the cheat already on is cheated from its very
      * first events ("game started", "wave 1"), which the App dispatches
-     * straight after world_init. */
-    world_init_with_cheats(&w, 99, DIFFICULTY_HARD, true);
+     * straight after world_start. */
+    start_game_cheats(&w, 99, DIFFICULTY_HARD, true);
     CHECK(w.cheated && w.cheat_infinite_lives);
     CHECK(w.events.count >= 2);
     for (int i = 0; i < w.events.count; i++) {
         CHECK(w.events.items[i].cheated);
     }
-    world_init_with_cheats(&w, 99, DIFFICULTY_HARD, false);
+    start_game_cheats(&w, 99, DIFFICULTY_HARD, false);
     for (int i = 0; i < w.events.count; i++) {
         CHECK(!w.events.items[i].cheated);
     }
@@ -1263,6 +1287,11 @@ static void test_cheats(void)
 int main(void)
 {
     printf("test_world\n");
+    char path[1024];
+    if (!asset_path(path, sizeof path, "data/waves/classic.txt") || !wave_set_load(&g_classic, path)) {
+        printf("can't load the Classic waves\n");
+        return 1;
+    }
     test_bullet_pool();
     test_particle_pool();
     test_full_session();

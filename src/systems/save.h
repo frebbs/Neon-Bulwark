@@ -22,11 +22,13 @@
 #include <stdbool.h>
 #include <stddef.h>   /* size_t */
 #include "game/difficulty.h"
+#include "game/mode.h"
 
 /* Player-adjustable settings. Plain ints and bools: the App turns them
  * into renderer/audio/world values (see app_apply_settings). */
 typedef struct Settings {
     int  difficulty;      /* a Difficulty value */
+    int  mode;            /* a GameMode value: the mode START GAME plays */
     bool sprites;         /* true: generated sprites, false: vector graphics */
     bool background;      /* nebula background on/off */
     bool bloom;
@@ -44,7 +46,9 @@ enum {
 
 typedef struct SaveData {
     Settings settings;
-    int      hi_scores[DIFFICULTY_COUNT];   /* best score per difficulty */
+    /* Best score per mode and difficulty: hi_scores[mode][difficulty].
+     * A 2D array: MODE_COUNT rows of DIFFICULTY_COUNT ints, one block. */
+    int      hi_scores[MODE_COUNT][DIFFICULTY_COUNT];
 } SaveData;
 
 /* Fills 'data' with the default settings and zero hi-scores. */

@@ -43,8 +43,10 @@ A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is ne
 even points scored before the cheat was switched on. Nothing that happens after the cheat is
 switched on counts towards achievements; achievements earned before it are kept.
 
-The game opens on the title screen (start, difficulty, settings, achievements, quit). Losing
-window focus pauses the game. Settings and the hi-score per difficulty are saved to
+The game opens on the title screen (start, mode, difficulty, settings, achievements, quit).
+Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
+(edit it and rebuild to change them); **Endless** plays generated waves, different every game.
+Losing window focus pauses the game. Settings and the hi-score per mode and difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to
 `achievements.cfg` in the same folder (readable text files; delete them to reset).
 

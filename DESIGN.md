@@ -166,7 +166,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 5 ✅ | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 ✅ | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
 | 7 ✅ | **Variety** | More enemy types, destructible cover, first boss. |
-| 8 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. |
+| 8 🔨 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. Stage 1 (wave data + generator + Endless) built. |
 | 9 | **Power-ups and upgrades** | Power-up modules, roguelite picks. |
 | 10 | **Co-op, adaptive music, polish** | ... |
 | - | Shipping | AppImage/Flatpak/Steam Deck. Discussed later. |
@@ -192,6 +192,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Barriers (M7 stage 2): four segmented neon walls, rebuilt every wave, toughness set per difficulty; both sides' shots wear them down, bombs blow chunks out, invaders erase them.
 - Boss (M7 stage 3): the Core Warden on every 4th wave: armoured hull, two destructible turrets, a core weak spot, three phases (fans; + bombs and Splitlings; + a telegraphed laser), health bar, its own music (dark_136). The formation layouts skip boss waves.
 - Dev cheats (M7): infinite lives (F9) and wave skip (F10) in Debug builds only, so later waves and the boss can be playtested. Cheated games never count for the hi-score or achievements.
+- Procedural waves (M8): three modes, **Classic** (the hand-made waves, now data in `data/waves/classic.txt`), **Endless** (generated, a new seed every game) and **Daily** (generated, seeded by the date, same run for everyone that day, any difficulty with a daily best per difficulty). The generator varies the **enemy mix** (a budget that grows with the wave and difficulty buys enemy types), **formation shapes**, **wave modifiers** and **boss variations**. Hi-scores become a **top-10 table with initials** per mode and difficulty, with a hi-score screen. Built in stages: (1) WaveDef + Classic data file + generator (mix and shapes) + Endless on the title; (2) wave modifiers and boss variations; (3) Daily + top-10 tables with initials.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions

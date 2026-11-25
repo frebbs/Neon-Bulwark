@@ -1,0 +1,88 @@
+# Neon Invaders: the Classic waves (hand-made). Read by src/game/wave.c.
+#
+# One [wave N] section per wave, numbered from 1 with no gaps.
+#   row = ...      5 rows, top row first, 10 letters each ('.' = empty cell)
+#   boss = warden  a boss fight instead of a formation
+# Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner
+# After the last wave, the waves from [loop] "from" onwards repeat forever.
+#
+# Each new enemy type gets a wave of its own to be introduced.
+
+[wave 1]
+row = SSSSSSSSSS
+row = HHHHHHHHHH
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 2]
+# Divers
+row = SSSSSSSSSS
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 3]
+# Shielded
+row = OOOOOOOOOO
+row = HHHHHHHHHH
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+row = RRRRRRRRRR
+
+[wave 4]
+boss = warden
+
+[wave 5]
+# Splitters
+row = SSSSSSSSSS
+row = XXXXXXXXXX
+row = HHHHHHHHHH
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 6]
+# Gunners
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+
+[wave 7]
+row = GGGGGGGGGG
+row = OOOOOOOOOO
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 8]
+boss = warden
+
+[wave 9]
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = DDDDDDDDDD
+
+[wave 10]
+row = OOOOOOOOOO
+row = GGGGGGGGGG
+row = DDDDDDDDDD
+row = HHHHHHHHHH
+row = RRRRRRRRRR
+
+[wave 11]
+row = GGGGGGGGGG
+row = OOOOOOOOOO
+row = XXXXXXXXXX
+row = DDDDDDDDDD
+row = RRRRRRRRRR
+
+[wave 12]
+boss = warden
+
+[loop]
+from = 9

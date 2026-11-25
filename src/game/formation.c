@@ -3,6 +3,7 @@
  * ============================================================================= */
 
 #include "game/formation.h"
+#include "game/wave.h"   /* the full WaveDef */
 
 #include <string.h>
 #include "core/config.h"
@@ -27,23 +28,6 @@
 
 #define HIT_FLASH_TIME    0.18f
 
-/* Row layouts, top row first, one per FORMATION wave (boss waves don't use
- * one: see formation_is_boss_wave). A table like this ("data, not code")
- * makes it easy to change waves without touching any logic. Each new enemy
- * type gets a wave of its own to be introduced; after the last entry the
- * final three repeat. M8 replaces this with the wave generator. The comments
- * give the game wave each layout appears on (wave 4 is the first boss). */
-static const EnemyType WAVE_LAYOUTS[][FORMATION_ROWS] = {
-    { ENEMY_SHARD,    ENEMY_HEX,      ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 1 */
-    { ENEMY_SHARD,    ENEMY_DIVER,    ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 2: Divers */
-    { ENEMY_SHIELDED, ENEMY_HEX,      ENEMY_DIVER,    ENEMY_RAY,   ENEMY_RAY },   /* wave 3: Shielded */
-    { ENEMY_SHARD,    ENEMY_SPLITTER, ENEMY_HEX,      ENEMY_DIVER, ENEMY_RAY },   /* wave 5: Splitters */
-    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_DIVER,    ENEMY_HEX,   ENEMY_RAY },   /* wave 6: Gunners */
-    { ENEMY_GUNNER,   ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_RAY },   /* wave 7 */
-    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_DIVER }, /* wave 9, then repeating */
-};
-enum { LAYOUT_COUNT = sizeof WAVE_LAYOUTS / sizeof WAVE_LAYOUTS[0], LAYOUT_REPEAT = 3 };
-
 static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
     [ENEMY_RAY]       = { 0.35f, 1.0f, 0.45f, 1.0f },   /* neon green   */
     [ENEMY_HEX]       = { 1.0f, 0.75f, 0.15f, 1.0f },   /* neon amber   */
@@ -56,28 +40,6 @@ static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
 };
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
 
-bool formation_is_boss_wave(int wave)
-{
-    return wave > 0 && wave % BOSS_WAVE_EVERY == 0;
-}
-
-void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS])
-{
-    /* Count only the formation waves: subtract the boss waves before this
-     * one. Integer division rounds down: wave 5 -> 5 - 1 = 4th layout. */
-    int i = wave - wave / BOSS_WAVE_EVERY - 1;
-    if (i < 0) i = 0;
-    if (i >= LAYOUT_COUNT) {
-        /* Cycle through the last LAYOUT_REPEAT layouts. */
-        i = LAYOUT_COUNT - LAYOUT_REPEAT + (i - LAYOUT_COUNT) % LAYOUT_REPEAT;
-    }
-    /* 'rows' is really a pointer to the caller's array (an array parameter
-     * always "decays" to a pointer), so this fills the caller's array. */
-    for (int r = 0; r < FORMATION_ROWS; r++) {
-        rows[r] = WAVE_LAYOUTS[i][r];
-    }
-}
-
 void formation_clear(Formation *f)
 {
     memset(f, 0, sizeof *f);   /* every slot dead, alive_count 0 */
@@ -87,25 +49,29 @@ void formation_clear(Formation *f)
     f->prev_origin = f->origin;
 }
 
-void formation_spawn(Formation *f, int wave)
+void formation_spawn(Formation *f, const WaveDef *def, int wave)
 {
-    memset(f, 0, sizeof *f);   /* also marks every spare slot dead */
+    memset(f, 0, sizeof *f);   /* also marks every slot dead */
     f->dive_scale = 1.0f;
 
-    EnemyType rows[FORMATION_ROWS];
-    formation_wave_rows(wave, rows);
     for (int row = 0; row < FORMATION_ROWS; row++) {
         for (int col = 0; col < FORMATION_COLS; col++) {
+            EnemyType type = def->cells[row][col];
+            /* Empty cells (and anything that isn't a grid enemy) stay dead.
+             * Every slot keeps its position, so a shape is just a grid
+             * with holes in it. */
+            if (type < 0 || type >= ENEMY_TYPE_COUNT || type == ENEMY_SPLITLING) continue;
             /* 2D grid stored in a 1D array: row-major index. */
             Enemy *e = &f->enemies[row * FORMATION_COLS + col];
             e->local = vec2((float)col * CELL_W, (float)row * CELL_H);
-            e->type  = rows[row];
+            e->type  = type;
             e->state = ENEMY_IN_FORMATION;
             e->hp    = enemy_max_hp(e->type);
             e->alive = true;
+            f->alive_count++;
         }
     }
-    f->alive_count = FORMATION_MAX;
+    f->grid_count = f->alive_count;
 
     /* Centre the grid horizontally. Later waves start a little lower (up to
      * 4 rows of extra descent), which adds pressure. */
@@ -217,8 +183,10 @@ void formation_update(Formation *f, float dt, bool moving)
         return;
     }
 
-    /* Fewer enemies = faster. With 1 left it moves at 3.5x base speed. */
-    float killed_fraction = 1.0f - (float)grid_alive / (float)FORMATION_MAX;
+    /* Fewer enemies = faster. With 1 left it moves at 3.5x base speed.
+     * Measured against the wave's own starting count, so a small shape
+     * starts at the normal speed too. */
+    float killed_fraction = 1.0f - (float)grid_alive / (float)SDL_max(f->grid_count, 1);
     float speed = f->base_speed * (1.0f + 2.5f * killed_fraction);
     f->origin.x += f->direction * speed * dt;
 

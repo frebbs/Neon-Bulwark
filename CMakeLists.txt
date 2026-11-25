@@ -62,6 +62,8 @@ add_library(neon_core STATIC
         src/game/hazard.c
         src/game/barrier.c
         src/game/boss.c
+        src/game/wave.c
+        src/game/wavegen.c
         src/core/paths.c
         src/systems/kvfile.c
         src/systems/save.c
@@ -114,8 +116,12 @@ add_executable(test_achievements tests/test_achievements.c src/core/sanitizer_su
 target_link_libraries(test_achievements PRIVATE neon_core)
 add_test(NAME achievements COMMAND test_achievements)
 
+add_executable(test_wavegen tests/test_wavegen.c src/core/sanitizer_suppressions.c)
+target_link_libraries(test_wavegen PRIVATE neon_core)
+add_test(NAME wavegen COMMAND test_wavegen)
+
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements)
+set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements test_wavegen)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
@@ -176,6 +182,7 @@ add_custom_target(neon_assets ${NEON_ASSET_COPY_COMMANDS}
 add_dependencies(neon_invaders neon_assets)
 add_dependencies(test_audio neon_assets)   # the audio test loads the music files
 add_dependencies(test_achievements neon_assets)   # checks the real data/achievements.txt
+add_dependencies(test_world neon_assets)          # plays the real data/waves/classic.txt
 
 # --- Warnings: treat the compiler as a teacher -------------------------------
 # These flags make the compiler point out suspicious code: unused variables,

@@ -41,6 +41,8 @@ typedef struct App {
     Renderer       renderer;
     Input          input;
     World          world;
+    WaveSet        classic_waves;   /* data/waves/classic.txt; empty if it couldn't be read
+                                     * (Classic then plays generated waves). The World borrows it. */
     Art            art;      /* generated sprites/background (GPU textures) */
     Audio          audio;    /* sound mixer; silent if no audio device */
     bool           running;  /* the main loop keeps going while this is true */
@@ -105,7 +107,7 @@ void app_apply_settings(App *app);
 /* Writes app->save to disk (does nothing without a save path). */
 void app_save(App *app);
 
-/* Starts a new game on the difficulty in the settings. */
+/* Starts a new game in the mode and on the difficulty in the settings. */
 void app_start_game(App *app);
 
 /* Stores a new hi-score for the current difficulty, and writes the

@@ -11,6 +11,7 @@
 
 #include <string.h>
 #include "core/config.h"
+#include "game/wavegen.h"
 
 #define WAVE_INTRO_TIME     1.8f
 #define PLAYER_DEAD_TIME    1.6f
@@ -113,27 +114,43 @@ static void spawn_formation(World *w)
 {
     bullet_pool_clear(&w->enemy_bullets);
     hazards_clear(&w->hazards);
-    formation_spawn(&w->formation, w->wave);
+    formation_spawn(&w->formation, &w->wave_def, w->wave);
     w->formation.base_speed *= profile(w)->enemy_speed;
     w->formation.dive_scale  = profile(w)->enemy_speed;
     w->enemy_fire_timer = 1.0f;
     w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
 }
 
-/* A boss wave: no formation, the Core Warden instead. Its health grows by
- * 60% of the first boss's for every boss after it, times the difficulty. */
+/* A boss wave: no formation, the Core Warden instead. Its tier counts the
+ * bosses met this game (1, 2, 3...). Its health grows by 60% of the first
+ * boss's for every boss after it, times the difficulty. */
 static void start_boss(World *w)
 {
     bullet_pool_clear(&w->enemy_bullets);
     hazards_clear(&w->hazards);
     formation_clear(&w->formation);
     w->formation.dive_scale = profile(w)->enemy_speed;   /* the Splitlings it releases */
-    int   tier  = w->wave / BOSS_WAVE_EVERY;
+    int   tier  = ++w->bosses_met;   /* add one, then use the new value */
     float scale = (1.0f + 0.6f * (float)(tier - 1)) * profile(w)->boss_hp;
     int   core_hp   = (int)(BOSS_CORE_HP * scale + 0.5f);
     int   turret_hp = (int)(BOSS_TURRET_HP * (1.0f + 0.25f * (float)(tier - 1)) * profile(w)->boss_hp + 0.5f);
     boss_spawn(&w->boss, tier, core_hp, turret_hp);
     emit(w, EVT_BOSS_APPEARED, tier, CENTER_X);
+}
+
+/* Fills w->wave_def with the current wave: from the Classic list in Classic
+ * mode, otherwise (or if there is no Classic list) from the generator. */
+static void load_wave_def(World *w)
+{
+    const WaveDef *def = NULL;
+    if (w->mode == MODE_CLASSIC && w->classic != NULL) {
+        def = wave_set_get(w->classic, w->wave);   /* NULL if the set is empty */
+    }
+    if (def != NULL) {
+        w->wave_def = *def;   /* copy the whole struct out of the set */
+    } else {
+        wavegen_build(&w->wave_def, w->wave_seed, w->wave, w->difficulty);
+    }
 }
 
 static void start_wave(World *w)
@@ -143,7 +160,8 @@ static void start_wave(World *w)
     w->wave_shots_missed = 0;
     bullet_pool_clear(&w->player_bullets);
     memset(&w->boss, 0, sizeof w->boss);   /* BOSS_NONE */
-    if (formation_is_boss_wave(w->wave)) {
+    load_wave_def(w);
+    if (w->wave_def.kind == WAVE_BOSS) {
         start_boss(w);
     } else {
         spawn_formation(w);
@@ -158,6 +176,23 @@ static void start_new_game(World *w)
     w->score = 0;
     w->lives = profile(w)->lives;
     w->wave  = 0;            /* start_wave() bumps this to 1 */
+    w->bosses_met = 0;
+    if (w->mode == MODE_DAILY) {
+        /* Every Daily attempt is the same run: same waves AND the same
+         * random choices (as long as the player does the same things). */
+        rng_seed(&w->rng, w->run_seed, 1);
+        w->wave_seed = w->run_seed;
+    } else {
+        /* A fresh generator seed for every game, taken from the gameplay
+         * RNG (itself seeded by world_start, so tests stay repeatable).
+         * Two 32-bit draws glued into 64 bits: the first is shifted up
+         * into the top half, then OR-ed with the second. Two separate
+         * statements on purpose: in 'f() << 32 | f()' C doesn't say which
+         * call runs first, so two compilers could build different seeds. */
+        Uint64 high = rng_u32(&w->rng);
+        Uint64 low  = rng_u32(&w->rng);
+        w->wave_seed = (high << 32) | low;
+    }
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
@@ -177,23 +212,22 @@ static void add_score(World *w, int points)
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
 }
 
-void world_init(World *w, Uint64 seed, Difficulty difficulty)
-{
-    world_init_with_cheats(w, seed, difficulty, false);
-}
-
-void world_init_with_cheats(World *w, Uint64 seed, Difficulty difficulty, bool infinite_lives)
+void world_start(World *w, const GameSetup *setup)
 {
     memset(w, 0, sizeof *w);
-    /* Store a valid value even if 'difficulty' was out of range. */
+    /* Store valid values even if the setup's were out of range. */
+    Difficulty difficulty = setup->difficulty;
     w->difficulty = (difficulty >= 0 && difficulty < DIFFICULTY_COUNT) ? difficulty : DIFFICULTY_NORMAL;
+    w->mode       = (setup->mode >= 0 && setup->mode < MODE_COUNT) ? setup->mode : MODE_CLASSIC;
+    w->run_seed   = setup->seed;
+    w->classic    = setup->classic;
     w->shake_strength = 1.0f;
-    rng_seed(&w->rng, seed, 1);
-    particles_init(&w->particles, seed);
+    rng_seed(&w->rng, setup->seed, 1);
+    particles_init(&w->particles, setup->seed);
     /* The cheat switch must be set BEFORE start_new_game: that's where the
      * "game started" and "wave 1" events are emitted, and each event copies
      * w->cheated at that moment. Set afterwards, they'd say "not cheated". */
-    w->cheat_infinite_lives = infinite_lives;
+    w->cheat_infinite_lives = setup->infinite_lives;
     start_new_game(w);
 }
 

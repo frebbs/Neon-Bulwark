@@ -85,12 +85,20 @@ typedef struct Formation {
     float direction;        /* +1 moving right, -1 moving left */
     float drop_remaining;   /* units still to descend before moving sideways again */
     float base_speed;       /* sideways speed for this wave, before the "fewer enemies" boost */
+    int   grid_count;       /* enemies the grid started the wave with (shapes can have fewer than FORMATION_MAX) */
     float anim_time;
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
 } Formation;
 
-/* Fills the formation with a fresh grid for wave number 'wave' (1, 2, 3...). */
-void formation_spawn(Formation *f, int wave);
+/* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
+ * to use POINTERS to it here. The full definition is in game/wave.h, which
+ * includes this file, so including it back here would go round in a circle. */
+struct WaveDef;
+
+/* Fills the formation with a fresh grid from a formation wave's cells
+ * (empty cells stay empty, so shapes keep their holes). 'wave' (1, 2, 3...)
+ * sets how fast it moves and how low it starts. 'def' is only read. */
+void formation_spawn(Formation *f, const struct WaveDef *def, int wave);
 
 /* 'moving' false = the grid stays put (intro, player death) but still
  * animates; divers then fly back to their slots. Enemies out of formation
@@ -132,16 +140,6 @@ int  formation_split(Formation *f, Vec2 pos, Enemy *out[2]);
 /* The y coordinate of the bottom edge of the lowest enemy IN FORMATION
  * (very negative if there is none). Divers don't count: they come back. */
 float formation_lowest_y(const Formation *f);
-
-/* Which layout of enemy types a wave uses, top row first (a table in code
- * until the wave generator of M8). Writes FORMATION_ROWS types into 'rows'. */
-void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS]);
-
-/* Every BOSS_WAVE_EVERY-th wave (4, 8, 12...) is a boss fight with no
- * formation. The layout table counts only the formation waves, so wave 5
- * gets the 4th layout, wave 6 the 5th and so on: nothing is skipped. */
-enum { BOSS_WAVE_EVERY = 4 };
-bool formation_is_boss_wave(int wave);
 
 /* An empty formation (a boss wave): no grid enemies, spare slots free for
  * the Splitlings the boss releases. */
