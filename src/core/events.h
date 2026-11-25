@@ -33,7 +33,7 @@ typedef enum EventType {
     EVT_WAVE_CLEARED,    /* every enemy of wave 'wave' destroyed; see flawless/perfect */
     EVT_SHOT_FIRED,      /* the player fired */
     EVT_SHOT_MISSED,     /* a player shot left the top of the screen */
-    EVT_ENEMY_FIRED,     /* an enemy fired */
+    EVT_ENEMY_FIRED,     /* an enemy fired; value = its EnemyType, or ENEMY_TYPE_COUNT for the boss */
     EVT_ENEMY_KILLED,    /* value = the EnemyType */
     EVT_ENEMY_DAMAGED,   /* a hit that didn't destroy it (a Shielded lost shield); value = EnemyType */
     EVT_ENEMY_DIVE,      /* a Diver left the formation */
@@ -45,11 +45,21 @@ typedef enum EventType {
     EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
     EVT_BOMB_SHOT,       /* a player shot destroyed a Diver bomb in the air (NOT a shot clash) */
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
-    EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed, 2 if a bomb or blast */
+    EVT_PLAYER_HIT,      /* the player lost a life; value = 0 shot/rammed, 1 invaders landed, 2 bomb or blast, 3 boss laser */
     EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */
     EVT_BLAST,           /* something exploded on the ground; value = 0 Splitling, 1 bomb */
     EVT_BARRIER_HIT,     /* a shot hit a barrier segment; value = 0 player shot, 1 enemy shot */
     EVT_BARRIER_BROKEN,  /* barrier segments destroyed; value = how many */
+    /* The boss (game/boss.h). */
+    EVT_BOSS_APPEARED,   /* a boss wave began; value = tier (1 on wave 4, 2 on wave 8...) */
+    EVT_BOSS_ARMOR_HIT,  /* a player shot bounced off the hull */
+    EVT_BOSS_DAMAGED,    /* a player shot hurt it; value = 0 core, 1 turret */
+    EVT_BOSS_TURRET_DESTROYED,
+    EVT_BOSS_PHASE,      /* it got angrier; value = the new phase (2 or 3) */
+    EVT_BOSS_LASER_WARNING, /* the warning line appeared at x */
+    EVT_BOSS_LASER_FIRED,   /* the beam switched on at x */
+    EVT_BOSS_EXPLOSION,  /* one blast of its death sequence */
+    EVT_BOSS_DEFEATED,   /* its core was destroyed; value = tier */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

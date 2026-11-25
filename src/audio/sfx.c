@@ -142,6 +142,36 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_TRIANGLE, .freq_start = 600, .freq_end = 200, .duration = 0.2f,
           .attack = 0.001f, .decay_power = 1.2f, .volume = 0.14f,
           .filter_start = 1.0f, .filter_end = 1.0f } } },
+    /* Boss alarm: four falling notes (steps = 4, each x0.75 of the last) of
+     * a square wave over a triangle an octave down: a warning klaxon. */
+    [SFX_BOSS_ALARM] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 660, .freq_end = 660, .duration = 0.9f,
+          .attack = 0.005f, .decay_power = 0.4f, .volume = 0.16f, .duty = 0.5f,
+          .filter_start = 0.4f, .filter_end = 0.35f, .steps = 4, .step_ratio = 0.75f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 330, .freq_end = 330, .duration = 0.9f,
+          .attack = 0.005f, .decay_power = 0.5f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 0.75f } } },
+    /* Boss hit: a low metallic thud. */
+    [SFX_BOSS_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 260, .freq_end = 140, .duration = 0.12f,
+          .attack = 0.001f, .decay_power = 1.6f, .volume = 0.32f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.5f, .filter_end = 0.3f } } },
+    /* Laser charge: a rising whine over the warning time. */
+    [SFX_LASER_CHARGE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 200, .freq_end = 1400, .duration = 0.9f,
+          .attack = 0.6f, .decay_power = 0.3f, .volume = 0.12f,
+          .filter_start = 0.2f, .filter_end = 0.6f } } },
+    /* Laser fire: a buzzing low saw with noise, held for the beam. */
+    [SFX_LASER_FIRE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 110, .freq_end = 90, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.6f, .volume = 0.28f,
+          .filter_start = 0.6f, .filter_end = 0.3f },
+        { .wave = WAVE_NOISE, .freq_start = 5000, .freq_end = 2000, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.8f, .volume = 0.14f,
+          .filter_start = 0.5f, .filter_end = 0.25f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -267,6 +297,10 @@ const char *sfx_name(SfxId id)
         [SFX_BLAST]          = "blast",
         [SFX_BARRIER_HIT]    = "barrier_hit",
         [SFX_BARRIER_BREAK]  = "barrier_break",
+        [SFX_BOSS_ALARM]     = "boss_alarm",
+        [SFX_BOSS_HIT]       = "boss_hit",
+        [SFX_LASER_CHARGE]   = "laser_charge",
+        [SFX_LASER_FIRE]     = "laser_fire",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

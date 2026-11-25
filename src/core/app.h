@@ -94,6 +94,7 @@ void app_shutdown(App *app);
 typedef enum MusicId {
     MUSIC_MENU,   /* title and menus: dark_120 */
     MUSIC_GAME,   /* gameplay: dark_128 */
+    MUSIC_BOSS,   /* boss waves: dark_136 (the spare loop kept for this) */
     MUSIC_COUNT
 } MusicId;
 

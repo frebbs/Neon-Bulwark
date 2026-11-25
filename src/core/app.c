@@ -33,10 +33,11 @@ static void app_render(App *app, float alpha);
 static void app_update_fps(App *app, Uint64 now_ns);
 
 /* Music loops, loaded into the mixer's music slots (slot = MusicId).
- * dark_136.ogg is kept in assets/ for later (TECH_DEBT TD-018). */
+ * dark_136.ogg plays on boss waves (states/play.c picks the track). */
 static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120.ogg",
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
+    [MUSIC_BOSS] = "assets/music/dark_136.ogg",
 };
 
 /* Which monitor to open on. Normally 0 ("let the desktop decide", which on

@@ -33,6 +33,10 @@ typedef enum SfxId {
     SFX_BLAST,            /* a bomb or Splitling explodes on the ground */
     SFX_BARRIER_HIT,      /* a shot fizzles on a barrier segment */
     SFX_BARRIER_BREAK,    /* barrier segments shatter */
+    SFX_BOSS_ALARM,       /* a boss arrives / gets angrier: a two-tone siren */
+    SFX_BOSS_HIT,         /* a shot hurts the boss: a deep metallic thud */
+    SFX_LASER_CHARGE,     /* the boss laser warming up: a rising whine */
+    SFX_LASER_FIRE,       /* the beam: a harsh buzzing roar */
     SFX_COUNT
 } SfxId;
 

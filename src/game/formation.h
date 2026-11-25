@@ -137,6 +137,16 @@ float formation_lowest_y(const Formation *f);
  * until the wave generator of M8). Writes FORMATION_ROWS types into 'rows'. */
 void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS]);
 
+/* Every BOSS_WAVE_EVERY-th wave (4, 8, 12...) is a boss fight with no
+ * formation. The layout table counts only the formation waves, so wave 5
+ * gets the 4th layout, wave 6 the 5th and so on: nothing is skipped. */
+enum { BOSS_WAVE_EVERY = 4 };
+bool formation_is_boss_wave(int wave);
+
+/* An empty formation (a boss wave): no grid enemies, spare slots free for
+ * the Splitlings the boss releases. */
+void formation_clear(Formation *f);
+
 Vec2  enemy_hit_size(EnemyType type);
 int   enemy_max_hp(EnemyType type);
 /* Points for destroying an enemy in this state (Divers are worth double

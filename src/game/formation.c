@@ -27,18 +27,20 @@
 
 #define HIT_FLASH_TIME    0.18f
 
-/* Row layouts, top row first, per WAVE. A table like this ("data, not
- * code") makes it easy to change waves without touching any logic. Each new
- * enemy type gets a wave of its own to be introduced; after the last entry
- * the final three repeat. M8 replaces this with the wave generator. */
+/* Row layouts, top row first, one per FORMATION wave (boss waves don't use
+ * one: see formation_is_boss_wave). A table like this ("data, not code")
+ * makes it easy to change waves without touching any logic. Each new enemy
+ * type gets a wave of its own to be introduced; after the last entry the
+ * final three repeat. M8 replaces this with the wave generator. The comments
+ * give the game wave each layout appears on (wave 4 is the first boss). */
 static const EnemyType WAVE_LAYOUTS[][FORMATION_ROWS] = {
-    { ENEMY_SHARD,    ENEMY_HEX,      ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* 1 */
-    { ENEMY_SHARD,    ENEMY_DIVER,    ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* 2: Divers */
-    { ENEMY_SHIELDED, ENEMY_HEX,      ENEMY_DIVER,    ENEMY_RAY,   ENEMY_RAY },   /* 3: Shielded */
-    { ENEMY_SHARD,    ENEMY_SPLITTER, ENEMY_HEX,      ENEMY_DIVER, ENEMY_RAY },   /* 4: Splitters */
-    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_DIVER,    ENEMY_HEX,   ENEMY_RAY },   /* 5: Gunners */
-    { ENEMY_GUNNER,   ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_RAY },   /* 6 */
-    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_DIVER }, /* 7 */
+    { ENEMY_SHARD,    ENEMY_HEX,      ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 1 */
+    { ENEMY_SHARD,    ENEMY_DIVER,    ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 2: Divers */
+    { ENEMY_SHIELDED, ENEMY_HEX,      ENEMY_DIVER,    ENEMY_RAY,   ENEMY_RAY },   /* wave 3: Shielded */
+    { ENEMY_SHARD,    ENEMY_SPLITTER, ENEMY_HEX,      ENEMY_DIVER, ENEMY_RAY },   /* wave 5: Splitters */
+    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_DIVER,    ENEMY_HEX,   ENEMY_RAY },   /* wave 6: Gunners */
+    { ENEMY_GUNNER,   ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_RAY },   /* wave 7 */
+    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_DIVER }, /* wave 9, then repeating */
 };
 enum { LAYOUT_COUNT = sizeof WAVE_LAYOUTS / sizeof WAVE_LAYOUTS[0], LAYOUT_REPEAT = 3 };
 
@@ -54,9 +56,16 @@ static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
 };
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
 
+bool formation_is_boss_wave(int wave)
+{
+    return wave > 0 && wave % BOSS_WAVE_EVERY == 0;
+}
+
 void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS])
 {
-    int i = wave - 1;
+    /* Count only the formation waves: subtract the boss waves before this
+     * one. Integer division rounds down: wave 5 -> 5 - 1 = 4th layout. */
+    int i = wave - wave / BOSS_WAVE_EVERY - 1;
     if (i < 0) i = 0;
     if (i >= LAYOUT_COUNT) {
         /* Cycle through the last LAYOUT_REPEAT layouts. */
@@ -67,6 +76,15 @@ void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS])
     for (int r = 0; r < FORMATION_ROWS; r++) {
         rows[r] = WAVE_LAYOUTS[i][r];
     }
+}
+
+void formation_clear(Formation *f)
+{
+    memset(f, 0, sizeof *f);   /* every slot dead, alive_count 0 */
+    f->dive_scale = 1.0f;
+    f->direction  = 1.0f;
+    f->origin     = vec2(((float)GAME_WIDTH - (float)(FORMATION_COLS - 1) * CELL_W) * 0.5f, 170.0f);
+    f->prev_origin = f->origin;
 }
 
 void formation_spawn(Formation *f, int wave)

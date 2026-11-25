@@ -10,9 +10,17 @@
 
 #include "core/app.h"
 
+/* Boss music while a boss is on screen (flying in, fighting or blowing up),
+ * the normal game music otherwise. app_play_music does nothing if that
+ * track is already playing, so calling this every tick is cheap. */
+static void play_music_for_world(App *app)
+{
+    app_play_music(app, boss_active(&app->world.boss) ? MUSIC_BOSS : MUSIC_GAME);
+}
+
 static void play_enter(App *app)
 {
-    app_play_music(app, MUSIC_GAME);
+    play_music_for_world(app);
 }
 
 static void play_update(App *app, float dt)
@@ -50,6 +58,7 @@ static void play_update(App *app, float dt)
 
     world_update(&app->world, &app->input, dt);
     app_dispatch_events(app);
+    play_music_for_world(app);
 }
 
 static void play_draw(App *app, float alpha)

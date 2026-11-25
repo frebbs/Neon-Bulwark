@@ -32,6 +32,7 @@
 #include "game/particle.h"
 #include "game/hazard.h"
 #include "game/barrier.h"
+#include "game/boss.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "core/events.h"
@@ -59,6 +60,7 @@ typedef struct World {
     Formation  formation;
     Hazards    hazards;          /* Diver bombs and ground blasts */
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
+    Boss       boss;             /* the Core Warden on boss waves (state BOSS_NONE otherwise) */
     Rng        rng;              /* gameplay randomness */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 

@@ -393,7 +393,7 @@ static void test_new_enemies(void)
 
     /* Splitter: dies into two Splitlings, which fall and fizzle at the ground. */
     world_init(&w, 6, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 4);
+    formation_spawn(&w.formation, 5);     /* wave 5: Splitters (wave 4 is the first boss) */
     w.formation.base_speed = 0.0f;       /* hold still so the test is simple */
     skip_intro(&w, &in);
     w.dive_timer = 1000.0f;
@@ -444,7 +444,7 @@ static void test_new_enemies(void)
 
     /* Gunner: fires spread / aimed shots (some with sideways speed). */
     world_init(&w, 8, DIFFICULTY_NORMAL);
-    formation_spawn(&w.formation, 6);     /* Gunners in the top row */
+    formation_spawn(&w.formation, 7);     /* wave 7: Gunners in the top row */
     for (int i = FORMATION_COLS; i < FORMATION_MAX; i++) {
         formation_kill(&w.formation, &w.formation.enemies[i]);   /* only the Gunners left */
     }
@@ -915,6 +915,224 @@ static void test_barriers(void)
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * The boss (Core Warden)
+ * --------------------------------------------------------------------------- */
+
+/* Starts a game and jumps to wave 4 (the first boss), past the intro. */
+static void go_to_first_boss(World *w, Input *in, Difficulty d, Uint64 seed)
+{
+    world_init(w, seed, d);
+    for (int i = 0; i < 3; i++) world_cheat_skip_wave(w);
+    skip_intro(w, in);
+}
+
+/* Fires one player shot straight up from below 'target' and runs until it's
+ * gone (hit something or flew off). */
+static void shoot_up_at(World *w, Input *in, Vec2 target)
+{
+    Bullet *b = bullet_spawn(&w->player_bullets, vec2(target.x, target.y + 120.0f), vec2(0.0f, -1500.0f));
+    for (int t = 0; t < 30 && b != NULL && b->alive; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+/* Keeps the boss from attacking (for tests about something else). */
+static void hold_boss_fire(World *w)
+{
+    w->boss.fire_timer = w->boss.spawn_timer = w->boss.bomb_timer = 1000.0f;
+}
+
+static void test_boss(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+
+    /* Which waves have a boss, and the layout table skipping them. */
+    CHECK(formation_is_boss_wave(4) && formation_is_boss_wave(8) && formation_is_boss_wave(12));
+    CHECK(!formation_is_boss_wave(1) && !formation_is_boss_wave(5) && !formation_is_boss_wave(0));
+    EnemyType rows[FORMATION_ROWS];
+    formation_wave_rows(5, rows);
+    CHECK(rows[1] == ENEMY_SPLITTER);           /* the Splitters moved from wave 4 to 5 */
+    formation_wave_rows(6, rows);
+    CHECK(rows[1] == ENEMY_GUNNER);             /* and the Gunners to 6 */
+
+    /* Wave 4: no formation, a boss flying in, music cue event. */
+    world_init(&w, 21, DIFFICULTY_NORMAL);
+    world_cheat_skip_wave(&w);
+    world_cheat_skip_wave(&w);
+    CHECK(!boss_active(&w.boss));               /* wave 3: none */
+    world_cheat_skip_wave(&w);
+    CHECK(w.wave == 4);
+    CHECK(w.boss.state == BOSS_ENTERING && w.boss.tier == 1);
+    CHECK(w.formation.alive_count == 0);
+    CHECK(saw_event(&w, EVT_BOSS_APPEARED, 1));
+    skip_intro(&w, &in);
+    CHECK(w.boss.state == BOSS_FIGHTING);       /* in place by the end of the intro */
+    w.player.invuln_timer = 1000.0f;
+    hold_boss_fire(&w);
+    run_ticks(&w, &in, GAME_TICK_RATE);
+    CHECK(w.wave == 4 && w.phase == PHASE_PLAYING);   /* no "wave cleared" while it lives */
+
+    /* The hull is armour; the core takes damage. */
+    int hp = w.boss.hp;
+    events_clear(&w.events);
+    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 80.0f, w.boss.pos.y));
+    CHECK(w.boss.hp == hp);
+    shoot_up_at(&w, &in, boss_core_pos(&w.boss));
+    CHECK(w.boss.hp == hp - 1);
+
+    /* A turret can be destroyed, for points. */
+    int score = w.score;
+    bool turret_gone = false;
+    for (int i = 0; i < 40 && w.boss.turret_hp[0] > 0; i++) {
+        hold_boss_fire(&w);
+        shoot_up_at(&w, &in, vec2(w.boss.pos.x - 150.0f, w.boss.pos.y + 45.0f));
+        turret_gone = turret_gone || saw_event(&w, EVT_BOSS_TURRET_DESTROYED, 0);
+    }
+    CHECK(w.boss.turret_hp[0] == 0);
+    CHECK(turret_gone);
+    CHECK(w.score == score + 250);              /* Normal: x1 */
+    CHECK(w.boss.hp == hp - 1);                 /* turret hits don't touch the core */
+
+    /* Phases follow the core's health. */
+    w.boss.hp = (int)((float)w.boss.max_hp * 0.55f);
+    bool phase2 = false;
+    for (int t = 0; t < 3 && !phase2; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        phase2 = saw_event(&w, EVT_BOSS_PHASE, 2);
+    }
+    CHECK(phase2 && w.boss.phase == 2);
+
+    /* Phase 3: the laser. It slides over the ship, warns, then fires: the
+     * ship (under the second wall) is caught and the wall burns through. */
+    w.boss.hp = (int)((float)w.boss.max_hp * 0.25f);
+    w.player.pos.x = 768.0f;
+    w.player.prev_pos = w.player.pos;
+    w.player.invuln_timer = 0.0f;
+    int lives = w.lives, walls = barriers_alive_count(&w.barriers);
+    bool warned = false, fired = false, burned = false, lasered = false;
+    for (int t = 0; t < 8 * GAME_TICK_RATE && !lasered; t++) {
+        hold_boss_fire(&w);
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        warned  = warned  || saw_event(&w, EVT_BOSS_LASER_WARNING, 0);
+        fired   = fired   || saw_event(&w, EVT_BOSS_LASER_FIRED, 0);
+        lasered = saw_event(&w, EVT_PLAYER_HIT, 3);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_BARRIER_BROKEN) burned = true;
+        }
+        if (fired && !warned) break;   /* must never fire without warning first */
+    }
+    CHECK(w.boss.phase == 3);
+    if (!(warned && fired && lasered)) printf("  laser: warned %d fired %d hit %d, boss x %.0f laser x %.0f ship x %.0f\n",
+                                             warned, fired, lasered, (double)w.boss.pos.x, (double)w.boss.laser_x, (double)w.player.pos.x);
+    CHECK(warned && fired && lasered);
+    CHECK(burned && barriers_alive_count(&w.barriers) < walls);
+    CHECK(w.lives == lives - 1);
+
+    /* Destroying the core: points, a death sequence, then the wave is
+     * cleared and wave 5 brings a normal formation. */
+    run_ticks(&w, &in, 3 * GAME_TICK_RATE);    /* respawn */
+    w.player.invuln_timer = 1000.0f;
+    for (int i = 0; i < FORMATION_CAPACITY; i++) {   /* no Splitlings left over */
+        if (w.formation.enemies[i].alive) formation_kill(&w.formation, &w.formation.enemies[i]);
+    }
+    w.boss.hp = 1;
+    score = w.score;
+    hold_boss_fire(&w);
+    bool defeated = false;
+    for (int i = 0; i < 10 && !defeated; i++) {
+        hold_boss_fire(&w);
+        if (w.boss.laser != LASER_IDLE) { run_ticks(&w, &in, 10); continue; }   /* wait for the laser to finish */
+        shoot_up_at(&w, &in, boss_core_pos(&w.boss));
+        defeated = w.boss.state == BOSS_DYING || !boss_active(&w.boss);
+    }
+    CHECK(defeated);
+    CHECK(w.score == score + 1500);
+    bool cleared = false, explosions = false;
+    for (int t = 0; t < 4 * GAME_TICK_RATE && !cleared; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        explosions = explosions || saw_event(&w, EVT_BOSS_EXPLOSION, 0);
+        cleared = saw_event(&w, EVT_WAVE_CLEARED, 0);
+    }
+    CHECK(explosions && cleared);
+    CHECK(w.wave == 5 && !boss_active(&w.boss));
+    CHECK(w.formation.alive_count == FORMATION_MAX);
+
+    /* Health grows with each boss and with the difficulty. */
+    world_init(&w, 22, DIFFICULTY_NORMAL);
+    for (int i = 0; i < 7; i++) world_cheat_skip_wave(&w);
+    CHECK(w.wave == 8 && w.boss.tier == 2);
+    int tier2 = w.boss.max_hp;
+    int prev = 0;
+    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+        go_to_first_boss(&w, &in, (Difficulty)d, 23);
+        CHECK(w.boss.max_hp > prev);
+        prev = w.boss.max_hp;
+        if (d == DIFFICULTY_NORMAL) CHECK(tier2 > w.boss.max_hp);
+    }
+
+    /* A long fight on Insane with the bot: events must still match what
+     * happens (Splitlings in and out), nothing dropped, health in range. */
+    go_to_first_boss(&w, &in, DIFFICULTY_INSANE, 24);
+    world_cheat_set_infinite_lives(&w, true);
+    int lasers = 0, volleys = 0;
+    for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 90; t++) {
+        int alive_before = w.formation.alive_count;
+        bot_input(&in, t);
+        world_update(&w, &in, GAME_TICK_DT);
+        int delta = 0;
+        bool restarted = false;
+        for (int i = 0; i < w.events.count; i++) {
+            EventType ty = w.events.items[i].type;
+            if (ty == EVT_ENEMY_SPAWNED) delta++;
+            if (ty == EVT_ENEMY_KILLED || ty == EVT_ENEMY_ESCAPED) delta--;
+            if (ty == EVT_WAVE_STARTED) restarted = true;
+            if (ty == EVT_BOSS_LASER_FIRED) lasers++;
+            if (ty == EVT_ENEMY_FIRED && w.events.items[i].value == ENEMY_TYPE_COUNT) volleys++;
+        }
+        if (!restarted) CHECK(w.formation.alive_count - alive_before == delta);
+        CHECK(w.events.dropped == 0);
+        CHECK(w.boss.hp >= 0 && w.boss.hp <= w.boss.max_hp);
+        /* The FIRST boss never shoots far sideways: within 25 degrees of
+         * straight down plus one fan step (tan(0.44 + 0.12) = 0.63). */
+        for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+            const Bullet *eb = &w.enemy_bullets.items[i];
+            if (eb->alive) CHECK(SDL_fabsf(eb->vel.x) <= 0.64f * eb->vel.y);
+        }
+        if (w.boss.hp < w.boss.max_hp / 4) w.boss.hp = w.boss.max_hp / 4 + 1;   /* keep it alive in phase 3 */
+        if (t == (Uint64)GAME_TICK_RATE * 5) w.boss.hp = w.boss.max_hp / 4 + 1; /* jump to phase 3 */
+    }
+    CHECK(volleys > 10);
+    CHECK(lasers > 0);
+    printf("  boss: %d volleys, %d lasers in 90 s on Insane\n", volleys, lasers);
+
+    /* The third boss (wave 12) keeps the full pattern: with the ship far to
+     * the side, it does shoot well sideways (more than 45 degrees). */
+    world_init(&w, 25, DIFFICULTY_NORMAL);
+    for (int i = 0; i < 11; i++) world_cheat_skip_wave(&w);
+    skip_intro(&w, &in);
+    CHECK(w.wave == 12 && w.boss.tier == 3);
+    w.player.invuln_timer = 1000.0f;
+    float widest = 0.0f;
+    for (int t = 0; t < 6 * GAME_TICK_RATE; t++) {
+        w.player.pos.x = (w.boss.pos.x > 960.0f) ? 100.0f : 1820.0f;   /* stay far to the side */
+        w.player.prev_pos = w.player.pos;
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+            const Bullet *eb = &w.enemy_bullets.items[i];
+            if (eb->alive && eb->vel.y > 0.0f) widest = SDL_max(widest, SDL_fabsf(eb->vel.x) / eb->vel.y);
+        }
+    }
+    CHECK(widest > 1.0f);
+}
+
 /* Dev cheats: infinite lives never loses a life or ends the game (even when
  * the invaders land), skipping a wave gives no score, and a cheated game
  * never raises the hi-score and marks every event as cheated. */
@@ -1012,6 +1230,7 @@ int main(void)
     test_cheats();
     test_hazards();
     test_barriers();
+    test_boss();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

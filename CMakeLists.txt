@@ -61,6 +61,7 @@ add_library(neon_core STATIC
         src/game/difficulty.c
         src/game/hazard.c
         src/game/barrier.c
+        src/game/boss.c
         src/core/paths.c
         src/systems/kvfile.c
         src/systems/save.c
