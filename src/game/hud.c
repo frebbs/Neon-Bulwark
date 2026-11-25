@@ -96,7 +96,7 @@ static void draw_weapon(const Player *p, Renderer *r)
         renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x + 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
         renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x - 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
     }
-    float left = p->weapon_time / WEAPON_TIME;   /* 1 = full .. 0 = empty */
+    float left = SDL_min(p->weapon_time / (WEAPON_TIME * p->mods.duration), 1.0f);   /* 1 = full .. 0 = empty */
     bool  blink = p->weapon_time < 3.0f && ((int)(p->weapon_time * 6.0f) % 2) == 1;
     if (!blink) {
         const float bar_x = px + 3.0f * 22.0f + 10.0f, bar_w = 160.0f;
@@ -122,8 +122,8 @@ static void draw_storage(const Storage *s, Renderer *r, Uint64 tick)
 {
     const float y = 1055.0f, slot_w = 60.0f, gap = 12.0f;
     const float right = (float)GAME_WIDTH - 40.0f;
-    for (int i = 0; i < STORAGE_SLOTS; i++) {
-        Vec2 c = vec2(right - slot_w * 0.5f - (float)(STORAGE_SLOTS - 1 - i) * (slot_w + gap), y);
+    for (int i = 0; i < s->capacity; i++) {
+        Vec2 c = vec2(right - slot_w * 0.5f - (float)(s->capacity - 1 - i) * (slot_w + gap), y);
         if (i >= s->count) {
             draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(LABEL, 0.3f), 1.5f);   /* empty */
             continue;
@@ -137,7 +137,7 @@ static void draw_storage(const Storage *s, Renderer *r, Uint64 tick)
         font_draw_text(r, letter, vec2(c.x, y - 9.0f), 18.0f, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
     }
     if (s->count > 0) {
-        float left_edge = right - (float)STORAGE_SLOTS * (slot_w + gap) + gap;
+        float left_edge = right - (float)s->capacity * (slot_w + gap) + gap;
         font_draw_text(r, pickup_name(s->slots[s->selected]), vec2(left_edge - 16.0f, y - 9.0f), 18.0f,
                        FONT_ALIGN_RIGHT, pickup_color(s->slots[s->selected]));
     }
@@ -151,8 +151,8 @@ static void draw_active(const struct World *w, Renderer *r)
     float x = (float)GAME_WIDTH * 0.5f - 230.0f;   /* tags laid out left to right from here */
     struct { bool on; PickupType type; float left; } tags[3] = {
         { w->player.shield,           PICKUP_SHIELD, -1.0f },
-        { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / DRONE_TIME },
-        { w->slowmo_time > 0.0f,       PICKUP_SLOWMO, w->slowmo_time / SLOWMO_TIME },
+        { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / (DRONE_TIME * w->player.mods.duration) },
+        { w->slowmo_time > 0.0f,       PICKUP_SLOWMO, w->slowmo_time / (SLOWMO_TIME * w->player.mods.duration) },
     };
     for (int i = 0; i < 3; i++) {
         if (!tags[i].on) continue;
@@ -166,6 +166,63 @@ static void draw_active(const struct World *w, Renderer *r)
             tx += 80.0f;
         }
         x = tx + 30.0f;
+    }
+}
+
+/* The upgrades owned this run (M9 stage 4): small tags like "SPD2", top
+ * right under the lives and the modifier line. */
+static void draw_owned_upgrades(const Upgrades *u, Renderer *r)
+{
+    char text[8];
+    float x = (float)GAME_WIDTH - 40.0f;
+    /* Right-aligned, so walk the table backwards, placing each tag left of the last. */
+    for (int i = UPGRADE_COUNT - 1; i >= 0; i--) {
+        int rank = upgrade_rank(u, (UpgradeId)i);
+        if (rank == 0) continue;
+        const UpgradeInfo *info = upgrade_info((UpgradeId)i);
+        if (info->max_rank > 1) snprintf(text, sizeof text, "%s%d", info->tag, rank);
+        else                    snprintf(text, sizeof text, "%s", info->tag);
+        font_draw_text(r, text, vec2(x, 140.0f), 16.0f, FONT_ALIGN_RIGHT, color_with_alpha(info->color, 0.7f));
+        x -= font_text_width(text, 16.0f) + 18.0f;
+    }
+}
+
+/* The pick screen after a boss: the game dimmed, three cards, the selected
+ * one framed bright and lifted a little. */
+static void draw_upgrade_pick(const struct World *w, Renderer *r)
+{
+    const float cx = (float)GAME_WIDTH * 0.5f, cy = 560.0f;
+    renderer_rect(r, vec2(cx, (float)GAME_HEIGHT * 0.5f), (float)GAME_WIDTH, (float)GAME_HEIGHT,
+                  (Color){ 0.0f, 0.0f, 0.02f, 0.7f });
+    font_draw_text(r, "CHOOSE AN UPGRADE", vec2(cx, 300.0f), 56.0f, FONT_ALIGN_CENTER, BANNER);
+
+    const float card_w = 470.0f, card_h = 280.0f, gap = 40.0f;
+    float total = (float)w->offer_count * card_w + (float)(w->offer_count - 1) * gap;
+    char text[48];
+    for (int i = 0; i < w->offer_count; i++) {
+        const UpgradeInfo *info = upgrade_info(w->offer[i]);
+        bool  sel = (i == w->offer_selected);
+        Vec2  c   = vec2(cx - total * 0.5f + card_w * 0.5f + (float)i * (card_w + gap), cy - (sel ? 12.0f : 0.0f));
+        Color col = sel ? info->color : color_with_alpha(info->color, 0.45f);
+        const Vec2 box[4] = {
+            { -card_w * 0.5f, -card_h * 0.5f }, { card_w * 0.5f, -card_h * 0.5f },
+            {  card_w * 0.5f,  card_h * 0.5f }, { -card_w * 0.5f, card_h * 0.5f },
+        };
+        renderer_rect(r, c, card_w, card_h, (Color){ 0.02f, 0.01f, 0.06f, 0.9f });
+        /* The box's corners are offsets from 0,0; neon_poly adds 'c' to each. */
+        neon_poly(r, box, 4, c, sel ? 3.5f : 2.0f, col);
+        font_draw_text(r, info->name, vec2(c.x, c.y - 100.0f), 30.0f, FONT_ALIGN_CENTER, col);
+        font_draw_text(r, info->line1, vec2(c.x, c.y - 30.0f), 18.0f, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
+        font_draw_text(r, info->line2, vec2(c.x, c.y), 18.0f, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
+        int rank = upgrade_rank(&w->upgrades, w->offer[i]);
+        if (info->max_rank > 1) snprintf(text, sizeof text, "RANK %d > %d OF %d", rank, rank + 1, info->max_rank);
+        else                    snprintf(text, sizeof text, "ONE TIME ONLY");
+        font_draw_text(r, text, vec2(c.x, c.y + 80.0f), 18.0f, FONT_ALIGN_CENTER, col);
+    }
+    /* The prompt appears once FIRE will be accepted. */
+    if (w->phase_time > 0.8f) {
+        font_draw_text(r, "< > CHOOSE   FIRE: TAKE IT", vec2(cx, cy + card_h * 0.5f + 60.0f), 26.0f,
+                       FONT_ALIGN_CENTER, LABEL);
     }
 }
 
@@ -224,6 +281,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         draw_weapon(&w->player, r);
         draw_active(w, r);
     }
+    draw_owned_upgrades(&w->upgrades, r);
     if (w->phase != PHASE_GAME_OVER) {
         draw_storage(&w->storage, r, w->tick);   /* stored specials survive a death: keep showing them */
     }
@@ -255,6 +313,8 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         } else {
             font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
         }
+    } else if (w->phase == PHASE_UPGRADE) {
+        draw_upgrade_pick(w, r);
     } else if (w->phase == PHASE_GAME_OVER) {
         font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f, FONT_ALIGN_CENTER, BANNER);
         snprintf(text, sizeof text, "FINAL SCORE %d", w->score);

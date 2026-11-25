@@ -63,6 +63,9 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_CARRIER_APPEARED]  = { true, SFX_CARRIER,     0.9f },
     [EVT_CARRIER_DAMAGED]   = { true, SFX_SHIELD_HIT,  0.9f },
     [EVT_CARRIER_DESTROYED] = { true, SFX_ENEMY_EXPLODE, 1.0f },
+    [EVT_UPGRADE_OFFERED]   = { true, SFX_ACHIEVEMENT, 0.8f },
+    [EVT_UPGRADE_SELECTED]  = { true, SFX_MENU_MOVE,   1.0f },
+    [EVT_UPGRADE_CHOSEN]    = { true, SFX_POWERUP,     1.0f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)

@@ -25,6 +25,7 @@ void player_init(Player *p)
     p->prev_pos = p->pos;
     p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
     p->weapon_level = 1;
+    p->mods = (PlayerMods){ .speed = 1.0f, .cooldown = 1.0f, .extra_shots = 0, .duration = 1.0f };
 }
 
 void player_launch_drones(Player *p)
@@ -37,7 +38,7 @@ void player_launch_drones(Player *p)
         }
         p->drone_cooldown = 0.3f;
     }
-    p->drone_time = DRONE_TIME;
+    p->drone_time = DRONE_TIME * p->mods.duration;
 }
 
 /* Where drone 'i' wants to be: beside the ship, a little lower. */
@@ -86,7 +87,7 @@ void player_give_weapon(Player *p, WeaponType weapon)
         p->weapon       = weapon;
         p->weapon_level = 1;
     }
-    p->weapon_time = WEAPON_TIME;
+    p->weapon_time = WEAPON_TIME * p->mods.duration;
 }
 
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
@@ -98,7 +99,7 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     }
 
     /* Movement: analog-friendly, since move_x can be anywhere from -1 to +1. */
-    p->pos.x += input->move_x * PLAYER_SPEED * dt;
+    p->pos.x += input->move_x * PLAYER_SPEED * p->mods.speed * dt;
     p->pos.x  = clampf(p->pos.x, PLAYER_HALF_WIDTH, (float)GAME_WIDTH - PLAYER_HALF_WIDTH);
 
     update_drones(p, bullets, dt);
@@ -125,8 +126,9 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     bool trigger = lv->auto_fire ? input_down(input, ACTION_FIRE) : input_pressed(input, ACTION_FIRE);
     if (bullets != NULL && trigger && p->fire_cooldown <= 0.0f) {
         Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
-        if (weapon_fire(p->weapon, p->weapon_level, bullets, muzzle) > 0) {
-            p->fire_cooldown = lv->cooldown;
+        int extra = (p->weapon == WEAPON_BASIC) ? p->mods.extra_shots : 0;
+        if (weapon_fire(p->weapon, p->weapon_level, bullets, muzzle, extra) > 0) {
+            p->fire_cooldown = lv->cooldown * p->mods.cooldown;
             return true;
         }
     }

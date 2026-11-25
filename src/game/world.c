@@ -197,7 +197,7 @@ static void load_wave_def(World *w)
 /* Fresh walls for the current wave (none on a NO COVER wave). */
 static void reset_walls(World *w)
 {
-    barriers_reset(&w->barriers, WORLD_BARRIER_Y, profile(w)->barrier_hp);
+    barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w));   /* + TOUGHER WALLS */
     if (w->wave_def.modifiers & WAVE_MOD_NO_COVER) {
         memset(&w->barriers, 0, sizeof w->barriers);   /* all-zero Barriers = no walls at all */
     }
@@ -253,6 +253,7 @@ static void start_new_game(World *w)
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
     player_init(&w->player);
+    powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
 }
@@ -1050,6 +1051,7 @@ static void respawn_player(World *w)
 {
     float x = w->player.pos.x;
     player_init(&w->player);
+    powerups_apply_upgrades(w);          /* upgrades survive deaths */
     w->player.pos.x = x;                 /* respawn where you died */
     w->player.prev_pos = w->player.pos;
     w->player.invuln_timer = profile(w)->respawn_invuln;
@@ -1198,7 +1200,12 @@ void world_update(World *w, const Input *input, float dt)
             add_score(w, (int)((float)(WAVE_CLEAR_BONUS * w->wave) * bonus + 0.5f));
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
-            start_wave(w);
+            /* After a boss: pick an upgrade first (M9), then the next wave. */
+            if (w->wave_def.kind == WAVE_BOSS && powerups_offer_upgrades(w)) {
+                set_phase(w, PHASE_UPGRADE);
+            } else {
+                start_wave(w);
+            }
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: it costs a life.
              * With lives left, the same wave starts again from the top of
@@ -1236,6 +1243,13 @@ void world_update(World *w, const Input *input, float dt)
                 set_phase(w, PHASE_GAME_OVER);
                 emit(w, EVT_GAME_OVER, 0, CENTER_X);
             }
+        }
+        break;
+
+    case PHASE_UPGRADE:
+        /* Everything waits (capsules too) while the player chooses. */
+        if (powerups_update_upgrade_pick(w, input)) {
+            start_wave(w);
         }
         break;
 

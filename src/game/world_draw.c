@@ -174,7 +174,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
 
     /* The ship is hidden while dead; its explosion is made of particles. */
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE) {
         player_draw(&w->player, r, art, alpha);
     }
 

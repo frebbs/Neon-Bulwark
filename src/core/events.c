@@ -100,6 +100,9 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_CARRIER_DAMAGED] = "carrier_damaged",
     [EVT_CARRIER_DESTROYED] = "carrier_destroyed",
     [EVT_CARRIER_ESCAPED] = "carrier_escaped",
+    [EVT_UPGRADE_OFFERED] = "upgrade_offered",
+    [EVT_UPGRADE_SELECTED] = "upgrade_selected",
+    [EVT_UPGRADE_CHOSEN] = "upgrade_chosen",
     [EVT_SCORE_CHANGED] = "score_changed",
     [EVT_GAME_OVER]     = "game_over",
 };

@@ -18,6 +18,8 @@
  *                                                    GAME_OVER
  *                             |
  *                  (press FIRE) -> new game -> WAVE_INTRO
+ *
+ * After a BOSS wave is cleared (M9): PLAYING -> UPGRADE (pick 1 of 3) -> WAVE_INTRO
  * ============================================================================= */
 #pragma once
 
@@ -36,6 +38,7 @@
 #include "game/pickup.h"
 #include "game/storage.h"
 #include "game/carrier.h"
+#include "game/upgrade.h"
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
@@ -51,6 +54,7 @@ typedef enum WorldPhase {
     PHASE_PLAYING,
     PHASE_PLAYER_DEAD,
     PHASE_GAME_OVER,
+    PHASE_UPGRADE,       /* M9: after a boss, the game waits while the player picks an upgrade */
 } WorldPhase;
 
 /* Everything needed to start a game, in one struct so world_start doesn't
@@ -101,6 +105,12 @@ typedef struct World {
     float      combo_timer;      /* seconds left to make the next kill before the chain breaks */
     int        medal_chain;      /* medals caught in a row (a missed one resets it) */
     int        next_life_score;  /* the score that earns the next extra life */
+
+    /* Upgrades (M9 stage 4): what this run owns, and the pick on offer. */
+    Upgrades   upgrades;
+    UpgradeId  offer[UPGRADE_OFFER];
+    int        offer_count;      /* 0..UPGRADE_OFFER */
+    int        offer_selected;   /* the card the player is on */
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;

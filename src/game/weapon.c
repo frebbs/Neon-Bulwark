@@ -46,7 +46,7 @@ const WeaponLevel *weapon_level(WeaponType type, int level)
     return &weapon_def(type)->levels[index];
 }
 
-int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle)
+int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots)
 {
     const WeaponDef   *def = weapon_def(type);
     const WeaponLevel *lv  = weapon_level(type, level);
@@ -54,7 +54,7 @@ int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle)
     /* Room left under this weapon's on-screen limit. A fan that doesn't
      * fully fit isn't fired at all: half a fan would look like a bug. */
     /* Drone shots (M9) are the drones' own business: they don't use up the gun's limit. */
-    int room = lv->max_shots - (bullet_pool_count(bullets) - bullet_pool_count_kind(bullets, BULLET_DRONE));
+    int room = lv->max_shots + extra_shots - (bullet_pool_count(bullets) - bullet_pool_count_kind(bullets, BULLET_DRONE));
     if (room < lv->shots) {
         return 0;
     }

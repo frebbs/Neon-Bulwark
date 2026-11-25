@@ -121,7 +121,7 @@ static void test_spread_fan(void)
 {
     BulletPool pool;
     bullet_pool_clear(&pool);
-    CHECK(weapon_fire(WEAPON_SPREAD, 1, &pool, vec2(500.0f, 900.0f)) == 3);
+    CHECK(weapon_fire(WEAPON_SPREAD, 1, &pool, vec2(500.0f, 900.0f), 0) == 3);
     int missable = 0;
     float sum_vx = 0.0f;
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
@@ -135,15 +135,15 @@ static void test_spread_fan(void)
     CHECK(SDL_fabsf(sum_vx) < 0.01f);   /* symmetric: sideways speeds cancel out */
 
     bullet_pool_clear(&pool);
-    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f)) == 5);
+    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 5);
     /* The on-screen limit: 15 at level 2 = 3 fans, the 4th doesn't fit. */
-    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f)) == 5);
-    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f)) == 5);
-    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f)) == 0);
+    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 5);
+    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 5);
+    CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 0);
 
     /* Laser bolts are their own kind and pierce. */
     bullet_pool_clear(&pool);
-    CHECK(weapon_fire(WEAPON_LASER, 1, &pool, vec2(500.0f, 900.0f)) == 1);
+    CHECK(weapon_fire(WEAPON_LASER, 1, &pool, vec2(500.0f, 900.0f), 0) == 1);
     CHECK(pool.items[0].kind == BULLET_LASER && pool.items[0].pierce == weapon_level(WEAPON_LASER, 1)->pierce);
     CHECK(bullet_hit_size(&pool.items[0]).y == LASER_HIT_H);
     /* Enemy-style spawns keep the defaults. */
@@ -280,7 +280,7 @@ static int kills_from_one_bullet(int level, bool laser)
     int column = fullest_column(&w, &x, &y);
     CHECK(column >= 4);   /* Classic wave 1 is a full grid */
     if (laser) {
-        weapon_fire(WEAPON_LASER, level, &w.player_bullets, vec2(x, y));
+        weapon_fire(WEAPON_LASER, level, &w.player_bullets, vec2(x, y), 0);
     } else {
         bullet_spawn(&w.player_bullets, vec2(x, y), vec2(0.0f, -1500.0f));
     }
@@ -315,7 +315,7 @@ static void test_laser_pierce(void)
     for (int r = 0; r < 4; r++) w.formation.enemies[r * FORMATION_COLS + 4].alive = false;   /* nothing above it */
     w.formation.alive_count -= 4;
     Vec2 p = formation_enemy_pos(&w.formation, e);
-    weapon_fire(WEAPON_LASER, 3, &w.player_bullets, vec2(p.x, p.y + 60.0f));
+    weapon_fire(WEAPON_LASER, 3, &w.player_bullets, vec2(p.x, p.y + 60.0f), 0);
     int damaged = 0;
     for (int t = 0; t < GAME_TICK_RATE / 2; t++) {
         tick(&w, &in, false);
@@ -903,6 +903,195 @@ static void test_carrier(void)
     CHECK(share > 0.45f && share < 0.85f);
 }
 
+/* ---------------------------------------------------------------------------
+ * Stage 4: upgrades
+ * --------------------------------------------------------------------------- */
+
+static void test_upgrade_offers(void)
+{
+    Upgrades u = {0};
+    Rng rng;
+    rng_seed(&rng, 5, 1);
+    UpgradeId out[UPGRADE_OFFER];
+    int seen[UPGRADE_COUNT] = {0};
+    for (int k = 0; k < 500; k++) {
+        CHECK(upgrade_offer(&u, &rng, out) == UPGRADE_OFFER);
+        CHECK(out[0] != out[1] && out[1] != out[2] && out[0] != out[2]);   /* three DIFFERENT ones */
+        for (int i = 0; i < UPGRADE_OFFER; i++) seen[out[i]]++;
+    }
+    for (int i = 0; i < UPGRADE_COUNT; i++) CHECK(seen[i] > 80);   /* every one comes up, fairly often */
+    /* Ranks stop at the max, and maxed ones are never offered. */
+    for (int i = 0; i < UPGRADE_COUNT; i++) {
+        for (int k = 0; k < 5; k++) upgrade_take(&u, (UpgradeId)i);
+        CHECK(upgrade_rank(&u, (UpgradeId)i) == upgrade_info((UpgradeId)i)->max_rank);
+    }
+    CHECK(upgrade_offer(&u, &rng, out) == 0);
+    u.rank[UPG_MAGNET] = 0;
+    u.rank[UPG_LUCKY]  = 1;
+    CHECK(upgrade_offer(&u, &rng, out) == 2);
+    CHECK((out[0] == UPG_MAGNET && out[1] == UPG_LUCKY) || (out[0] == UPG_LUCKY && out[1] == UPG_MAGNET));
+    for (int i = 0; i < UPGRADE_COUNT; i++) {
+        const UpgradeInfo *info = upgrade_info((UpgradeId)i);
+        CHECK(info->max_rank >= 1 && info->name && info->line1 && info->line2 && info->tag);
+    }
+}
+
+/* Plays to the first boss and destroys it; returns with the pick on screen. */
+static void beat_first_boss(World *w, Input *in, Uint64 seed)
+{
+    playing_game(w, in, seed);
+    for (int i = 0; i < 3; i++) world_cheat_skip_wave(w);
+    skip_intro(w, in);
+    w->boss.hp = 1;
+    for (int t = 0; t < 10 * GAME_TICK_RATE && w->phase != PHASE_UPGRADE; t++) {
+        w->player.invuln_timer = 1000.0f;
+        if (boss_active(&w->boss) && w->boss.state == BOSS_FIGHTING && bullet_pool_count(&w->player_bullets) == 0) {
+            Vec2 core = boss_core_pos(&w->boss);
+            bullet_spawn(&w->player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
+        }
+        for (int k = 0; k < FORMATION_CAPACITY; k++) {   /* no Splitlings or drones to clear up */
+            if (w->formation.enemies[k].alive) formation_kill(&w->formation, &w->formation.enemies[k]);
+        }
+        tick(w, in, false);
+    }
+}
+
+static void test_upgrade_pick(void)
+{
+    World w;
+    Input in;
+    beat_first_boss(&w, &in, 97);
+    CHECK(w.phase == PHASE_UPGRADE && w.offer_count == 3 && w.offer_selected == 1);
+    while (w.hitstop_ticks > 0) tick(&w, &in, false);   /* the wave-clear freeze swallows input */
+    int wave = w.wave;
+    /* FIRE straight away is ignored (you were just shooting the boss). */
+    tick(&w, &in, true);
+    tick(&w, &in, false);
+    CHECK(w.phase == PHASE_UPGRADE);
+    /* Right: the next card. */
+    press(&w, &in, ACTION_MOVE_RIGHT);
+    CHECK(w.offer_selected == 2 && count_events(&w, EVT_UPGRADE_SELECTED, 2) == 1);
+    press(&w, &in, ACTION_MOVE_RIGHT);
+    CHECK(w.offer_selected == 0);   /* wraps */
+    UpgradeId chosen = w.offer[0];
+    for (int t = 0; t < GAME_TICK_RATE; t++) tick(&w, &in, false);
+    tick(&w, &in, true);
+    CHECK(count_events(&w, EVT_UPGRADE_CHOSEN, (int)chosen) == 1);
+    CHECK(upgrade_rank(&w.upgrades, chosen) == 1);
+    CHECK(w.phase == PHASE_WAVE_INTRO && w.wave == wave + 1);
+
+    /* Upgrades survive a death; a new game starts without them. */
+    w.upgrades.rank[UPG_SPEED] = 2;
+    powerups_apply_upgrades(&w);
+    skip_intro(&w, &in);
+    w.player.invuln_timer = 0.0f;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    tick(&w, &in, false);
+    while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
+    CHECK(SDL_fabsf(w.player.mods.speed - 1.2f) < 1e-4f);
+    start_game(&w, 97, DIFFICULTY_NORMAL, false);
+    CHECK(w.upgrades.rank[UPG_SPEED] == 0 && w.player.mods.speed == 1.0f);
+}
+
+/* A game in play with upgrade 'id' at 'rank'. */
+static void game_with_upgrade(World *w, Input *in, UpgradeId id, int rank)
+{
+    playing_game(w, in, 101);
+    w->upgrades.rank[id] = rank;
+    powerups_apply_upgrades(w);
+}
+
+static void test_upgrade_effects(void)
+{
+    World w;
+    Input in;
+
+    /* FASTER SHIP 3: 30% further per tick. */
+    game_with_upgrade(&w, &in, UPG_SPEED, 3);
+    w.player.pos.x = 500.0f;
+    hold_enemies(&w);
+    fake_input(&in, false, 1.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(SDL_fabsf((w.player.pos.x - 500.0f) - 900.0f * 1.3f * GAME_TICK_DT) < 0.01f);
+
+    /* QUICKER SHOTS 2: the basic gun's cooldown x0.8. */
+    game_with_upgrade(&w, &in, UPG_COOLDOWN, 2);
+    tick(&w, &in, true);
+    CHECK(SDL_fabsf(w.player.fire_cooldown - 0.18f * 0.8f) < 1e-4f);
+
+    /* ONE MORE SHOT 2: 5 basic shots on screen. */
+    game_with_upgrade(&w, &in, UPG_EXTRA_SHOT, 2);
+    hide_formation(&w);
+    w.barriers = (Barriers){0};
+    int most = 0;
+    for (int t = 0; t < 40; t++) {
+        w.player.fire_cooldown = 0.0f;   /* only the on-screen limit may stop it */
+        tick(&w, &in, (t % 2) == 0);
+        most = SDL_max(most, bullet_pool_count(&w.player_bullets));
+    }
+    CHECK(most == 5);
+
+    /* LONGER POWER 2: weapons, drones and slow-mo x1.5. */
+    game_with_upgrade(&w, &in, UPG_DURATION, 2);
+    player_give_weapon(&w.player, WEAPON_RAPID);
+    player_launch_drones(&w.player);
+    CHECK(w.player.weapon_time == WEAPON_TIME * 1.5f && w.player.drone_time == DRONE_TIME * 1.5f);
+    storage_add(&w.storage, PICKUP_SLOWMO);
+    press(&w, &in, ACTION_USE);
+    CHECK(SDL_fabsf(w.slowmo_time - SLOWMO_TIME * 1.5f) < 0.05f);
+
+    /* MAGNET: a capsule falling 150 to the side is pulled in and caught;
+     * without the magnet it falls past. */
+    for (int rank = 0; rank <= 1; rank++) {
+        game_with_upgrade(&w, &in, UPG_MAGNET, rank);
+        pickups_spawn(&w.pickups, vec2(w.player.pos.x + 150.0f, w.player.pos.y - 250.0f), PICKUP_RAPID);
+        int caught = 0;
+        for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
+            tick(&w, &in, false);
+            caught += count_events(&w, EVT_POWERUP_COLLECTED, -1);
+        }
+        CHECK(caught == rank);
+    }
+
+    /* TOUGHER WALLS 2: the next wave's walls take 2 more hits. */
+    game_with_upgrade(&w, &in, UPG_WALLS, 2);
+    world_cheat_skip_wave(&w);
+    CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp + 2);
+
+    /* BIGGER STORAGE: 4 slots. */
+    game_with_upgrade(&w, &in, UPG_STORAGE, 1);
+    for (int i = 0; i < 4; i++) CHECK(storage_add(&w.storage, PICKUP_BOMB));
+    CHECK(!storage_add(&w.storage, PICKUP_BOMB));
+
+    /* START SHIELDED: a shield at the start of every wave. */
+    game_with_upgrade(&w, &in, UPG_SHIELD_START, 1);
+    CHECK(!w.player.shield);
+    world_cheat_skip_wave(&w);
+    CHECK(w.player.shield);
+
+    /* MEDAL VALUE 1: the first medal is worth 150. */
+    game_with_upgrade(&w, &in, UPG_MEDALS, 1);
+    pickups_spawn(&w.pickups, w.player.pos, PICKUP_MEDAL);
+    tick(&w, &in, false);
+    CHECK(count_events(&w, EVT_MEDAL_COLLECTED, 150) == 1);
+
+    /* LUCKY 3: capsules drop 75% more often (many rolls, no pity). */
+    int drops[2] = { 0, 0 };
+    for (int lucky = 0; lucky <= 1; lucky++) {
+        game_with_upgrade(&w, &in, UPG_LUCKY, lucky * 3);
+        for (int k = 0; k < 20000; k++) {
+            pickups_clear(&w.pickups);
+            w.kills_since_drop = 0;
+            events_clear(&w.events);
+            powerups_maybe_drop(&w, vec2(500.0f, 300.0f), ENEMY_HEX);
+            drops[lucky] += pickups_count(&w.pickups) - pickups_count_type(&w.pickups, PICKUP_MEDAL);
+        }
+    }
+    float ratio = (float)drops[1] / (float)drops[0];
+    printf("  lucky 3: %d drops vs %d (x%.2f)\n", drops[1], drops[0], (double)ratio);
+    CHECK(ratio > 1.6f && ratio < 1.9f);
+}
+
 /* The new events have names and the right sounds. */
 static void test_sounds(void)
 {
@@ -965,6 +1154,9 @@ int main(void)
     test_extra_lives();
     test_medals();
     test_carrier();
+    test_upgrade_offers();
+    test_upgrade_pick();
+    test_upgrade_effects();
     test_sounds();
     if (g_failures == 0) {
         printf("All tests passed.\n");

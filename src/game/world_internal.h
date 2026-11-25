@@ -52,3 +52,14 @@ void powerups_check_extra_life(World *w);
 bool powerups_shoot_carrier(World *w, Bullet *b, Vec2 bullet_size);
 /* Moves the carrier (on the enemy time step) and launches it when it's due. */
 void powerups_update_carrier(World *w, float enemy_dt);
+
+/* Stage 4: upgrades. */
+/* Copies the run's upgrades into the Player (call after every player_init)
+ * and the storage. */
+void powerups_apply_upgrades(World *w);
+/* Hit points of a fresh wall segment: the difficulty's, + TOUGHER WALLS. */
+int  powerups_wall_hp(const World *w);
+/* After a boss: fills w->offer. False if there's nothing left to offer. */
+bool powerups_offer_upgrades(World *w);
+/* PHASE_UPGRADE: left/right choose, FIRE takes it. True once taken. */
+bool powerups_update_upgrade_pick(World *w, const Input *input);

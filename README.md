@@ -58,6 +58,10 @@ a row is worth 100 more (up to 2,000); letting one hit the ground breaks the cha
 **carrier** sometimes crosses the top of the screen: two hits bring it down for 500 points and a
 capsule. **Extra lives** at 20,000 points and every 50,000 after (up to 2 more than you start
 with), and the rare **1** capsule is a 1-UP. Defeating a boss always drops a capsule.
+**Upgrades:** after every boss you choose 1 of 3 upgrades (left / right, then fire) that last the
+rest of the run: faster ship, quicker shots, one more shot, longer power-ups, magnet, tougher walls,
+bigger storage (a 4th slot), lucky (more capsules), start shielded, medal value. Most can be taken
+up to 2 or 3 times; the tags at the top right show what you have.
 **Specials** go into the 3 slots at the bottom right and are used when you choose (Shift / X):
 **O** shield (takes one hit for you), **D** drones (two helpers that fire for 15 s), **B** smart bomb
 (clears every enemy shot and hits every enemy once), **T** slow-mo (enemies at 40% speed for 6 s),

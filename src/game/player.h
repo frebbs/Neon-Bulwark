@@ -21,6 +21,16 @@
 enum { PLAYER_DRONES = 2 };   /* drones out at once (one each side) */
 #define DRONE_TIME 15.0f      /* seconds the drones stay out */
 
+/* What the run's upgrades (game/upgrade.h) change about the ship. The World
+ * fills this in after every player_init (powerups_apply_upgrades), since
+ * player_init sets it back to the plain values. */
+typedef struct PlayerMods {
+    float speed;        /* x PLAYER_SPEED                         */
+    float cooldown;     /* x every weapon's cooldown              */
+    int   extra_shots;  /* + the basic gun's shots on screen      */
+    float duration;     /* x weapon and drone time                */
+} PlayerMods;
+
 typedef struct Player {
     Vec2  pos;            /* centre of the ship, in game units */
     Vec2  prev_pos;
@@ -41,6 +51,8 @@ typedef struct Player {
     float      drone_time;     /* > 0: the two drones are out, seconds left */
     Vec2       drone_pos[PLAYER_DRONES], drone_prev[PLAYER_DRONES];
     float      drone_cooldown; /* seconds until the drones fire again */
+
+    PlayerMods mods;           /* upgrades (M9 stage 4) */
 } Player;
 
 /* A fresh ship in the middle, with the basic gun. Also used on respawn:

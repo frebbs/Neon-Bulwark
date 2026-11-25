@@ -1112,6 +1112,12 @@ static void test_boss(void)
         cleared = saw_event(&w, EVT_WAVE_CLEARED, 0);
     }
     CHECK(explosions && cleared);
+    /* M9: after a boss, the upgrade pick comes first; FIRE takes one. */
+    CHECK(w.phase == PHASE_UPGRADE && w.offer_count == UPGRADE_OFFER);
+    for (int t = 0; t < 2 * GAME_TICK_RATE && w.phase == PHASE_UPGRADE; t++) {
+        fake_input(&in, (t % 2) == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
     CHECK(w.wave == 5 && !boss_active(&w.boss));
     CHECK(w.formation.alive_count == FORMATION_MAX);
 

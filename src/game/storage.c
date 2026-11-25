@@ -9,11 +9,12 @@
 void storage_clear(Storage *s)
 {
     memset(s, 0, sizeof *s);
+    s->capacity = STORAGE_SLOTS;
 }
 
 bool storage_add(Storage *s, PickupType type)
 {
-    if (s->count >= STORAGE_SLOTS) {
+    if (s->count >= s->capacity) {
         return false;
     }
     s->slots[s->count++] = type;   /* store, THEN count up (post-increment) */

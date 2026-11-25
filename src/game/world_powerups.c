@@ -39,6 +39,11 @@
 #define CARRIER_CHANCE       0.65f     /* a formation wave has a carrier: about 2 waves in 3 */
 #define CARRIER_SCORE        500
 
+/* Upgrades (stage 4). */
+#define UPGRADE_INPUT_DELAY  0.8f      /* the pick screen ignores FIRE this long (you were just firing) */
+#define MAGNET_RANGE         180.0f    /* + 100 per rank: how close a capsule must be to drift */
+#define MAGNET_PULL          160.0f    /* + 100 per rank: sideways drift, units per second */
+
 static const Color SPARK_WHITE = { 1.0f, 1.0f, 1.0f, 1.0f };
 
 static void hit_carrier(World *w, Vec2 where);   /* below, with the other bonuses */
@@ -64,7 +69,8 @@ void powerups_maybe_drop(World *w, Vec2 pos, EnemyType type)
     if (capsules >= PICKUP_MAX_FALLING) {
         return;   /* enough on screen already; this kill doesn't count towards the pity */
     }
-    float chance = pickup_drop_chance(type) * world_profile(w)->drop_rate
+    float lucky  = 1.0f + 0.25f * (float)upgrade_rank(&w->upgrades, UPG_LUCKY);
+    float chance = pickup_drop_chance(type) * world_profile(w)->drop_rate * lucky
                  + PICKUP_PITY * (float)w->kills_since_drop;
     if (rng_float01(&w->drop_rng) >= chance) {
         w->kills_since_drop++;
@@ -85,7 +91,8 @@ static void catch_pickup(World *w, Pickup *c)
     }
     if (c->type == PICKUP_MEDAL) {
         w->medal_chain = SDL_min(w->medal_chain + 1, 999);
-        int points = MEDAL_VALUE * SDL_min(w->medal_chain, MEDAL_CHAIN_CAP);
+        float bonus = 1.0f + 0.5f * (float)upgrade_rank(&w->upgrades, UPG_MEDALS);
+        int points = (int)((float)(MEDAL_VALUE * SDL_min(w->medal_chain, MEDAL_CHAIN_CAP)) * bonus + 0.5f);
         world_emit(w, EVT_MEDAL_COLLECTED, points, c->pos.x);
         world_add_score(w, points);
     } else if (c->type == PICKUP_ONE_UP) {
@@ -168,11 +175,11 @@ static void use_special(World *w, PickupType type)
         smart_bomb(w);
         break;
     case PICKUP_SLOWMO:
-        w->slowmo_time = SLOWMO_TIME;
+        w->slowmo_time = SLOWMO_TIME * w->player.mods.duration;
         break;
     case PICKUP_REPAIR:
         /* Fresh walls, even on a NO COVER wave: the player paid for them. */
-        barriers_reset(&w->barriers, WORLD_BARRIER_Y, world_profile(w)->barrier_hp);
+        barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w));
         for (int i = 0; i < 4; i++) {
             particles_sparks(&w->particles, vec2((float)GAME_WIDTH * (float)(i + 1) / 5.0f, WORLD_BARRIER_Y),
                              pickup_color(PICKUP_REPAIR), 14, 0.0f);
@@ -189,6 +196,20 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
     if (missed > 0 && w->medal_chain > 0) {
         w->medal_chain = 0;   /* a medal hit the ground: the chain is broken */
         world_emit(w, EVT_MEDAL_LOST, 0, w->player.pos.x);
+    }
+
+    /* MAGNET upgrade: capsules and medals near the ship drift sideways
+     * towards it (they still fall at their own speed). */
+    int magnet = upgrade_rank(&w->upgrades, UPG_MAGNET);
+    if (can_collect && magnet > 0) {
+        float range = MAGNET_RANGE + 100.0f * (float)magnet, pull = MAGNET_PULL + 100.0f * (float)magnet;
+        for (int i = 0; i < PICKUP_MAX; i++) {
+            Pickup *c = &w->pickups.items[i];
+            float dx = w->player.pos.x - c->pos.x;
+            if (!c->alive || vec2_length(vec2_sub(w->player.pos, c->pos)) > range) continue;
+            float step = SDL_min(SDL_fabsf(dx), pull * dt);   /* never overshoot the ship */
+            c->pos.x += dx < 0.0f ? -step : step;
+        }
     }
 
     if (can_collect) {
@@ -294,10 +315,15 @@ void powerups_new_game(World *w)
     w->next_life_score = FIRST_LIFE_SCORE;
     w->carrier         = (Carrier){0};
     w->carrier_timer   = -1.0f;
+    w->upgrades        = (Upgrades){0};
+    w->offer_count     = 0;
 }
 
 void powerups_wave_started(World *w)
 {
+    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0) {
+        w->player.shield = true;   /* START SHIELDED: a fresh bubble every wave */
+    }
     w->carrier.active = false;   /* last wave's carrier (if any) is gone */
     w->carrier_timer  = -1.0f;
     if (w->wave_def.kind != WAVE_FORMATION) {
@@ -387,4 +413,55 @@ void powerups_update_carrier(World *w, float enemy_dt)
     if (carrier_update(&w->carrier, enemy_dt)) {
         world_emit(w, EVT_CARRIER_ESCAPED, 0, w->carrier.pos.x);
     }
+}
+
+/* ---------------------------------------------------------------------------
+ * Stage 4: upgrades
+ * --------------------------------------------------------------------------- */
+
+void powerups_apply_upgrades(World *w)
+{
+    const Upgrades *u = &w->upgrades;
+    w->player.mods = (PlayerMods){
+        .speed       = 1.0f + 0.10f * (float)upgrade_rank(u, UPG_SPEED),
+        .cooldown    = 1.0f - 0.10f * (float)upgrade_rank(u, UPG_COOLDOWN),
+        .extra_shots = upgrade_rank(u, UPG_EXTRA_SHOT),
+        .duration    = 1.0f + 0.25f * (float)upgrade_rank(u, UPG_DURATION),
+    };
+    w->storage.capacity = STORAGE_SLOTS + upgrade_rank(u, UPG_STORAGE);
+}
+
+int powerups_wall_hp(const World *w)
+{
+    return world_profile(w)->barrier_hp + upgrade_rank(&w->upgrades, UPG_WALLS);
+}
+
+bool powerups_offer_upgrades(World *w)
+{
+    w->offer_count    = upgrade_offer(&w->upgrades, &w->drop_rng, w->offer);
+    w->offer_selected = w->offer_count / 2;   /* start on the middle card */
+    if (w->offer_count == 0) {
+        return false;   /* everything is maxed: no pick screen */
+    }
+    world_emit(w, EVT_UPGRADE_OFFERED, w->offer_count, (float)GAME_WIDTH * 0.5f);
+    return true;
+}
+
+bool powerups_update_upgrade_pick(World *w, const Input *input)
+{
+    int dir = (input_pressed(input, ACTION_MOVE_RIGHT) ? 1 : 0) - (input_pressed(input, ACTION_MOVE_LEFT) ? 1 : 0);
+    if (dir != 0 && w->offer_count > 1) {
+        w->offer_selected = (w->offer_selected + dir + w->offer_count) % w->offer_count;
+        world_emit(w, EVT_UPGRADE_SELECTED, w->offer_selected, (float)GAME_WIDTH * 0.5f);
+    }
+    bool take = input_pressed(input, ACTION_FIRE) || input_pressed(input, ACTION_CONFIRM);
+    if (!take || w->phase_time < UPGRADE_INPUT_DELAY || w->offer_count == 0) {
+        return false;
+    }
+    UpgradeId id = w->offer[w->offer_selected];
+    upgrade_take(&w->upgrades, id);
+    powerups_apply_upgrades(w);
+    world_emit(w, EVT_UPGRADE_CHOSEN, (int)id, (float)GAME_WIDTH * 0.5f);
+    w->offer_count = 0;
+    return true;
 }

@@ -81,6 +81,10 @@ typedef enum EventType {
     EVT_CARRIER_DAMAGED, /* a shot hit the carrier without bringing it down */
     EVT_CARRIER_DESTROYED, /* the carrier was shot down (points and a capsule) */
     EVT_CARRIER_ESCAPED, /* the carrier got across */
+    /* Upgrades (M9 stage 4). */
+    EVT_UPGRADE_OFFERED, /* the pick screen opened after a boss; value = cards offered */
+    EVT_UPGRADE_SELECTED, /* the player moved to another card; value = its index */
+    EVT_UPGRADE_CHOSEN,  /* an upgrade was taken; value = its UpgradeId */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
     EVT_COUNT

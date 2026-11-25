@@ -19,14 +19,16 @@
 #include <stdbool.h>
 #include "game/pickup.h"
 
-enum { STORAGE_SLOTS = 3 };
+enum { STORAGE_SLOTS = 3, STORAGE_MAX = 4 };   /* 3 slots; a 4th with the BIGGER STORAGE upgrade */
 
 typedef struct Storage {
-    PickupType slots[STORAGE_SLOTS];   /* slots[0 .. count-1] are filled */
+    PickupType slots[STORAGE_MAX];     /* slots[0 .. count-1] are filled */
     int        count;                  /* how many are filled            */
+    int        capacity;               /* how many slots there are (3, or 4 with the upgrade) */
     int        selected;               /* the slot USE would use (0 when empty) */
 } Storage;
 
+/* Empty, with STORAGE_SLOTS slots. */
 void storage_clear(Storage *s);
 
 /* Puts 'type' into the first free slot. Returns false if all are full. */
