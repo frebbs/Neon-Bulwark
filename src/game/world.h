@@ -160,6 +160,12 @@ void world_cheat_skip_wave(World *w);
 /* Advances the game by exactly one fixed tick of 'dt' seconds. */
 void world_update(World *w, const Input *input, float dt);
 
+/* How intense the music should be right now (M10 adaptive music), 0 calm
+ * .. 1 full. A pure reading of the World: the invaders' height, enemy shots
+ * in the air, few enemies left, the last life, the boss and its phase.
+ * The App hands it to the mixer, which glides there smoothly. */
+float world_music_intensity(const World *w);
+
 /* Draws the world. 'alpha' (0..1) is how far we are between the previous
  * tick and the current one, used to interpolate positions. 'art' holds the
  * sprites and background (BORROWED); NULL draws everything as vectors. */

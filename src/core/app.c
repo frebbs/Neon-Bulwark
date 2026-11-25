@@ -35,6 +35,14 @@ static void app_update_fps(App *app, Uint64 now_ns);
 
 /* Music loops, loaded into the mixer's music slots (slot = MusicId).
  * dark_136.ogg plays on boss waves (states/play.c picks the track). */
+/* Each track's calm layer (M10: the same loop without drums, made with
+ * tools/make_stems.py). A missing one just means that track never calms. */
+static const char *const APP_MUSIC_CALM_PATHS[MUSIC_COUNT] = {
+    [MUSIC_MENU] = "assets/music/dark_120_calm.ogg",
+    [MUSIC_GAME] = "assets/music/dark_128_calm.ogg",
+    [MUSIC_BOSS] = "assets/music/dark_136_calm.ogg",
+};
+
 static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120.ogg",
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
@@ -188,6 +196,7 @@ bool app_init(App *app, const char *title)
         /* Any music that fails to load is skipped (silence instead). */
         for (int i = 0; i < MUSIC_COUNT; i++) {
             audio_load_music(&app->audio, i, APP_MUSIC_PATHS[i]);
+            audio_load_music_calm(&app->audio, i, APP_MUSIC_CALM_PATHS[i]);
         }
 
         /* Sound effects use the retro synth (set 0, the default): the
@@ -466,6 +475,11 @@ void app_play_music(App *app, MusicId id)
 {
     if (app->audio.music_current != (int)id) {
         audio_play_music(&app->audio, (int)id);
+    }
+    /* The menus always play their track in full; in a game, states/play.c
+     * sets the intensity from the World every tick. */
+    if (id == MUSIC_MENU) {
+        audio_set_music_intensity(&app->audio, 1.0f);
     }
 }
 

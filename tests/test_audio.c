@@ -14,6 +14,7 @@
 #include "audio/sfx.h"
 #include "audio/music.h"
 #include "audio/wav.h"
+#include "audio/audio.h"
 
 static int g_failures = 0;
 
@@ -80,6 +81,78 @@ int main(void)
         CHECK(peak > 3000);                 /* not silent */
         printf("  %s: %d frames, peak %d\n", LOOPS[i], m.frame_count, peak);
         music_free(&m);
+    }
+
+    /* M10 adaptive music. The shipped calm layers are the same length as
+     * their full tracks (so both wrap on the same frame). */
+    static const char *const CALM[] = {
+        "assets/music/dark_120_calm.ogg", "assets/music/dark_128_calm.ogg", "assets/music/dark_136_calm.ogg",
+    };
+    for (size_t i = 0; i < sizeof CALM / sizeof CALM[0]; i++) {
+        Music full, calm;
+        bool ok = music_load(&full, LOOPS[i]) && music_load(&calm, CALM[i]);
+        CHECK(ok);
+        if (ok) {
+            CHECK(SDL_abs(full.frame_count - calm.frame_count) <= 1);
+            printf("  %s: %d frames (full %d)\n", CALM[i], calm.frame_count, full.frame_count);
+        }
+        music_free(&full);
+        music_free(&calm);
+    }
+
+    /* The layer blend, on a hand-built Audio (no device): full track = a
+     * constant 300, calm layer = a constant 60 (quiet, so the soft clip stays linear-ish). At intensity 0 the mix is
+     * the calm layer (x AUDIO_CALM_GAIN); asked for 1, it glides there in
+     * AUDIO_INTENSITY_RISE seconds, steadily, never jumping; back down takes
+     * AUDIO_INTENSITY_FALL. */
+    {
+        static Audio a;   /* static: the struct holds big buffers */
+        SDL_memset(&a, 0, sizeof a);
+        const int n = 4800;
+        a.music[0].frames = SDL_calloc((size_t)n * 2, sizeof(Sint16));
+        a.music_calm[0].frames = SDL_calloc((size_t)n * 2, sizeof(Sint16));
+        CHECK(a.music[0].frames != NULL && a.music_calm[0].frames != NULL);
+        if (a.music[0].frames != NULL && a.music_calm[0].frames != NULL) {
+            a.music[0].frame_count = a.music_calm[0].frame_count = n;
+            for (int k = 0; k < n * 2; k++) { a.music[0].frames[k] = 300; a.music_calm[0].frames[k] = 60; }
+            a.music_current = 0;
+            a.music_volume = 32.768f;   /* x 1/32768: the mix is in plain sample units / 1000 */
+            a.master_volume = 1.0f;
+            a.music_intensity = 0.0f;
+            a.music_target = 0.0f;
+            float out[2 * 480];
+            audio_mix(&a, out, 480);
+            /* Soft clip is ~linear this low: out ~= value / 1000 x 1.5 x ... keep it relative. */
+            float calm_level = out[0];
+            a.music_target = 1.0f;
+            float prev = calm_level, biggest_step = 0.0f;
+            int frames_to_full = 0;
+            for (int c = 0; c < 400 && a.music_intensity < 1.0f; c++) {
+                audio_mix(&a, out, 480);
+                for (int f = 0; f < 480; f++) {
+                    biggest_step = SDL_max(biggest_step, SDL_fabsf(out[f * 2] - prev));
+                    prev = out[f * 2];
+                }
+                frames_to_full += 480;
+            }
+            float full_level = out[0];
+            CHECK(full_level > calm_level * 3.0f);                 /* 300 vs 60 x 1.33 */
+            CHECK(SDL_fabsf((float)frames_to_full / (float)AUDIO_SAMPLE_RATE - AUDIO_INTENSITY_RISE) < 0.02f);
+            CHECK(biggest_step < (full_level - calm_level) / 1000.0f);   /* a smooth ramp, no jump */
+            a.music_target = 0.0f;
+            int frames_to_calm = 0;
+            for (int c = 0; c < 1000 && a.music_intensity > 0.0f; c++) {
+                audio_mix(&a, out, 480);
+                frames_to_calm += 480;
+            }
+            CHECK(SDL_fabsf((float)frames_to_calm / (float)AUDIO_SAMPLE_RATE - AUDIO_INTENSITY_FALL) < 0.02f);
+            CHECK(SDL_fabsf(out[2 * 479] - calm_level) < 1e-4f);   /* the LAST frame: the glide ended mid-chunk */
+            /* The calm layer's gain against the full track, before the soft clip. */
+            printf("  music layers: calm %.4f -> full %.4f in %.2f s, back in %.2f s\n", (double)calm_level,
+                   (double)full_level, (double)frames_to_full / (double)AUDIO_SAMPLE_RATE, (double)frames_to_calm / (double)AUDIO_SAMPLE_RATE);
+        }
+        SDL_free(a.music[0].frames);
+        SDL_free(a.music_calm[0].frames);
     }
 
     /* Sample sound effects: a missing WAV fails cleanly (no generated set

@@ -1430,6 +1430,42 @@ static void test_walls_on_restart(void)
     CHECK(over && w.lives == 0);
 }
 
+/* M10 adaptive music: calm when quiet, building with the danger. */
+static void test_music_intensity(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 41, DIFFICULTY_NORMAL);
+    CHECK(w.phase == PHASE_WAVE_INTRO && world_music_intensity(&w) < 0.5f);
+    skip_intro(&w, &in);
+    w.enemy_fire_timer = 1000.0f;
+    bullet_pool_clear(&w.enemy_bullets);
+    float calm = world_music_intensity(&w);
+    CHECK(calm >= 0.3f && calm < 0.5f);                       /* a full grid at the top: calm */
+    w.formation.origin.y += 300.0f;                           /* invaders much lower */
+    float low = world_music_intensity(&w);
+    CHECK(low > calm + 0.2f);
+    w.lives = 1;
+    CHECK(world_music_intensity(&w) > low);                   /* the last life pushes it up */
+    for (int i = 0; i < 20; i++) bullet_spawn(&w.enemy_bullets, vec2(100.0f, 300.0f), vec2(0.0f, 100.0f));
+    CHECK(world_music_intensity(&w) == 1.0f);                 /* shots everywhere + last life: full */
+    w.phase = PHASE_GAME_OVER;
+    CHECK(world_music_intensity(&w) == 0.0f);
+    /* Bosses build with their phase. */
+    start_game(&w, 41, DIFFICULTY_NORMAL);
+    for (int i = 0; i < 3; i++) world_cheat_skip_wave(&w);
+    skip_intro(&w, &in);
+    float prev = 0.0f;
+    for (int phase = 1; phase <= 3; phase++) {
+        w.boss.phase = phase;
+        float v = world_music_intensity(&w);
+        CHECK(v > prev && v <= 1.0f);
+        prev = v;
+    }
+    CHECK(prev == 1.0f);
+}
+
 /* M10: each wave has its background, wave 1 the menus' nebula, cycling. */
 static void test_backgrounds(void)
 {
@@ -1467,6 +1503,7 @@ int main(void)
     test_progression();
     test_walls_on_restart();
     test_backgrounds();
+    test_music_intensity();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

@@ -59,6 +59,10 @@ static void play_update(App *app, float dt)
     world_update(&app->world, &app->input, dt);
     app_dispatch_events(app);
     play_music_for_world(app);
+    /* Adaptive music (M10): calm when things are quiet, full when the
+     * invaders are low, shots fill the air, the last few enemies rush, on
+     * the last life, or in a boss's later phases. */
+    audio_set_music_intensity(&app->audio, world_music_intensity(&app->world));
 }
 
 static void play_draw(App *app, float alpha)

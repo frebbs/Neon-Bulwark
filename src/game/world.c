@@ -1130,6 +1130,40 @@ void world_cheat_skip_wave(World *w)
 }
 
 /* ---------------------------------------------------------------------------
+ * Adaptive music (M10)
+ * --------------------------------------------------------------------------- */
+
+float world_music_intensity(const World *w)
+{
+    switch (w->phase) {
+    case PHASE_GAME_OVER:   return 0.0f;    /* the calm layer under the banner */
+    case PHASE_UPGRADE:     return 0.15f;   /* a breather while choosing */
+    case PHASE_WAVE_INTRO:  return 0.3f;
+    case PHASE_PLAYER_DEAD: return 0.3f;
+    case PHASE_PLAYING:     break;
+    }
+    /* A boss: from 0.6 in phase 1 to full in phase 3. */
+    if (boss_active(&w->boss)) {
+        return SDL_min(0.4f + 0.2f * (float)w->boss.phase, 1.0f);
+    }
+    /* A formation: the strongest of three dangers... */
+    float low = 0.0f;   /* how far down the invaders are: 0 at the top third, 1 at the ship */
+    if (w->formation.alive_count > 0) {
+        float lowest = formation_lowest_y(&w->formation);
+        low = clampf((lowest - 420.0f) / (w->player.pos.y - 420.0f), 0.0f, 1.0f);
+    }
+    float shots = clampf((float)bullet_pool_count(&w->enemy_bullets) / 10.0f, 0.0f, 1.0f);
+    float left  = 0.0f;   /* the last few enemies of the grid speed up: so does the music */
+    if (w->formation.grid_count > 0) {
+        left = 1.0f - clampf((float)w->formation.alive_count / ((float)w->formation.grid_count * 0.3f), 0.0f, 1.0f);
+    }
+    float danger = SDL_max(low, SDL_max(shots, left));
+    /* ...on top of a base, plus a push on the last life. */
+    float level = 0.35f + 0.65f * danger + (w->lives == 1 ? 0.2f : 0.0f);
+    return clampf(level, 0.0f, 1.0f);
+}
+
+/* ---------------------------------------------------------------------------
  * Update
  * --------------------------------------------------------------------------- */
 

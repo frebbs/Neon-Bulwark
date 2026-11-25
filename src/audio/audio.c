@@ -12,13 +12,18 @@
  * both sets. */
 #define AUDIO_SAMPLE_GAIN 0.5f
 
+/* The calm layer (no drums) is ~7 dB quieter than the full mix; lifting it a
+ * little (+2.5 dB) keeps the calm moments from sounding like the music
+ * dipped, while the drums arriving still feel like a build. */
+#define AUDIO_CALM_GAIN 1.33f
+
 /* ---------------------------------------------------------------------------
  * Audio thread
  * --------------------------------------------------------------------------- */
 
 /* Adds every active voice into 'out' ('frames' stereo frames). Runs on the
  * audio thread, with the stream locked by SDL. */
-static void mix(Audio *a, float *out, int frames)
+void audio_mix(Audio *a, float *out, int frames)
 {
     memset(out, 0, (size_t)frames * AUDIO_CHANNELS * sizeof *out);
 
@@ -44,15 +49,36 @@ static void mix(Audio *a, float *out, int frames)
     /* Music: one looping stereo track. When it reaches the end, it wraps
      * back to frame 0 (the loop file is cut so that's seamless). */
     if (a->music_current >= 0) {
-        const Music *m = &a->music[a->music_current];
-        const float scale = a->music_volume / 32768.0f;   /* 16-bit -> -1..1, then volume */
+        const Music *m    = &a->music[a->music_current];
+        const Music *calm = &a->music_calm[a->music_current];
+        const bool   layered = (calm->frames != NULL);
+        /* The loop length: the shorter of the two layers, so both wrap together. */
+        const int    length  = layered ? SDL_min(m->frame_count, calm->frame_count) : m->frame_count;
+        const float  scale   = a->music_volume / 32768.0f;   /* 16-bit -> -1..1, then volume */
+        /* The intensity glides a little every FRAME (not every chunk), so even
+         * a fast change is a smooth ramp: one frame's step is 1 / (rate x time). */
+        const float  up   = 1.0f / ((float)AUDIO_SAMPLE_RATE * AUDIO_INTENSITY_RISE);
+        const float  down = 1.0f / ((float)AUDIO_SAMPLE_RATE * AUDIO_INTENSITY_FALL);
         for (int i = 0; i < frames; i++) {
-            out[i * 2 + 0] += (float)m->frames[a->music_pos * 2 + 0] * scale;
-            out[i * 2 + 1] += (float)m->frames[a->music_pos * 2 + 1] * scale;
-            a->music_pos++;
-            if (a->music_pos >= m->frame_count) {
-                a->music_pos = 0;
+            if (a->music_pos >= length) a->music_pos = 0;
+            float full_l = (float)m->frames[a->music_pos * 2 + 0];
+            float full_r = (float)m->frames[a->music_pos * 2 + 1];
+            if (layered) {
+                float t = a->music_intensity;
+                if (t < a->music_target)      t = SDL_min(t + up, a->music_target);
+                else if (t > a->music_target) t = SDL_max(t - down, a->music_target);
+                a->music_intensity = t;
+                /* A LINEAR blend: the calm layer is part of the full track
+                 * (everything but the drums), so the shared parts stay at
+                 * the same level all the way through the fade. */
+                float calm_l = (float)calm->frames[a->music_pos * 2 + 0] * AUDIO_CALM_GAIN;
+                float calm_r = (float)calm->frames[a->music_pos * 2 + 1] * AUDIO_CALM_GAIN;
+                full_l = calm_l + (full_l - calm_l) * t;
+                full_r = calm_r + (full_r - calm_r) * t;
             }
+            out[i * 2 + 0] += full_l * scale;
+            out[i * 2 + 1] += full_r * scale;
+            a->music_pos++;
         }
     }
 
@@ -80,7 +106,7 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream,
     int frames_needed = additional_amount / frame_bytes;
     while (frames_needed > 0) {
         int frames = SDL_min(frames_needed, AUDIO_MIX_FRAMES);
-        mix(a, a->mix_buffer, frames);
+        audio_mix(a, a->mix_buffer, frames);
         SDL_PutAudioStreamData(stream, a->mix_buffer, frames * frame_bytes);
         frames_needed -= frames;
     }
@@ -96,6 +122,8 @@ bool audio_init(Audio *a)
     a->master_volume = 0.6f;
     a->music_volume  = 0.3f;    /* background level; loops are normalised to a -3 dBFS peak */
     a->music_current = -1;
+    a->music_intensity = 1.0f;   /* no calm layer playing: full, as before M10 */
+    a->music_target    = 1.0f;
 
     /* 1. Generate every sound (heap memory, start-up only). */
     for (int i = 0; i < SFX_COUNT; i++) {
@@ -134,6 +162,7 @@ void audio_shutdown(Audio *a)
     }
     for (int i = 0; i < AUDIO_MAX_MUSIC; i++) {
         music_free(&a->music[i]);
+        music_free(&a->music_calm[i]);
     }
     a->music_current = -1;
     for (int set = 0; set < AUDIO_MAX_SFX_SETS; set++) {
@@ -212,6 +241,27 @@ bool audio_load_music(Audio *a, int slot, const char *path)
     }
     music_free(&a->music[slot]);
     return music_load(&a->music[slot], path);
+}
+
+bool audio_load_music_calm(Audio *a, int slot, const char *path)
+{
+    if (a->stream == NULL || slot < 0 || slot >= AUDIO_MAX_MUSIC || slot == a->music_current) {
+        return false;   /* no device, bad slot, or the audio thread may be reading it */
+    }
+    music_free(&a->music_calm[slot]);
+    return music_load(&a->music_calm[slot], path);
+}
+
+void audio_set_music_intensity(Audio *a, float target)
+{
+    target = SDL_clamp(target, 0.0f, 1.0f);
+    if (a->stream == NULL) {
+        a->music_target = target;
+        return;
+    }
+    SDL_LockAudioStream(a->stream);   /* the audio thread reads it */
+    a->music_target = target;
+    SDL_UnlockAudioStream(a->stream);
 }
 
 void audio_play_music(Audio *a, int slot)

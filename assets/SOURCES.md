@@ -162,6 +162,17 @@ style but sounded too happy, so those loops were dropped. Current tags ("dark" r
 (bars 8-24, 1-beat equal-power crossfade of the following beat into the loop start,
 peak normalised to -3 dBFS, Vorbis q5). Source FLACs: `~/ai/ComfyUI/output/audio/neon_<name>_00001.flac`.
 
+### Calm layers (M10 adaptive music): `dark_120_calm.ogg`, `dark_128_calm.ogg`, `dark_136_calm.ogg`
+
+Made from the shipped loops above (not generated: a second ACE-Step run would be a different tune). **Demucs**
+`htdemucs` (4 stems: drums / bass / other / vocals), CPU, in its own environment `~/ai/demucs-venv` (torch CPU,
+demucs 4.1, soundfile; ComfyUI's environment untouched):
+`~/ai/demucs-venv/bin/python -I tools/make_stems.py assets/music/dark_NNN.ogg assets/music/dark_NNN_calm.ogg`.
+The loop is tiled 3x, resampled 48 -> 44.1 kHz for the model, separated, resampled back and the middle copy kept
+(seamless, exactly the same length). Calm = other + vocals + 0.5 x bass (no drums), peak capped at 0.97, Ogg Vorbis.
+Stems add back up to the original within 2.4 % (120), 4.1 % (128), 10.7 % (136) RMS. All three were compared by ear
+(calm, and calm fading into full) and approved.
+
 ## Sound effects: generated candidates (not shipped)
 
 These were compared with the built-in retro synth in M4 and preferred the synth for every
