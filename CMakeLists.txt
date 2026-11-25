@@ -76,6 +76,7 @@ add_library(neon_core STATIC
         src/systems/kvfile.c
         src/systems/save.c
         src/systems/achievements.c
+        src/systems/stats.c
         src/ui/menu.c
         src/ui/toast.c
         src/states/state.c

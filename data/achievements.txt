@@ -4,7 +4,7 @@
 # One [id] section per achievement. The id is what the progress file uses,
 # so don't rename an id once players have progress (name/desc are free).
 #
-#   name, desc      shown in game. The vector font has A-Z 0-9 and - . : ! < > /
+#   name, desc      shown in game. The vector font has A-Z 0-9 and - + . : ! < > / %
 #   event           what counts (see core/events.h): enemy_killed, wave_cleared,
 #                   shot_clash, score_changed, game_over, game_started, ...
 #   count           how many matching events unlock it (default 1)
@@ -12,7 +12,10 @@
 #   filters         min_wave, min_score, min_difficulty (easy/normal/hard/insane),
 #                   max_lives, flawless = 1 (no life lost in the wave; works with
 #                   wave_cleared and boss_defeated),
-#                   perfect = 1 (no shot missed in the wave)
+#                   perfect = 1 (no shot missed in the wave),
+#                   value = N / min_value = N (the event's own value: see
+#                   core/events.h; e.g. special_used value 5 = the smart bomb,
+#                   combo_changed min_value 8 = a x8 combo)
 #
 # Order here = order on the achievements screen.
 # =============================================================================
@@ -136,3 +139,88 @@ name  = MARATHON
 desc  = FINISH 25 GAMES
 event = game_over
 count = 25
+
+# ---- M10: the M8/M9 content (power-ups, bonuses, upgrades, bosses) ----
+
+[powered_up]
+name  = POWERED UP
+desc  = CATCH YOUR FIRST POWER-UP
+event = powerup_collected
+
+[arsenal]
+name  = ARSENAL
+desc  = CATCH 50 POWER-UPS
+event = powerup_collected
+count = 50
+
+[saved_by_bubble]
+name  = SAVED BY THE BUBBLE
+desc  = SURVIVE A HIT WITH YOUR SHIELD
+event = shield_broken
+
+# special_used value 5 = the smart bomb (PickupType order in game/pickup.h)
+[kaboom]
+name  = KABOOM
+desc  = SET OFF A SMART BOMB
+event = special_used
+value = 5
+
+# special_used value 6 = slow-mo
+[bullet_time]
+name  = BULLET TIME
+desc  = USE SLOW-MO
+event = special_used
+value = 6
+
+[chain_reaction]
+name      = CHAIN REACTION
+desc      = REACH A X8 COMBO
+event     = combo_changed
+min_value = 8
+
+# medal_collected value = the medal's points (2000 is the top of the chain)
+[gold_rush]
+name      = GOLD RUSH
+desc      = CATCH A 2000 POINT MEDAL
+event     = medal_collected
+min_value = 2000
+
+[cargo_hunter]
+name  = CARGO HUNTER
+desc  = SHOOT DOWN A BONUS CARRIER
+event = carrier_destroyed
+
+[pirate]
+name  = PIRATE
+desc  = SHOOT DOWN 10 BONUS CARRIERS
+event = carrier_destroyed
+count = 10
+
+[second_wind]
+name  = SECOND WIND
+desc  = EARN AN EXTRA LIFE
+event = extra_life
+
+[upgraded]
+name  = UPGRADED
+desc  = CHOOSE YOUR FIRST UPGRADE
+event = upgrade_chosen
+
+[overclocked]
+name  = OVERCLOCKED
+desc  = CHOOSE 5 UPGRADES IN ONE GAME
+event = upgrade_chosen
+count = 5
+scope = game
+
+[boss_slayer]
+name  = BOSS SLAYER
+desc  = DEFEAT 6 BOSSES
+event = boss_defeated
+count = 6
+
+[deep_space]
+name     = DEEP SPACE
+desc     = CLEAR WAVE 20
+event    = wave_cleared
+min_wave = 20

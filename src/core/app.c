@@ -173,6 +173,12 @@ bool app_init(App *app, const char *title)
         if (asset_path(defs_path, sizeof defs_path, "data/achievements.txt")) {
             achievements_load_defs(&app->achievements, defs_path);
         }
+        stats_init(&app->stats);
+        if (kv_pref_path("stats.cfg", app->stats_path, sizeof app->stats_path)) {
+            stats_read_file(&app->stats, app->stats_path);   /* missing on the first run: all zero */
+        } else {
+            app->stats_path[0] = '\0';
+        }
         if (kv_pref_path("achievements.cfg", app->achievements_path, sizeof app->achievements_path)) {
             achievements_read_progress(&app->achievements, app->achievements_path);
         } else {
@@ -187,6 +193,7 @@ bool app_init(App *app, const char *title)
     event_bus_init(&app->bus);
     event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
     event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
+    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
 
     /* Images are optional too: any that fail to load are drawn as vectors. */
     art_load(&app->art, app->gpu);
@@ -361,6 +368,7 @@ void app_apply_settings(App *app)
         if (!input_action_rebindable((Action)a)) continue;
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
             app->input.keys[a][b] = (SDL_Scancode)s->keys[a][b];
+            app->input.pads[a][b] = s->pads[a][b];
         }
     }
 
@@ -453,6 +461,9 @@ void app_record_progress(App *app)
     }
     if (app->achievements.dirty) {
         save_achievements(app);
+    }
+    if (app->stats.dirty && app->stats_path[0] != '\0') {
+        stats_write_file(&app->stats, app->stats_path);
     }
 }
 

@@ -63,6 +63,10 @@ static void play_update(App *app, float dt)
      * invaders are low, shots fill the air, the last few enemies rush, on
      * the last life, or in a boss's later phases. */
     audio_set_music_intensity(&app->audio, world_music_intensity(&app->world));
+    /* Lifetime stats (M10): time actually spent playing (cheated runs don't count). */
+    if (app->world.phase == PHASE_PLAYING && !app->world.cheated) {
+        stats_add_play_time(&app->stats, dt);
+    }
 }
 
 static void play_draw(App *app, float alpha)

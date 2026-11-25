@@ -33,9 +33,11 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
-Keyboard keys for moving, firing, the special slots and pause can be changed in **Settings >
-Controls** (two keys per action; a key used elsewhere moves over; Backspace empties a slot). The
-menu keys (arrows, Enter, Esc) always work, and gamepad buttons are fixed. **How to play** on the
+Keys and gamepad buttons for moving, firing, the special slots and pause can be changed in
+**Settings > Controls** (DEVICE switches between keyboard and gamepad; two per action; one used
+elsewhere moves over; Backspace / the pad's Back empties a slot; the triggers LT / RT can be bound
+too). The menu keys (arrows, Enter, Esc) and the pad's B, Start and Guide always work.
+**Stats:** the achievements screen has a second page (left / right) with lifetime statistics. **How to play** on the
 title screen explains enemies, power-ups, specials, bonuses and bosses.
 
 **Developer cheats (Debug builds only)**, for testing later waves. Release builds don't contain

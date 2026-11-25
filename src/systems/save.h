@@ -42,6 +42,9 @@ typedef struct Settings {
     /* Keyboard bindings (M10): SDL scancodes, keys[action][slot], 0 = empty.
      * Only the rebindable actions (input_action_rebindable) are saved. */
     int  keys[ACTION_COUNT][INPUT_KEYS_PER_ACTION];
+    /* Gamepad bindings (M10): an SDL gamepad button, INPUT_PAD_LT / _RT, or
+     * INPUT_PAD_NONE (-1). Saved as "pad_<name>_<slot> = N". */
+    int  pads[ACTION_COUNT][INPUT_KEYS_PER_ACTION];
 } Settings;
 
 enum {

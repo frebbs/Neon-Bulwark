@@ -240,11 +240,75 @@ static void test_key_bindings(void)
     CHECK(b.settings.keys[ACTION_UP][0] == SDL_SCANCODE_UP);
 }
 
+/* M10 gamepad rebinding: the rules, the triggers as buttons, the file. */
+static void test_pad_bindings(void)
+{
+    Input in;
+    input_init(&in);
+    CHECK(in.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH && in.pads[ACTION_FIRE][1] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    /* RT for fire; RB moves from fire's slot 2 to USE when bound there. */
+    CHECK(input_bind_button(&in, ACTION_FIRE, 1, INPUT_PAD_RT) && in.pads[ACTION_FIRE][1] == INPUT_PAD_RT);
+    CHECK(input_bind_button(&in, ACTION_USE, 0, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    CHECK(input_bind_button(&in, ACTION_USE, 1, SDL_GAMEPAD_BUTTON_SOUTH));
+    CHECK(in.pads[ACTION_FIRE][0] == INPUT_PAD_NONE);   /* A was fire's: taken away */
+    /* B, Start and Guide stay with the menus; menu actions can't be rebound. */
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_EAST));
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_START));
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_GUIDE));
+    CHECK(!input_bind_button(&in, ACTION_CONFIRM, 0, SDL_GAMEPAD_BUTTON_NORTH));
+    CHECK(SDL_strcmp(input_button_name(INPUT_PAD_RT), "RT") == 0 && SDL_strcmp(input_button_name(INPUT_PAD_NONE), "-") == 0);
+
+    /* A trigger pulled past half way is one fresh press; held, no more. */
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    ev.gaxis.axis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    ev.gaxis.value = 30000;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_FIRE] && input_take_button(&in) == INPUT_PAD_RT);
+    SDL_zero(in.latched);
+    ev.gaxis.value = 31000;                      /* still held */
+    input_handle_event(&in, &ev);
+    CHECK(!in.latched[ACTION_FIRE] && input_take_button(&in) == INPUT_PAD_NONE);
+    ev.gaxis.value = 0;                          /* released... */
+    input_handle_event(&in, &ev);
+    ev.gaxis.value = 30000;                      /* ...and pulled again */
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_FIRE]);
+    /* A plain button event. */
+    SDL_zero(in.latched);
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    ev.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_USE] && !in.latched[ACTION_FIRE] && in.latched[ACTION_CONFIRM]);   /* A still confirms in menus */
+
+    input_reset_buttons(&in);
+    CHECK(in.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH);
+
+    /* Saved and loaded, -1 = empty, reserved buttons refused. */
+    SaveData a, b;
+    save_defaults(&a);
+    a.settings.pads[ACTION_FIRE][1] = INPUT_PAD_RT;
+    a.settings.pads[ACTION_USE][1]  = INPUT_PAD_NONE;
+    char text[4096];
+    CHECK(save_format(&a, text, sizeof text) > 0);
+    save_defaults(&b);
+    save_parse(&b, text);
+    CHECK(b.settings.pads[ACTION_FIRE][1] == INPUT_PAD_RT && b.settings.pads[ACTION_USE][1] == INPUT_PAD_NONE);
+    save_defaults(&b);
+    char bad[64];
+    SDL_snprintf(bad, sizeof bad, "pad_fire_1 = %d\npad_fire_2 = 999\n", (int)SDL_GAMEPAD_BUTTON_START);
+    save_parse(&b, bad);
+    CHECK(b.settings.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH && b.settings.pads[ACTION_FIRE][1] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+}
+
 int main(void)
 {
     printf("test_systems\n");
     test_save_round_trip();
     test_key_bindings();
+    test_pad_bindings();
     test_save_tolerant();
     test_save_file();
     test_menu();

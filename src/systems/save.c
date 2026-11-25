@@ -88,6 +88,11 @@ static void bind_key_name(Action a, int slot, char *out, size_t size)
     SDL_snprintf(out, size, "key_%s_%d", bind_name(a), slot + 1);
 }
 
+static void bind_pad_name(Action a, int slot, char *out, size_t size)
+{
+    SDL_snprintf(out, size, "pad_%s_%d", bind_name(a), slot + 1);
+}
+
 /* Hi-scores are capped so a hand-edited file can't overflow an int later. */
 #define SAVE_MAX_SCORE 999999999
 
@@ -109,6 +114,7 @@ void save_defaults(SaveData *data)
     for (int a = 0; a < ACTION_COUNT; a++) {
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
             data->settings.keys[a][b] = (int)input_default_key((Action)a, b);
+            data->settings.pads[a][b] = input_default_button((Action)a, b);
         }
     }
 }
@@ -151,6 +157,15 @@ static void apply_key(SaveData *data, const char *key, long value)
              * default; 0 means "left empty on purpose". */
             if (value == 0 || input_key_bindable((SDL_Scancode)value)) {
                 data->settings.keys[a][b] = (int)value;
+            }
+            return;
+        }
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            char name[48];
+            bind_pad_name((Action)a, b, name, sizeof name);
+            if (SDL_strcmp(key, name) != 0) continue;
+            if (value == INPUT_PAD_NONE || input_button_bindable((int)value)) {
+                data->settings.pads[a][b] = (int)value;
             }
             return;
         }
@@ -209,6 +224,11 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
             bind_key_name((Action)a, b, name, sizeof name);
             APPEND("%s = %d\n", name, data->settings.keys[a][b]);
         }
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            char name[48];
+            bind_pad_name((Action)a, b, name, sizeof name);
+            APPEND("%s = %d\n", name, data->settings.pads[a][b]);
+        }
     }
 #undef APPEND
     return used;
@@ -231,7 +251,7 @@ bool save_read_file(SaveData *data, const char *path)
 
 bool save_write_file(const SaveData *data, const char *path)
 {
-    char text[2048];   /* the whole file fits easily */
+    char text[4096];   /* the whole file fits easily (~1.3 KB with the M10 bindings) */
     size_t len = save_format(data, text, sizeof text);
     if (len == 0) {
         SDL_Log("Save: text buffer too small");

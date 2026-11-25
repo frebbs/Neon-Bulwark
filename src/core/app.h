@@ -24,6 +24,7 @@
 #include "audio/audio.h"
 #include "core/events.h"
 #include "systems/achievements.h"
+#include "systems/stats.h"
 #include "ui/toast.h"
 
 /* A 'struct' groups related variables into one type.
@@ -62,6 +63,8 @@ typedef struct App {
     Achievements   achievements;              /* definitions + progress */
     char           achievements_path[1024];   /* progress file; empty = not saved */
     Toast          toast;                     /* "ACHIEVEMENT UNLOCKED" popup */
+    Stats          stats;                     /* M10: lifetime statistics (a bus listener too) */
+    char           stats_path[1024];          /* stats.cfg; empty = not saved */
 
     /* Screens. Each menu belongs to one state but lives here, so a state
      * keeps its selection when it's covered and uncovered again. */
@@ -74,7 +77,9 @@ typedef struct App {
     Menu           controls_menu;          /* M10: the controls screen */
     int            controls_slot;          /* which of the two key slots is selected */
     bool           controls_listening;     /* waiting for the new key */
+    bool           controls_pad;           /* showing the gamepad bindings (else the keyboard) */
     int            help_page;              /* M10: the how-to-play page shown */
+    bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
 

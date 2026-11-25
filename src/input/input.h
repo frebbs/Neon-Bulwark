@@ -42,6 +42,15 @@ typedef enum Action {
 
 enum { INPUT_MAX_GAMEPADS = 4, INPUT_KEYS_PER_ACTION = 2 };
 
+/* Gamepad "buttons" for the bindings: SDL's buttons (0 .. SDL_GAMEPAD_BUTTON_COUNT-1)
+ * plus the two triggers as virtual buttons (pressed past half way). */
+enum {
+    INPUT_PAD_NONE = -1,
+    INPUT_PAD_LT   = SDL_GAMEPAD_BUTTON_COUNT,
+    INPUT_PAD_RT,
+    INPUT_PAD_COUNT
+};
+
 typedef struct Input {
     bool  down[ACTION_COUNT];      /* held this tick                         */
     bool  was_down[ACTION_COUNT];  /* held last tick (to detect new presses) */
@@ -62,6 +71,13 @@ typedef struct Input {
     /* The last key pressed (a fresh press, not auto-repeat), for the controls
      * screen's "press a key" (cleared with input_take_key). */
     SDL_Scancode last_key;
+
+    /* GAMEPAD bindings in use (M10): pads[action][slot] is an SDL gamepad
+     * button, or INPUT_PAD_LT / INPUT_PAD_RT for the triggers (which SDL
+     * reports as axes, not buttons), or INPUT_PAD_NONE. */
+    int          pads[ACTION_COUNT][INPUT_KEYS_PER_ACTION];
+    int          last_button;          /* last fresh pad press (INPUT_PAD_NONE if none) */
+    bool         trigger_down[2];      /* LT, RT held last time we looked (for fresh presses) */
 
     /* Open gamepads. An empty slot is NULL. SDL owns the gamepad objects; we
      * hold pointers to them and must close each one we opened. */
@@ -112,3 +128,14 @@ const char *input_action_label(Action action);
 /* Returns the last fresh key press and forgets it (0 if none since the
  * last call). */
 SDL_Scancode input_take_key(Input *input);
+
+/* ---- Gamepad rebinding (M10) -------------------------------------------
+ * The same rules as the keys: only the rebindable actions, two slots each,
+ * a button does one thing. B (back), Start (pause) and Guide can't be
+ * bound, so the menus always work with a pad too. */
+int         input_default_button(Action action, int slot);
+void        input_reset_buttons(Input *input);
+bool        input_button_bindable(int button);
+bool        input_bind_button(Input *input, Action action, int slot, int button);
+const char *input_button_name(int button);   /* Xbox-style: "A", "RB", "LT", "D-PAD UP"; "-" for none */
+int         input_take_button(Input *input); /* the last fresh pad press, then forgets it */

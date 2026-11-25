@@ -15,6 +15,8 @@
  *
  *     min_wave = 5   min_score = 10000   min_difficulty = hard
  *     max_lives = 1  flawless = 1        perfect = 1
+ *     value = 5      min_value = 8       (M10: the event's own value, e.g. the
+ *                                         special used, or the combo reached)
  *
  * The system is an event-bus LISTENER (achievements_listener). Gameplay
  * never calls it and doesn't know it exists. When something unlocks, its
@@ -34,7 +36,7 @@
 #include "core/events.h"
 
 enum {
-    ACH_MAX      = 32,   /* at most this many achievements are loaded */
+    ACH_MAX      = 48,   /* at most this many achievements are loaded */
     ACH_ID_LEN   = 32,   /* sizes INCLUDE the terminating '\0' */
     ACH_NAME_LEN = 32,
     ACH_DESC_LEN = 64,
@@ -59,6 +61,10 @@ typedef struct AchievementDef {
     int       max_lives;       /* -1 = any */
     bool      need_flawless;
     bool      need_perfect;
+    /* M10: filters on the event's own VALUE (what it means depends on the
+     * event, see core/events.h): 'value' must equal, or be at least. */
+    bool      need_value;      int value;
+    bool      need_min_value;  int min_value;
 } AchievementDef;
 
 typedef struct Achievements {

@@ -12,8 +12,10 @@
 #include "audio/sound_events.h"
 #include "core/config.h"
 #include "core/events.h"
+#include "game/pickup.h"   /* PickupType numbers, used by value filters in the data file */
 #include "game/world.h"
 #include "systems/achievements.h"
+#include "systems/stats.h"
 #include "core/paths.h"
 
 static int g_failures = 0;
@@ -267,11 +269,41 @@ static void test_real_data_file(void)
     }
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
-    CHECK(a.count == 19);
+    CHECK(a.count == 33);   /* 19 + 14 for the M8/M9 content (M10) */
     for (int i = 0; i < a.count; i++) {
         CHECK(a.defs[i].desc[0] != '\0');
     }
     CHECK(achievements_find(&a, "first_blood") == 0);
+
+    /* M10: the value filters. The data file names specials by number, so
+     * check the numbers still mean what the file says (pickup.h order). */
+    CHECK(PICKUP_BOMB == 5 && PICKUP_SLOWMO == 6);
+    int kaboom = achievements_find(&a, "kaboom"), chain = achievements_find(&a, "chain_reaction");
+    int gold = achievements_find(&a, "gold_rush");
+    CHECK(kaboom >= 0 && chain >= 0 && gold >= 0);
+    if (kaboom >= 0 && chain >= 0 && gold >= 0) {
+        GameEvent use = ev(EVT_SPECIAL_USED);
+        use.value = PICKUP_SHIELD;
+        achievements_on_event(&a, &use);
+        CHECK(!a.unlocked[kaboom]);                  /* a different special: no */
+        use.value = PICKUP_BOMB;
+        achievements_on_event(&a, &use);
+        CHECK(a.unlocked[kaboom]);
+        GameEvent combo = ev(EVT_COMBO_CHANGED);
+        combo.value = 7;
+        achievements_on_event(&a, &combo);
+        CHECK(!a.unlocked[chain]);                   /* x7 isn't x8 */
+        combo.value = 8;
+        achievements_on_event(&a, &combo);
+        CHECK(a.unlocked[chain]);
+        GameEvent medal = ev(EVT_MEDAL_COLLECTED);
+        medal.value = 1900;
+        achievements_on_event(&a, &medal);
+        CHECK(!a.unlocked[gold]);
+        medal.value = 2000;
+        achievements_on_event(&a, &medal);
+        CHECK(a.unlocked[gold]);
+    }
 
     /* "Bullet Ballet" is about enemy SHOTS: shooting Diver bombs (their own
      * event, EVT_BOMB_SHOT) must not count, a real shot clash must. */
@@ -356,6 +388,77 @@ static void test_bot_session(void)
     printf("  bot session unlocked %d of %d\n", popped, a.count);
 }
 
+/* M10 lifetime stats: counting, bests, cheats ignored, time, text, file. */
+static void test_stats(void)
+{
+    Stats s;
+    stats_init(&s);
+    GameEvent kill = ev(EVT_ENEMY_KILLED);
+    for (int i = 0; i < 5; i++) stats_on_event(&s, &kill);
+    GameEvent combo = ev(EVT_COMBO_CHANGED);
+    combo.value = 6; stats_on_event(&s, &combo);
+    combo.value = 3; stats_on_event(&s, &combo);   /* lower: the best stays */
+    GameEvent cheat = ev(EVT_ENEMY_KILLED);
+    cheat.cheated = true;
+    stats_on_event(&s, &cheat);                    /* a cheated run never counts */
+    CHECK(s.value[STAT_KILLS] == 5 && s.value[STAT_BEST_COMBO] == 6 && s.dirty);
+
+    GameEvent shot = ev(EVT_SHOT_FIRED), miss = ev(EVT_SHOT_MISSED);
+    for (int i = 0; i < 8; i++) stats_on_event(&s, &shot);
+    for (int i = 0; i < 2; i++) stats_on_event(&s, &miss);
+    CHECK(stats_accuracy(&s) == 75);
+
+    for (int t = 0; t < 60 * 125; t++) stats_add_play_time(&s, 1.0f / 60.0f);   /* 125 s in ticks */
+    CHECK(s.value[STAT_PLAY_SECONDS] >= 124 && s.value[STAT_PLAY_SECONDS] <= 125);
+    s.value[STAT_PLAY_SECONDS] = 3725;
+    char text[64];
+    stats_value_text(&s, STAT_PLAY_SECONDS, text, sizeof text);
+    CHECK(SDL_strcmp(text, "1:02:05") == 0);
+    stats_value_text(&s, STAT_MISSES, text, sizeof text);
+    CHECK(SDL_strcmp(text, "75%") == 0);
+    stats_value_text(&s, STAT_BEST_COMBO, text, sizeof text);
+    CHECK(SDL_strcmp(text, "X6") == 0);
+    for (int i = 0; i < STAT_COUNT; i++) CHECK(stats_label((StatId)i)[0] != '\0');
+
+    /* Text round trip, and junk tolerated. */
+    s.value[STAT_TOTAL_SCORE] = 123456789012LL;   /* bigger than 32 bits */
+    char file[2048];
+    CHECK(stats_format(&s, file, sizeof file) > 0);
+    Stats t;
+    stats_init(&t);
+    stats_parse(&t, file);
+    CHECK(SDL_memcmp(t.value, s.value, sizeof s.value) == 0);
+    stats_parse(&t, "kills = banana\nbosses = -4\nnot_a_stat = 3\n");
+    CHECK(t.value[STAT_KILLS] == 5 && t.value[STAT_BOSSES] == 0);
+
+    /* A headless game: the stats agree with the events that were sent. */
+    static World w;
+    Stats g;
+    stats_init(&g);
+    GameSetup setup = { .mode = MODE_ENDLESS, .difficulty = DIFFICULTY_NORMAL, .seed = 77 };
+    world_start(&w, &setup);
+    for (int i = 0; i < w.events.count; i++) stats_on_event(&g, &w.events.items[i]);
+    Input in;
+    SDL_memset(&in, 0, sizeof in);
+    int kills = 0, score = 0;
+    for (int t2 = 0; t2 < 60 * 90; t2++) {
+        in.was_down[ACTION_FIRE] = in.down[ACTION_FIRE];
+        in.down[ACTION_FIRE] = (t2 % 10) < 2;
+        in.pressed[ACTION_FIRE] = in.down[ACTION_FIRE] && !in.was_down[ACTION_FIRE];
+        in.move_x = ((t2 / 120) % 2 == 0) ? 1.0f : -1.0f;
+        world_update(&w, &in, 1.0f / 60.0f);
+        for (int i = 0; i < w.events.count; i++) {
+            stats_on_event(&g, &w.events.items[i]);
+            if (w.events.items[i].type == EVT_ENEMY_KILLED) kills++;
+            if (w.events.items[i].type == EVT_SCORE_CHANGED) score += w.events.items[i].value;
+        }
+    }
+    CHECK(g.value[STAT_GAMES] >= 1 && g.value[STAT_KILLS] == kills && kills > 0);
+    CHECK(g.value[STAT_TOTAL_SCORE] == score && g.value[STAT_BEST_SCORE] <= score + 0);
+    printf("  stats bot: %lld kills, %lld points, %lld shots, accuracy %d%%\n",
+           g.value[STAT_KILLS], g.value[STAT_TOTAL_SCORE], g.value[STAT_SHOTS], stats_accuracy(&g));
+}
+
 int main(void)
 {
     printf("test_achievements\n");
@@ -366,6 +469,7 @@ int main(void)
     test_progress_round_trip();
     test_real_data_file();
     test_bot_session();
+    test_stats();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

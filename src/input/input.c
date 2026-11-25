@@ -47,7 +47,7 @@ static const SDL_Scancode DEFAULT_KEYS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
 /* Gamepad buttons, using SDL's position-based names: SOUTH is the bottom face
  * button (A on Xbox, Cross on PlayStation). INVALID (-1) means "unused", so
  * every entry is filled in explicitly. */
-static const SDL_GamepadButton PAD_BINDINGS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
+static const SDL_GamepadButton DEFAULT_PADS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_MOVE_LEFT]  = { SDL_GAMEPAD_BUTTON_DPAD_LEFT,  SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_MOVE_RIGHT] = { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_FIRE]       = { SDL_GAMEPAD_BUTTON_SOUTH,      SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
@@ -76,6 +76,8 @@ void input_init(Input *input)
 {
     memset(input, 0, sizeof *input);
     input_reset_keys(input);
+    input_reset_buttons(input);
+    input->last_button = INPUT_PAD_NONE;
     /* We don't need to open gamepads here. SDL sends an
      * SDL_EVENT_GAMEPAD_ADDED event for every pad that's already plugged
      * in at start-up, and input_handle_event opens them. */
@@ -92,6 +94,7 @@ void input_shutdown(Input *input)
 }
 
 /* Marks every action bound to this key (or button) as latched. */
+static void latch_pad(Input *input, int button);   /* below */
 static void latch_key(Input *input, SDL_Scancode key)
 {
     for (int a = 0; a < ACTION_COUNT; a++) {
@@ -103,16 +106,20 @@ static void latch_key(Input *input, SDL_Scancode key)
     }
 }
 
-static void latch_button(Input *input, SDL_GamepadButton button)
+static void latch_pad(Input *input, int button)
 {
     for (int a = 0; a < ACTION_COUNT; a++) {
         for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
-            if (PAD_BINDINGS[a][b] == button) {
+            if (input->pads[a][b] == button && button != INPUT_PAD_NONE) {
                 input->latched[a] = true;
             }
         }
     }
+    input->last_button = button;   /* for the controls screen */
 }
+
+/* How far a trigger must be pulled to count as pressed (of 32767). */
+#define TRIGGER_PRESS 16000
 
 void input_handle_event(Input *input, const SDL_Event *event)
 {
@@ -124,7 +131,18 @@ void input_handle_event(Input *input, const SDL_Event *event)
         return;
     }
     if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-        latch_button(input, (SDL_GamepadButton)event->gbutton.button);
+        latch_pad(input, (int)event->gbutton.button);
+        return;
+    }
+    /* The triggers are axes: a pull past half way is a fresh "press". */
+    if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+        (event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        int  t    = (event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) ? 1 : 0;
+        bool down = event->gaxis.value > TRIGGER_PRESS;
+        if (down && !input->trigger_down[t]) {
+            latch_pad(input, t == 0 ? INPUT_PAD_LT : INPUT_PAD_RT);
+        }
+        input->trigger_down[t] = down;
         return;
     }
 
@@ -187,12 +205,17 @@ void input_update(Input *input)
             if (key != SDL_SCANCODE_UNKNOWN && keys[key]) {   /* keys[key]: index the array */
                 down = true;
             }
-            SDL_GamepadButton button = PAD_BINDINGS[a][b];
-            if (button == SDL_GAMEPAD_BUTTON_INVALID) {
+            int button = input->pads[a][b];   /* the player's binding (M10) */
+            if (button == INPUT_PAD_NONE) {
                 continue;
             }
             for (int p = 0; p < INPUT_MAX_GAMEPADS; p++) {
-                if (input->gamepads[p] != NULL && SDL_GetGamepadButton(input->gamepads[p], button)) {
+                SDL_Gamepad *pad = input->gamepads[p];
+                if (pad == NULL) continue;
+                if (button == INPUT_PAD_LT || button == INPUT_PAD_RT) {
+                    SDL_GamepadAxis axis = (button == INPUT_PAD_LT) ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+                    if (SDL_GetGamepadAxis(pad, axis) > TRIGGER_PRESS) down = true;
+                } else if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)button)) {
                     down = true;
                 }
             }
@@ -343,4 +366,89 @@ SDL_Scancode input_take_key(Input *input)
     SDL_Scancode key = input->last_key;
     input->last_key = SDL_SCANCODE_UNKNOWN;
     return key;
+}
+
+/* ---------------------------------------------------------------------------
+ * Gamepad rebinding (M10)
+ * --------------------------------------------------------------------------- */
+
+int input_default_button(Action action, int slot)
+{
+    if (action < 0 || action >= ACTION_COUNT || slot < 0 || slot >= BINDINGS_PER_ACTION) {
+        return INPUT_PAD_NONE;
+    }
+    return (int)DEFAULT_PADS[action][slot];   /* SDL_GAMEPAD_BUTTON_INVALID is -1 = INPUT_PAD_NONE */
+}
+
+void input_reset_buttons(Input *input)
+{
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            input->pads[a][b] = input_default_button((Action)a, b);
+        }
+    }
+}
+
+bool input_button_bindable(int button)
+{
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_EAST:    /* B: always "back" (and pauses in game) */
+    case SDL_GAMEPAD_BUTTON_START:   /* always pause */
+    case SDL_GAMEPAD_BUTTON_GUIDE:   /* belongs to the system */
+        return false;
+    default:
+        return button >= 0 && button < INPUT_PAD_COUNT;
+    }
+}
+
+bool input_bind_button(Input *input, Action action, int slot, int button)
+{
+    if (!input_action_rebindable(action) || slot < 0 || slot >= BINDINGS_PER_ACTION) {
+        return false;
+    }
+    if (button != INPUT_PAD_NONE && !input_button_bindable(button)) {
+        return false;
+    }
+    if (button != INPUT_PAD_NONE) {
+        for (int a = 0; a < ACTION_COUNT; a++) {
+            if (!input_action_rebindable((Action)a)) continue;
+            for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+                if (input->pads[a][b] == button) input->pads[a][b] = INPUT_PAD_NONE;
+            }
+        }
+    }
+    input->pads[action][slot] = button;
+    return true;
+}
+
+const char *input_button_name(int button)
+{
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH:          return "A";
+    case SDL_GAMEPAD_BUTTON_EAST:           return "B";
+    case SDL_GAMEPAD_BUTTON_WEST:           return "X";
+    case SDL_GAMEPAD_BUTTON_NORTH:          return "Y";
+    case SDL_GAMEPAD_BUTTON_BACK:           return "BACK";
+    case SDL_GAMEPAD_BUTTON_GUIDE:          return "GUIDE";
+    case SDL_GAMEPAD_BUTTON_START:          return "START";
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK:     return "LS";
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK:    return "RS";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:  return "LB";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "RB";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:        return "D-PAD UP";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:      return "D-PAD DOWN";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:      return "D-PAD LEFT";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT:     return "D-PAD RIGHT";
+    case INPUT_PAD_LT:                      return "LT";
+    case INPUT_PAD_RT:                      return "RT";
+    case INPUT_PAD_NONE:                    return "-";
+    default:                                return "PAD";   /* paddles, touchpad, misc */
+    }
+}
+
+int input_take_button(Input *input)
+{
+    int b = input->last_button;
+    input->last_button = INPUT_PAD_NONE;
+    return b;
 }
