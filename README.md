@@ -27,6 +27,7 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Fire (one shot per press, max 3 on screen) | Space or Z | A (bottom face button) / right shoulder |
 | Restart (after game over) | Space or Z | A |
 | Quit | Esc | Start |
+| Toggle bloom (developer) | F2 | |
 
 ## Tests
 

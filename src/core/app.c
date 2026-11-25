@@ -174,6 +174,12 @@ static void app_handle_events(App *app)
         if (event.type == SDL_EVENT_QUIT) {   /* window closed, or Ctrl+C in a terminal */
             app->running = false;
         }
+        /* F2 toggles bloom: a developer switch for comparing the look.
+         * 'repeat' is true for the auto-repeat events a held key sends. */
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F2) {
+            app->renderer.postfx.bloom_enabled = !app->renderer.postfx.bloom_enabled;
+            SDL_Log("Bloom %s", app->renderer.postfx.bloom_enabled ? "on" : "off");
+        }
         input_handle_event(&app->input, &event);
     }
 }

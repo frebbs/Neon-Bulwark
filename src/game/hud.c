@@ -10,7 +10,8 @@
 #include "render/font.h"
 
 static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
-static const Color VALUE  = { 0.85f, 1.0f, 1.0f, 1.0f };
+/* Kept below 1.0: neon_line doubles it, and near-white text bloomed too much. */
+static const Color VALUE  = { 0.35f, 0.75f, 0.9f, 1.0f };
 static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
 
 void hud_draw(const struct World *w, Renderer *r)

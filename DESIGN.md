@@ -174,6 +174,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Play area: logical 1920x1080, scaled with letterboxing (M1).
 - Text: our own neon vector stroke font, with no font library (M2).
 - Enemy roster v1: Ray (10 pts), Hex (20 pts), Shard (30 pts), all original neon outline designs (M2).
+- Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions
 - Final game name.

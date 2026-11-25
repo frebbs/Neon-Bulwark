@@ -12,17 +12,33 @@
  *
  * Coordinates are in logical game units (see core/config.h), with (0,0) at
  * the TOP-LEFT and y growing DOWNWARDS, like most 2D games.
+ *
+ * Shapes go into an HDR texture first and the PostFx module (postfx.h)
+ * turns that into the final, bloomed image in the window.
  * ============================================================================= */
 #pragma once
 
 #include <stdbool.h>
 #include <SDL3/SDL.h>
 #include "core/math.h"
+#include "render/postfx.h"
 
-/* An RGBA colour with each channel from 0.0 to 1.0 (a = opacity). */
+/* An RGBA colour (a = opacity, 0..1). We draw into an HDR texture, so r, g
+ * and b MAY go above 1.0: "brighter than white" values glow more strongly
+ * in the bloom and fade towards white in the tone mapping. */
 typedef struct Color {
     float r, g, b, a;
 } Color;
+
+/* Returns 'c' with r, g and b multiplied by 'k' (opacity unchanged).
+ * k > 1 makes an HDR "hot" colour for bloom. */
+static inline Color color_scale(Color c, float k)
+{
+    c.r *= k;
+    c.g *= k;
+    c.b *= k;
+    return c;
+}
 
 /* One vertex as the GPU sees it: a position and a colour. The layout must
  * match the inputs declared in assets/shaders/shape.vert, and the pipeline
@@ -46,6 +62,11 @@ typedef struct Renderer {
     SDL_GPUGraphicsPipeline *pipeline;        /* shaders + how to draw       */
     SDL_GPUBuffer           *vertex_buffer;   /* GPU memory the draw reads   */
     SDL_GPUTransferBuffer   *transfer_buffer; /* CPU-writable staging memory */
+
+    /* OWNED and EMBEDDED (not a pointer): the struct itself lives inside
+     * Renderer, so there's nothing to malloc or free for it, only the GPU
+     * objects it creates (released by postfx_shutdown). */
+    PostFx postfx;
 
     /* Per-frame state, only valid between begin_frame and end_frame. */
     SDL_GPUCommandBuffer *cmd;

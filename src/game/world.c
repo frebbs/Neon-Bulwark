@@ -290,12 +290,11 @@ void world_draw(const World *w, Renderer *r, float alpha)
 
     formation_draw(&w->formation, r, alpha);
 
-    const Color player_shot_core = { 0.85f, 1.0f, 1.0f, 1.0f };
-    const Color player_shot_glow = { 0.2f, 1.0f, 0.9f, 0.25f };
-    const Color enemy_shot_core  = { 1.0f, 0.85f, 0.5f, 1.0f };
-    const Color enemy_shot_glow  = { 1.0f, 0.35f, 0.1f, 0.3f };
-    bullet_pool_draw(&w->player_bullets, r, alpha, player_shot_core, player_shot_glow);
-    bullet_pool_draw(&w->enemy_bullets, r, alpha, enemy_shot_core, enemy_shot_glow);
+    /* HDR colours (above 1.0): shots are the brightest things on screen. */
+    const Color player_shot = { 1.2f, 2.4f, 2.2f, 1.0f };
+    const Color enemy_shot  = { 2.4f, 1.2f, 0.4f, 1.0f };
+    bullet_pool_draw(&w->player_bullets, r, alpha, player_shot);
+    bullet_pool_draw(&w->enemy_bullets, r, alpha, enemy_shot);
 
     bool player_visible = w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING;
     if (player_visible) {

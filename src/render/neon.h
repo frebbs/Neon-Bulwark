@@ -1,13 +1,17 @@
 /* =============================================================================
  * render/neon.h: "neon tube" drawing helpers built on the renderer
  *
- * A neon line is drawn twice: a wide, faint line (the glow) and a thin,
- * bright line (the tube). It's a cheap glow until real bloom arrives in M3
- * (see TECH_DEBT.md TD-004).
+ * A neon line is a single line drawn in an over-bright (HDR) version of its
+ * colour. The real glow comes from the bloom pass in postfx.c, which spreads
+ * light from bright pixels into their surroundings.
  * ============================================================================= */
 #pragma once
 
 #include "render/renderer.h"
+
+/* How much brighter than its nominal colour a neon tube is drawn. Values
+ * above 1.0 bloom strongly and turn slightly white-hot after tone mapping. */
+#define NEON_INTENSITY 2.0f
 
 /* Returns a copy of 'c' with a different opacity. Color is passed BY VALUE,
  * so changing the copy doesn't affect the caller's variable. */

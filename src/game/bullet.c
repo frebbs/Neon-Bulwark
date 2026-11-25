@@ -57,7 +57,7 @@ void bullet_pool_update(BulletPool *pool, float dt)
     }
 }
 
-void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color core, Color glow)
+void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color color)
 {
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         /* 'const Bullet *': the pool was passed as const, so we may only read. */
@@ -65,7 +65,6 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
         if (!b->alive) continue;
 
         Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
-        renderer_rect(r, p, 12.0f, 40.0f, glow);   /* soft outer glow (temporary, until bloom) */
-        renderer_rect(r, p, 4.0f, 28.0f, core);    /* bright core */
+        renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
     }
 }

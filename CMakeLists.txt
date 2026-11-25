@@ -43,7 +43,9 @@ add_library(neon_core STATIC
         src/core/app.c
         src/core/rng.c
         src/input/input.c
+        src/render/shader.c
         src/render/renderer.c
+        src/render/postfx.c
         src/render/neon.c
         src/render/font.c
         src/game/world.c
@@ -85,6 +87,10 @@ find_program(GLSLC glslc REQUIRED)
 set(NEON_SHADERS
         assets/shaders/shape.vert
         assets/shaders/shape.frag
+        assets/shaders/fullscreen.vert
+        assets/shaders/bloom_down.frag
+        assets/shaders/bloom_up.frag
+        assets/shaders/composite.frag
 )
 
 set(NEON_SHADER_OUTPUTS "")

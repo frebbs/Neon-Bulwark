@@ -72,7 +72,6 @@ void player_draw(const Player *p, Renderer *r, float alpha)
         return;
     }
 
-    const Color hull_glow = { 0.1f, 0.9f, 1.0f, 0.18f };
     const Color hull      = { 0.1f, 0.95f, 1.0f, 1.0f };   /* neon cyan    */
     const Color cutout    = { 0.02f, 0.01f, 0.06f, 1.0f }; /* background   */
     const Color accent    = { 1.0f, 0.2f, 0.8f, 1.0f };    /* neon magenta */
@@ -81,10 +80,6 @@ void player_draw(const Player *p, Renderer *r, float alpha)
     float flicker = 14.0f + 6.0f * SDL_sinf(p->anim_time * 40.0f);
     const Color flame = { 1.0f, 0.45f, 0.1f, 0.9f };
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
-
-    /* A slightly larger, faint copy behind the hull fakes a glow until the
-     * bloom shader arrives in milestone 3. */
-    tri_at(r, o, 0.0f, -48.0f, -52.0f, 34.0f, 52.0f, 34.0f, hull_glow);
 
     /* Hull: a big arrowhead with a darker arrowhead cut out of it, which
      * leaves a chevron, a classic vector-graphics look. */

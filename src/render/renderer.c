@@ -1,73 +1,16 @@
 /* =============================================================================
  * render/renderer.c: SDL_GPU setup and the shape batcher
+ *
+ * Shapes are drawn into an off-screen HDR texture owned by the PostFx
+ * module, which then adds bloom and writes the final image to the window.
  * ============================================================================= */
 
 #include "render/renderer.h"
 
 #include <stddef.h>   /* offsetof */
-#include <stdio.h>    /* snprintf */
 #include <string.h>   /* memset   */
 #include "core/config.h"
-
-/* ---------------------------------------------------------------------------
- * Shader loading
- * --------------------------------------------------------------------------- */
-
-/* Loads a compiled SPIR-V shader from the "shaders" folder next to the
- * executable. CMake compiles the GLSL sources in assets/shaders/ into
- * that folder at build time. */
-static SDL_GPUShader *load_shader(SDL_GPUDevice *gpu, const char *filename,
-                                  SDL_GPUShaderStage stage, Uint32 num_uniform_buffers)
-{
-    /* SDL_GetBasePath() returns the executable's folder, ending in '/'. SDL
-     * owns that string, so we must NOT free it. */
-    const char *base = SDL_GetBasePath();
-    if (base == NULL) {
-        base = "./";
-    }
-
-    /* Build the full path into a fixed-size buffer on the stack.
-     * snprintf never writes more than 'sizeof path' bytes (including the
-     * terminating '\0'), so it can't overflow the buffer. It returns the
-     * length it WANTED to write. If that's >= the buffer size, the path was
-     * cut short, and we treat that as an error. */
-    char path[1024];
-    int len = snprintf(path, sizeof path, "%sshaders/%s", base, filename);
-    if (len < 0 || (size_t)len >= sizeof path) {
-        SDL_Log("Shader path too long: %s", filename);
-        return NULL;
-    }
-
-    /* SDL_LoadFile reads the whole file into memory that SDL allocates on
-     * the HEAP. Unlike stack memory, heap memory isn't freed automatically,
-     * so WE must call SDL_free(code) once we're done with it, or it leaks. */
-    size_t size = 0;
-    void *code = SDL_LoadFile(path, &size);
-    if (code == NULL) {
-        SDL_Log("Failed to load shader '%s': %s", path, SDL_GetError());
-        return NULL;
-    }
-
-    SDL_GPUShaderCreateInfo info = {
-        .code                = code,
-        .code_size           = size,
-        .entrypoint          = "main",
-        .format              = SDL_GPU_SHADERFORMAT_SPIRV,
-        .stage               = stage,
-        .num_uniform_buffers = num_uniform_buffers,
-    };
-    SDL_GPUShader *shader = SDL_CreateGPUShader(gpu, &info);
-
-    /* The GPU driver has copied what it needs, so our copy can go. Freeing
-     * here (whether or not creation succeeded) means there's only one exit
-     * path to get right. */
-    SDL_free(code);
-
-    if (shader == NULL) {
-        SDL_Log("SDL_CreateGPUShader('%s') failed: %s", filename, SDL_GetError());
-    }
-    return shader;
-}
+#include "render/shader.h"
 
 /* ---------------------------------------------------------------------------
  * Init / shutdown
@@ -81,8 +24,8 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     /* 1. Shaders: small programs that run on the GPU. The vertex shader
      *    positions each vertex; the fragment shader colours each pixel. */
-    SDL_GPUShader *vs = load_shader(gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 1);
-    SDL_GPUShader *fs = load_shader(gpu, "shape.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0);
+    SDL_GPUShader *vs = shader_load(gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
+    SDL_GPUShader *fs = shader_load(gpu, "shape.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
     if (vs == NULL || fs == NULL) {
         if (vs) SDL_ReleaseGPUShader(gpu, vs);
         if (fs) SDL_ReleaseGPUShader(gpu, fs);
@@ -108,9 +51,11 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     };
 
     /* Standard alpha blending: result = src * src.a + dst * (1 - src.a).
-     * This is what makes semi-transparent shapes (our fake glow) work. */
+     * This is what makes semi-transparent shapes (fading explosions) work.
+     * We draw into the HDR scene texture, not the window, so the format is
+     * the post-processing one. */
     SDL_GPUColorTargetDescription color_target = {
-        .format = SDL_GetGPUSwapchainTextureFormat(gpu, window),
+        .format = POSTFX_HDR_FORMAT,
         .blend_state = {
             .enable_blend          = true,
             .src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
@@ -173,6 +118,12 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
         renderer_shutdown(r);
         return false;
     }
+
+    /* 4. Post-processing (bloom + tone mapping), which writes the window. */
+    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
+        renderer_shutdown(r);
+        return false;
+    }
     return true;
 }
 
@@ -183,6 +134,7 @@ void renderer_shutdown(Renderer *r)
     if (r->gpu == NULL) {
         return;
     }
+    postfx_shutdown(&r->postfx);   /* created last, so released first */
     if (r->transfer_buffer) SDL_ReleaseGPUTransferBuffer(r->gpu, r->transfer_buffer);
     if (r->vertex_buffer)   SDL_ReleaseGPUBuffer(r->gpu, r->vertex_buffer);
     if (r->pipeline)        SDL_ReleaseGPUGraphicsPipeline(r->gpu, r->pipeline);
@@ -265,14 +217,6 @@ void renderer_end_frame(Renderer *r)
     }
 
     if (swapchain != NULL) {   /* NULL when minimised: nothing to draw into */
-        SDL_GPUColorTargetInfo target = {
-            .texture     = swapchain,
-            .clear_color = { 0.0f, 0.0f, 0.0f, 1.0f },   /* black letterbox bars */
-            .load_op     = SDL_GPU_LOADOP_CLEAR,
-            .store_op    = SDL_GPU_STOREOP_STORE,
-        };
-        SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
-
         /* Letterboxing: scale the 16:9 game area as large as fits, keeping its
          * shape, and centre it. The viewport is the window area we draw into. */
         float scale = SDL_min((float)sw / (float)GAME_WIDTH, (float)sh / (float)GAME_HEIGHT);
@@ -284,19 +228,39 @@ void renderer_end_frame(Renderer *r)
         };
         viewport.x = ((float)sw - viewport.w) * 0.5f;
         viewport.y = ((float)sh - viewport.h) * 0.5f;
-        SDL_SetGPUViewport(pass, &viewport);
 
-        if (r->vertex_count > 0) {
-            float projection[16];
-            make_projection(projection);   /* the array decays to a pointer; the function fills it in */
+        /* The scene texture gets exactly as many pixels as the game area
+         * covers on screen, so lines stay sharp at any window size. Adding
+         * 0.5 before the cast rounds to the nearest whole pixel instead of
+         * always rounding down. */
+        Uint32 scene_w = (Uint32)(viewport.w + 0.5f);
+        Uint32 scene_h = (Uint32)(viewport.h + 0.5f);
+        if (postfx_resize(&r->postfx, scene_w, scene_h)) {
+            /* Pass 1: draw all batched shapes into the HDR scene texture.
+             * Without a SDL_SetGPUViewport call, the viewport is the whole
+             * texture, which is exactly the game area. */
+            SDL_GPUColorTargetInfo target = {
+                .texture     = r->postfx.scene,
+                .clear_color = { 0.0f, 0.0f, 0.0f, 1.0f },
+                .load_op     = SDL_GPU_LOADOP_CLEAR,
+                .store_op    = SDL_GPU_STOREOP_STORE,
+            };
+            SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
+            if (r->vertex_count > 0) {
+                float projection[16];
+                make_projection(projection);   /* the array decays to a pointer; the function fills it in */
 
-            SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
-            SDL_GPUBufferBinding binding = { .buffer = r->vertex_buffer, .offset = 0 };
-            SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-            SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
-            SDL_DrawGPUPrimitives(pass, r->vertex_count, 1, 0, 0);
+                SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
+                SDL_GPUBufferBinding binding = { .buffer = r->vertex_buffer, .offset = 0 };
+                SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+                SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
+                SDL_DrawGPUPrimitives(pass, r->vertex_count, 1, 0, 0);
+            }
+            SDL_EndGPURenderPass(pass);
+
+            /* Passes 2+: bloom, tone mapping, and out to the window. */
+            postfx_apply(&r->postfx, r->cmd, swapchain, &viewport);
         }
-        SDL_EndGPURenderPass(pass);
     }
 
     SDL_SubmitGPUCommandBuffer(r->cmd);

@@ -6,8 +6,7 @@
 
 void neon_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color)
 {
-    renderer_line(r, a, b, width * 3.5f, color_with_alpha(color, color.a * 0.18f));  /* glow */
-    renderer_line(r, a, b, width, color);                                           /* tube */
+    renderer_line(r, a, b, width, color_scale(color, NEON_INTENSITY));   /* bloom does the glow */
 }
 
 void neon_poly(Renderer *r, const Vec2 *points, int count, Vec2 offset, float width, Color color)

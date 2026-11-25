@@ -44,5 +44,5 @@ Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel);
 int  bullet_pool_count(const BulletPool *pool);   /* number of live bullets */
 void bullet_pool_update(BulletPool *pool, float dt);
 
-/* 'core' is the bright centre colour and 'glow' the soft halo around it. */
-void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color core, Color glow);
+/* 'color' may be HDR (channels above 1.0) to make the shots glow. */
+void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color color);

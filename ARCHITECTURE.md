@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 2 (core loop).
+Last updated: milestone 3 in progress (HDR + bloom done).
 
 ## Module map
 
@@ -17,8 +17,10 @@ src/
   input/
     input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x)
   render/
-    renderer.h/.c           SDL_GPU pipeline, batched triangles/rects/lines, letterboxing
-    neon.h/.c               neon_line / neon_poly: glow + core lines (fake glow, TD-004)
+    shader.h/.c             shader_load: SPIR-V file -> SDL_GPUShader (shared by renderer + postfx)
+    renderer.h/.c           SDL_GPU shape pipeline, batched triangles/rects/lines, letterboxing, frame passes
+    postfx.h/.c             HDR scene texture, bloom mip chain, ACES tone mapping, composite to window
+    neon.h/.c               neon_line / neon_poly: lines drawn over-bright (HDR) so bloom makes them glow
     font.h/.c               vector stroke font (A-Z, 0-9, - . : !), 4x6 grid strokes
   game/
     world.h/.c              game rules: phase state machine, collisions, score, waves
@@ -29,7 +31,11 @@ src/
 tests/
   test_world.c              headless rule tests (bot plays 10 simulated minutes, determinism, pool)
 assets/
-  shaders/shape.vert|frag   GLSL -> SPIR-V at build time (into <build>/shaders/)
+  shaders/                  GLSL -> SPIR-V at build time (into <build>/shaders/)
+    shape.vert|frag           batched coloured shapes
+    fullscreen.vert           one screen-covering triangle (no vertex buffer)
+    bloom_down|up.frag        bloom downsample (13 taps, threshold + Karis on pass 1) / upsample (3x3 tent)
+    composite.frag            scene + bloom * strength -> ACES tone map
 ~~~
 
 **Build targets:** `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
@@ -89,7 +95,10 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
 | `Renderer`, `Input`, `World` | embedded in App | App | `*_init` / `*_shutdown` |
-| Pipeline, vertex buffer, transfer buffer | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
+| Shape pipeline, vertex buffer, transfer buffer | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
+| `PostFx` | embedded in Renderer | Renderer | `postfx_init` (last in `renderer_init`) / `postfx_shutdown` (first in `renderer_shutdown`) |
+| Post pipelines (down, up, composite), sampler | GPU | PostFx | `postfx_init` / `postfx_shutdown` |
+| Scene texture + up to 6 bloom textures | GPU | PostFx | `postfx_resize` (recreated when the game area's pixel size changes) / `postfx_shutdown` |
 | `SDL_Gamepad *` (up to 4) | SDL | Input | opened on GAMEPAD_ADDED, closed on REMOVED / shutdown |
 | Player, 2 BulletPools, Formation, Rng | embedded in World | World | `world_init` (no heap memory) |
 | Keyboard state array | SDL | SDL (borrowed, read-only) | |
@@ -103,17 +112,27 @@ Rules:
 
 ## Rendering (`render/`)
 
-One pipeline, one draw call per frame:
+Shapes are batched into one draw call, drawn into an **HDR off-screen texture**, then post-processed:
 1. `renderer_begin_frame` acquires a command buffer and **maps** the transfer buffer (with cycling), giving a `Vertex *` straight into GPU-visible memory.
-2. `renderer_triangle` / `renderer_rect` / `renderer_line` append vertices (position + RGBA). There's a 65,536-vertex cap per frame. Lines are quads with square end caps.
-3. `renderer_end_frame` unmaps, runs a copy pass (transfer -> vertex buffer), acquires the swapchain, clears to black, sets a **letterboxed viewport** (16:9, centred), pushes the projection matrix (logical units -> clip space, y flipped) as a vertex uniform, and draws.
+2. `renderer_triangle` / `renderer_rect` / `renderer_line` append vertices (position + RGBA). There's a 65,536-vertex cap per frame. Lines are quads with square end caps. Colours are **HDR**: r/g/b may exceed 1.0 (`color_scale`).
+3. `renderer_end_frame`:
+   - unmaps and runs a copy pass (transfer -> vertex buffer), acquires the swapchain;
+   - computes the **letterboxed viewport** (16:9, centred) and calls `postfx_resize` so the scene texture has exactly the viewport's pixel size (sharp at any window size);
+   - **scene pass:** clear to black, push the projection matrix (logical units -> clip space, y flipped), draw all shapes into the RGBA16F scene texture with alpha blending;
+   - `postfx_apply`: the bloom and composite passes below. Then submit.
 
-On top of that:
-- `neon_line` draws each line twice (a 3.5x-wide translucent glow, then the core). `neon_poly` draws closed outlines from a point array + count.
+**Post-processing (`postfx.c`)**, all full-screen-triangle passes:
+~~~
+scene --down(threshold+Karis)--> bloom[0] --down--> bloom[1] ... bloom[N-1]   (each half size, N <= 6, min 8 px)
+bloom[N-1] --up(tent, additive blend)--> bloom[N-2] ... --> bloom[0]
+composite: aces((scene + bloom[0] * strength) * exposure) -> swapchain, letterbox viewport, bars cleared black
+~~~
+Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles bloom at runtime (developer switch in `app_handle_events`).
+- `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
 
 Draw order in `world_draw`: background, starfield, ground line, formation, bullets, player / explosion, HUD.
-Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment uniforms are `set = 3`.
+Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment samplers `set = 2`, fragment uniforms `set = 3`. Uniform blocks are padded to 16 bytes (std140) and mirrored by C structs in `postfx.c`.
 
 ## Input (`input/input.c`)
 
