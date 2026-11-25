@@ -1,12 +1,15 @@
 /* =============================================================================
  * systems/save.c: SaveData <-> "key = value" text, and the file itself
+ *
+ * The text format and the file handling are shared with the achievements
+ * (systems/kvfile.c); this file only knows what the keys MEAN.
  * ============================================================================= */
 
 #include "systems/save.h"
 
 #include <stddef.h>   /* offsetof */
-#include <string.h>   /* memchr */
 #include <SDL3/SDL.h>
+#include "systems/kvfile.h"
 
 /* ---------------------------------------------------------------------------
  * The key table
@@ -68,30 +71,6 @@ void save_defaults(SaveData *data)
     };
 }
 
-/* Copies the text between 'start' and 'end' into 'out' without the spaces
- * and tabs around it. 'out' has room for 'size' chars including the '\0'. */
-static void copy_trimmed(char *out, size_t size, const char *start, const char *end)
-{
-    while (start < end && (*start == ' ' || *start == '\t')) start++;
-    while (end > start && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) end--;
-    size_t len = (size_t)(end - start);   /* pointer difference = number of chars */
-    if (len >= size) len = size - 1;      /* too long: cut it (keys are short)   */
-    SDL_memcpy(out, start, len);
-    out[len] = '\0';
-}
-
-/* Parses an integer; returns false unless the whole text was a number. */
-static bool parse_int(const char *text, long *out)
-{
-    char *end = NULL;
-    long value = SDL_strtol(text, &end, 10);   /* 'end' is set to where parsing stopped */
-    if (end == text || *end != '\0') {
-        return false;                          /* empty, or junk after the number */
-    }
-    *out = value;
-    return true;
-}
-
 static void apply_key(SaveData *data, const char *key, long value)
 {
     for (int i = 0; i < KEY_COUNT; i++) {
@@ -119,26 +98,22 @@ static void apply_key(SaveData *data, const char *key, long value)
     /* Unknown key: ignored (maybe a newer version wrote it). */
 }
 
+/* kv_parse calls this for every "key = value" line. 'ctx' is the SaveData
+ * that save_parse passed in, handed back to us as a 'void *': we know what
+ * it really is, so we convert it back. */
+static void on_entry(void *ctx, const char *section, const char *key, const char *value_text)
+{
+    (void)section;   /* the save file has no sections */
+    SaveData *data = ctx;
+    long value;
+    if (kv_parse_int(value_text, &value)) {
+        apply_key(data, key, value);
+    }
+}
+
 void save_parse(SaveData *data, const char *text)
 {
-    const char *line = text;
-    while (*line != '\0') {
-        /* Find the end of this line: the next '\n' or the end of the text. */
-        const char *eol = SDL_strchr(line, '\n');
-        if (eol == NULL) eol = line + SDL_strlen(line);
-
-        const char *eq = memchr(line, '=', (size_t)(eol - line));
-        if (eq != NULL && line[0] != '#') {
-            char key[64], value_text[64];
-            copy_trimmed(key, sizeof key, line, eq);
-            copy_trimmed(value_text, sizeof value_text, eq + 1, eol);
-            long value;
-            if (parse_int(value_text, &value)) {
-                apply_key(data, key, value);
-            }
-        }
-        line = (*eol == '\n') ? eol + 1 : eol;   /* next line, or stop at the end */
-    }
+    kv_parse(text, on_entry, data);
 }
 
 size_t save_format(const SaveData *data, char *buffer, size_t size)
@@ -169,28 +144,16 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
 
 bool save_default_path(char *out, size_t size)
 {
-    /* SDL creates the folder if needed and returns a string WE OWN. */
-    char *dir = SDL_GetPrefPath("neoninvaders", "neon-invaders");
-    if (dir == NULL) {
-        SDL_Log("No save folder: %s", SDL_GetError());
-        return false;
-    }
-    int n = SDL_snprintf(out, size, "%ssave.cfg", dir);
-    SDL_free(dir);
-    return n > 0 && (size_t)n < size;
+    return kv_pref_path("save.cfg", out, size);
 }
 
 bool save_read_file(SaveData *data, const char *path)
 {
     save_defaults(data);
-    /* SDL_LoadFile adds a '\0' after the data, so it's a valid C string. */
-    char *text = SDL_LoadFile(path, NULL);
-    if (text == NULL) {
+    if (!kv_parse_file(path, on_entry, data)) {
         SDL_Log("No save file yet (%s): using defaults", path);
         return false;
     }
-    save_parse(data, text);
-    SDL_free(text);
     return true;
 }
 
@@ -202,17 +165,5 @@ bool save_write_file(const SaveData *data, const char *path)
         SDL_Log("Save: text buffer too small");
         return false;
     }
-    char tmp_path[1100];
-    SDL_snprintf(tmp_path, sizeof tmp_path, "%s.tmp", path);
-    if (!SDL_SaveFile(tmp_path, text, len)) {
-        SDL_Log("Save failed (%s): %s", tmp_path, SDL_GetError());
-        return false;
-    }
-    /* Renaming is "atomic": the old file is replaced in one step, so the
-     * save is either the old version or the new one, never a mix. */
-    if (!SDL_RenamePath(tmp_path, path)) {
-        SDL_Log("Save failed (rename to %s): %s", path, SDL_GetError());
-        return false;
-    }
-    return true;
+    return kv_write_file(path, text, len);
 }

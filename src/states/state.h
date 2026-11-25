@@ -1,5 +1,6 @@
 /* =============================================================================
- * states/state.h: the screen STATE STACK (title, play, pause, settings)
+ * states/state.h: the screen STATE STACK (title, play, pause, settings,
+ * achievements)
  *
  * The game is always on some screen: the title menu, playing, paused, the
  * settings. Each screen is a STATE with three functions:
@@ -33,6 +34,7 @@ typedef enum StateId {
     STATE_PLAY,
     STATE_PAUSE,
     STATE_SETTINGS,
+    STATE_ACHIEVEMENTS,
     STATE_COUNT
 } StateId;
 
@@ -57,6 +59,7 @@ extern const StateDef STATE_DEF_TITLE;
 extern const StateDef STATE_DEF_PLAY;
 extern const StateDef STATE_DEF_PAUSE;
 extern const StateDef STATE_DEF_SETTINGS;
+extern const StateDef STATE_DEF_ACHIEVEMENTS;
 
 /* Stack operations. They call the new top state's 'enter'. Call them from
  * a state's update and return straight after: the stack has changed. */

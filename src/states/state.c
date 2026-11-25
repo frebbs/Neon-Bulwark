@@ -7,12 +7,13 @@
 #include "core/app.h"
 
 /* StateId -> its definition. An array of POINTERS to the StateDef structs
- * defined in title.c, play.c, pause.c and settings.c. */
+ * defined in title.c, play.c, pause.c, settings.c and achievements.c. */
 static const StateDef *const DEFS[STATE_COUNT] = {
     [STATE_TITLE]    = &STATE_DEF_TITLE,
     [STATE_PLAY]     = &STATE_DEF_PLAY,
     [STATE_PAUSE]    = &STATE_DEF_PAUSE,
     [STATE_SETTINGS] = &STATE_DEF_SETTINGS,
+    [STATE_ACHIEVEMENTS] = &STATE_DEF_ACHIEVEMENTS,
 };
 
 StateId state_top(const StateStack *stack)

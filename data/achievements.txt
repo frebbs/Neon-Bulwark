@@ -1,0 +1,109 @@
+# =============================================================================
+# Neon Invaders achievements
+#
+# One [id] section per achievement. The id is what the progress file uses,
+# so don't rename an id once players have progress (name/desc are free).
+#
+#   name, desc      shown in game. The vector font has A-Z 0-9 and - . : ! < > /
+#   event           what counts (see core/events.h): enemy_killed, wave_cleared,
+#                   shot_clash, score_changed, game_over, game_started, ...
+#   count           how many matching events unlock it (default 1)
+#   scope           lifetime (default: adds up over all games) or game
+#   filters         min_wave, min_score, min_difficulty (easy/normal/hard/insane),
+#                   max_lives, flawless = 1 (no life lost in the wave),
+#                   perfect = 1 (no shot missed in the wave)
+#
+# Order here = order on the achievements screen.
+# =============================================================================
+
+[first_blood]
+name  = FIRST BLOOD
+desc  = DESTROY YOUR FIRST INVADER
+event = enemy_killed
+
+[exterminator]
+name  = EXTERMINATOR
+desc  = DESTROY 100 INVADERS
+event = enemy_killed
+count = 100
+
+[annihilator]
+name  = ANNIHILATOR
+desc  = DESTROY 1000 INVADERS
+event = enemy_killed
+count = 1000
+
+[wave_1]
+name     = HOLDING THE LINE
+desc     = CLEAR WAVE 1
+event    = wave_cleared
+min_wave = 1
+
+[wave_5]
+name     = VETERAN
+desc     = CLEAR WAVE 5
+event    = wave_cleared
+min_wave = 5
+
+[wave_10]
+name     = LEGEND
+desc     = CLEAR WAVE 10
+event    = wave_cleared
+min_wave = 10
+
+[untouchable]
+name     = UNTOUCHABLE
+desc     = CLEAR A WAVE WITHOUT LOSING A LIFE
+event    = wave_cleared
+flawless = 1
+
+[sharpshooter]
+name    = SHARPSHOOTER
+desc    = CLEAR A WAVE WITHOUT MISSING A SHOT
+event   = wave_cleared
+perfect = 1
+
+[last_stand]
+name      = LAST STAND
+desc      = CLEAR A WAVE ON YOUR LAST LIFE
+event     = wave_cleared
+max_lives = 1
+
+[bullet_ballet]
+name  = BULLET BALLET
+desc  = SHOOT DOWN 10 ENEMY SHOTS IN ONE GAME
+event = shot_clash
+count = 10
+scope = game
+
+[score_10k]
+name      = HIGH ROLLER
+desc      = SCORE 10000 POINTS IN ONE GAME
+event     = score_changed
+min_score = 10000
+
+[score_50k]
+name      = NEON DREAMER
+desc      = SCORE 50000 POINTS IN ONE GAME
+event     = score_changed
+min_score = 50000
+
+[hardened]
+name           = HARDENED
+desc           = CLEAR WAVE 3 ON HARD OR INSANE
+event          = wave_cleared
+min_wave       = 3
+min_difficulty = hard
+
+[insanity]
+name           = INSANITY
+desc           = CLEAR WAVE 3 ON INSANE
+event          = wave_cleared
+min_wave       = 3
+min_difficulty = insane
+
+[marathon]
+name  = MARATHON
+desc  = PLAY 25 GAMES
+event = game_over
+count = 25

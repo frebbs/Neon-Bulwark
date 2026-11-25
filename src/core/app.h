@@ -22,6 +22,9 @@
 #include "states/state.h"
 #include "ui/menu.h"
 #include "audio/audio.h"
+#include "core/events.h"
+#include "systems/achievements.h"
+#include "ui/toast.h"
 
 /* A 'struct' groups related variables into one type.
  *
@@ -48,12 +51,22 @@ typedef struct App {
     char           save_path[1024];
     bool           fullscreen_applied;   /* the fullscreen state the window is in */
 
+    /* The event bus: after every tick the World's events go to these
+     * listeners (sounds, achievements). It holds BORROWED pointers to
+     * app->audio and app->achievements, which live as long as App does. */
+    EventBus       bus;
+    Achievements   achievements;              /* definitions + progress */
+    char           achievements_path[1024];   /* progress file; empty = not saved */
+    Toast          toast;                     /* "ACHIEVEMENT UNLOCKED" popup */
+
     /* Screens. Each menu belongs to one state but lives here, so a state
      * keeps its selection when it's covered and uncovered again. */
     StateStack     states;
     Menu           title_menu;
     Menu           pause_menu;
     Menu           settings_menu;
+    Menu           achievements_menu;
+    int            achievements_scroll;   /* first row shown on the achievements screen */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
 
@@ -92,9 +105,15 @@ void app_save(App *app);
 /* Starts a new game on the difficulty in the settings. */
 void app_start_game(App *app);
 
-/* If the current game beat the saved hi-score for its difficulty, stores
- * and saves it. Safe to call repeatedly. */
-void app_record_hiscore(App *app);
+/* Stores a new hi-score for the current difficulty, and writes the
+ * achievement progress if it changed. Cheap and safe to call every tick:
+ * it only writes files when something changed. */
+void app_record_progress(App *app);
+
+/* Hands the World's events from the last update to every listener on the
+ * bus, then shows a toast (and saves) for each newly unlocked achievement.
+ * Call after every world_update / world_init. */
+void app_dispatch_events(App *app);
 
 /* Plays a user-interface sound in the centre. */
 void app_ui_sound(App *app, SfxId id);

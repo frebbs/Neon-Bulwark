@@ -41,7 +41,7 @@ static void pause_update(App *app, float dt)
         } else if (m->selected == ITEM_SETTINGS) {
             state_push(app, STATE_SETTINGS);
         } else {
-            app_record_hiscore(app);   /* a quit game's score still counts */
+            app_record_progress(app);   /* a quit game's score still counts */
             state_reset(app, STATE_TITLE);
         }
         return;

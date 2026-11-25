@@ -42,6 +42,7 @@ find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 add_library(neon_core STATIC
         src/core/app.c
         src/core/rng.c
+        src/core/events.c
         src/input/input.c
         src/render/shader.c
         src/render/texture.c
@@ -57,17 +58,22 @@ add_library(neon_core STATIC
         src/game/hud.c
         src/game/art.c
         src/game/difficulty.c
+        src/systems/kvfile.c
         src/systems/save.c
+        src/systems/achievements.c
         src/ui/menu.c
+        src/ui/toast.c
         src/states/state.c
         src/states/title.c
         src/states/play.c
         src/states/pause.c
         src/states/settings.c
+        src/states/achievements.c
         src/audio/sfx.c
         src/audio/audio.c
         src/audio/music.c
         src/audio/wav.c
+        src/audio/sound_events.c
 )
 # PUBLIC: anything linking neon_core also gets these include paths and SDL3.
 # This lets us write #include "core/app.h" from anywhere under src/.
@@ -99,8 +105,12 @@ add_executable(test_systems tests/test_systems.c src/core/sanitizer_suppressions
 target_link_libraries(test_systems PRIVATE neon_core)
 add_test(NAME systems COMMAND test_systems)
 
+add_executable(test_achievements tests/test_achievements.c src/core/sanitizer_suppressions.c)
+target_link_libraries(test_achievements PRIVATE neon_core)
+add_test(NAME achievements COMMAND test_achievements)
+
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems)
+set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
@@ -150,10 +160,17 @@ foreach(dir ${NEON_ASSET_DIRS})
                     ${CMAKE_CURRENT_SOURCE_DIR}/assets/${dir}
                     ${CMAKE_CURRENT_BINARY_DIR}/assets/${dir})
 endforeach()
+# Game data files (data/achievements.txt, later waves and enemies) go
+# next to the executable the same way.
+list(APPEND NEON_ASSET_COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+                ${CMAKE_CURRENT_SOURCE_DIR}/data
+                ${CMAKE_CURRENT_BINARY_DIR}/data)
 add_custom_target(neon_assets ${NEON_ASSET_COPY_COMMANDS}
         COMMENT "Copying assets next to the executable")
 add_dependencies(neon_invaders neon_assets)
 add_dependencies(test_audio neon_assets)   # the audio test loads the music files
+add_dependencies(test_achievements neon_assets)   # checks the real data/achievements.txt
 
 # --- Warnings: treat the compiler as a teacher -------------------------------
 # These flags make the compiler point out suspicious code: unused variables,

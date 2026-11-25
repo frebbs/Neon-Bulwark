@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 5 complete (state stack, title/pause/settings screens, difficulty, save file).
+Last updated: milestone 6 built (event bus, achievements, toast, achievements screen), awaiting approval.
 
 ## Module map
 
@@ -13,32 +13,41 @@ src/
     math.h                  Vec2 ops, lerp, clamp, aabb_overlap (static inline)
     rng.h/.c                PCG32 seeded RNG (state owned by the caller)
     app.h/.c                window, GPU device, main loop (fixed timestep), FPS in title; services for the
-                            states (apply/save settings, start a game, record hi-score, music, UI sounds)
+                            states (apply/save settings, start a game, record progress, dispatch events, music,
+                            UI sounds); owns the event bus and its listener subscriptions
+    events.h/.c             event bus: GameEvent (type + value + x + game snapshot), per-tick EventQueue (64),
+                            EventBus (up to 8 listeners = function pointer + void *ctx), event names
     sanitizer_suppressions.c  LeakSanitizer rules (GPU driver noise), ASan builds only
   audio/
     sfx.h/.c                SfxId list + retro synthesiser: generates every sound at start-up from a data table
     audio.h/.c              software mixer: 24 voices, stereo panning, sound sets, looping music voice, soft clip
     music.h/.c              Ogg Vorbis -> 16-bit stereo in memory (stb_vorbis), loaded at start-up
     wav.h/.c                WAV -> mono float samples (SDL_LoadWAV + SDL_ConvertAudioSamples), for sample sound sets
+    sound_events.h/.c       event-bus listener: event type -> SfxId + volume, pan from the event's x
   input/
     input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x / move_y)
   states/
     state.h/.c              state stack: StateDef = name + overlay flag + enter/update/draw function pointers
-    title.c                 title screen: START / DIFFICULTY / SETTINGS / QUIT, hi-score of the chosen difficulty
-    play.c                  runs the World, plays its sound cues; Esc -> pause (or title after game over)
+    title.c                 title screen: START / DIFFICULTY / SETTINGS / ACHIEVEMENTS (n/15) / QUIT, hi-score
+    play.c                  runs the World, dispatches its events; Esc -> pause (or title after game over)
     pause.c                 overlay: RESUME / SETTINGS / QUIT TO TITLE on a framed panel
     settings.c              settings screen; changes apply live, saved on leaving
+    achievements.c          achievements list: 8 rows visible, scrolls with the selection; unlocked / progress bar / locked
   ui/
     menu.h/.c               list menu widget: selection, key repeat, events (moved/confirm/left/right/back), drawing
+    toast.h/.c              "ACHIEVEMENT UNLOCKED" popup: queue of 8, slides down at the top centre, 3.9 s each
   systems/
-    save.h/.c               SaveData (Settings + hi-score per difficulty) <-> "key = value" text file
+    kvfile.h/.c             shared "key = value" format: kv_parse (callback per entry, [section] support),
+                            kv_parse_int, atomic write (tmp + rename), pref-folder paths
+    save.h/.c               SaveData (Settings + hi-score per difficulty) <-> save.cfg
+    achievements.h/.c       definitions (from data/achievements.txt), progress, unlocking; an event-bus listener
   render/
     shader.h/.c             shader_load: SPIR-V file -> SDL_GPUShader (shared by renderer + postfx)
     renderer.h/.c           SDL_GPU pipeline, one batch of shapes AND sprites (draw runs per texture), letterboxing
     texture.h/.c            PNG -> GPU texture (stb_image), premultiplied alpha, mipmaps
     postfx.h/.c             HDR scene texture, bloom mip chain, ACES tone mapping, composite to window
     neon.h/.c               neon_line / neon_poly: lines drawn over-bright (HDR) so bloom makes them glow
-    font.h/.c               vector stroke font (A-Z, 0-9, - . : !), 4x6 grid strokes
+    font.h/.c               vector stroke font (A-Z, 0-9, - . : ! < > /), 4x6 grid strokes
   game/
     world.h/.c              game rules: phase state machine, collisions, score, waves
     player.h/.c             ship movement, auto-fire, invulnerability blink, life icon
@@ -53,7 +62,12 @@ src/
     stb_vorbis.c            Ogg Vorbis decoder (public domain, vendored; compiled once in music.c)
 tools/                      asset scripts: process_sprite.py, gen_music.py, make_loop.py, gen_sfx.py
 tests/
-  test_world.c              headless rule tests (bot plays 10 simulated minutes, determinism, pool)
+  test_world.c              headless rule tests (bot plays 10 simulated minutes, events match changes, determinism, pools)
+  test_audio.c              synth sounds and music loading
+  test_systems.c            save format and file, menu navigation
+  test_achievements.c       event bus, event -> sound mapping, achievement parsing / unlocking / progress, data file
+data/
+  achievements.txt          achievement definitions ([id] sections), copied to <build>/data/
 assets/
   sprites/  backgrounds/  music/   generated assets (see assets/SOURCES.md), copied to <build>/assets/
   shaders/                  GLSL -> SPIR-V at build time (into <build>/shaders/)
@@ -63,16 +77,18 @@ assets/
     composite.frag            scene + bloom * strength -> ACES tone map (+ optional CRT: aberration, scanlines, vignette)
 ~~~
 
-**Build targets:** `neon_assets` (copies `assets/sprites|backgrounds|music` next to the executable on every build), `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world` (tests, run by `ctest`).
+**Build targets:** `neon_assets` (copies `assets/sprites|backgrounds|music` and `data/` next to the executable on every build), `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world`, `test_audio`, `test_systems`, `test_achievements` (run by `ctest`).
 
 **Dependency direction** (a module only includes things below it):
 
 ~~~
-main -> core/app -> states/* -> ui/menu, systems/save
+main -> core/app -> states/* -> ui/menu, ui/toast, systems/save, systems/achievements -> systems/kvfile
+                 -> audio/sound_events -> audio/audio, audio/sfx
                  -> game/world -> game/hud, game/player, game/formation, game/bullet
                                     -> render/font -> render/neon -> render/renderer
-                 -> input/input                             -> core/math, core/rng, core/config
+                 -> input/input                             -> core/math, core/rng, core/config, core/events
 ~~~
+`game/world` and `systems/achievements` both include `core/events.h` but never each other: the App connects them through the bus.
 Game code depends on `render` and `input` but never on `core/app`. The renderer knows nothing about gameplay.
 `hud.h` uses a **forward declaration** (`struct World;`) to avoid a circular include with `world.h`.
 
@@ -85,11 +101,28 @@ while running:
     poll SDL events  -> quit, focus lost (pauses play), gamepad connect/disconnect
     while accumulator >= 1/60 s:
         input_update()          sample keys/pads once per tick
-        app_update(dt)          state_update(): the TOP state's update (title / play / pause / settings)
+        app_update(dt)          state_update(): the TOP state's update (title / play / pause / settings / achievements)
+                                  play: world_update, then app_dispatch_events (see "Event bus")
+                                toast_update(): plays SFX_ACHIEVEMENT when a toast appears
         accumulator -= 1/60 s
     alpha = accumulator / tick  (0..1)
-    render(alpha)               state_draw(): visible states bottom-up (play's world_draw interpolates)
+    render(alpha)               state_draw(): visible states bottom-up (play's world_draw interpolates), then toast_draw on top
 ~~~
+
+## Event bus (`core/events.c`)
+
+~~~
+world_update / world_init --emit()--> World.events (EventQueue, 64, cleared at the start of each world_update)
+app_dispatch_events: event_bus_dispatch(bus, &world.events)
+    -> sound_events_listener(ctx = &app->audio)          event -> audio_play(id, volume, pan)
+    -> achievements_listener(ctx = &app->achievements)   count / unlock -> pending queue
+   then: achievements_pop_unlocked -> toast_push(name) -> save achievements.cfg if anything unlocked
+~~~
+- Events emitted by the rules: `GAME_STARTED`, `WAVE_STARTED`, `WAVE_CLEARED` (`flawless` = no life lost in the wave, `perfect` = no shot missed), `SHOT_FIRED`, `SHOT_MISSED` (player shot left the top: alive count before - after `bullet_pool_update`), `ENEMY_FIRED`, `ENEMY_KILLED` (value = EnemyType), `SHOT_CLASH`, `BULLET_FIZZLE`, `PLAYER_HIT` (value 1 = invasion), `SCORE_CHANGED` (value = scaled points), `GAME_OVER` (once per game over).
+- Every event carries a snapshot (`wave`, `lives` after the event, `score`, `difficulty`), filled in by `emit()` / `make_event()` in `world.c`, so listeners never read the World.
+- `app_start_game` dispatches right after `world_init` (game started + wave 1). The World created in `app_init` is never dispatched (it's not a real game). During hit-stop `world_update` emits nothing.
+- Listeners are called in subscription order (sounds, then achievements). The bus stores BORROWED `ctx` pointers into `App`.
+- Particles, shake and hit-stop are still done directly by the rules: they are World state, drawn by `world_draw`.
 
 ## Screens: the state stack (`states/`)
 
@@ -97,6 +130,7 @@ while running:
 start-up -> [TITLE]
 TITLE  --START-->  reset to [PLAY]            (app_start_game: new World on the chosen difficulty)
 TITLE  --SETTINGS--> push [TITLE, SETTINGS]   (back: pop)
+TITLE  --ACHIEVEMENTS--> push [TITLE, ACHIEVEMENTS]   (back or confirm: pop)
 PLAY   --Esc/Start or focus lost--> push [PLAY, PAUSE]   (back / RESUME: pop; play continues unchanged)
 PAUSE  --SETTINGS--> push [PLAY, PAUSE, SETTINGS]
 PAUSE  --QUIT TO TITLE--> reset to [TITLE]    (hi-score recorded first)
@@ -112,6 +146,14 @@ PLAY (game over) --FIRE--> new game in place (World rule) / --Esc--> reset to [T
 - `SaveData` = `Settings` (difficulty, sprites, background, bloom, crt, fullscreen, shake 0-4, master/music volume 0-10) + `hi_scores[DIFFICULTY_COUNT]`.
 - File: `SDL_GetPrefPath("neoninvaders", "neon-invaders")` + `save.cfg`, "key = value" lines. Parsing uses a key table with `offsetof` into `Settings`; unknown keys and bad values are ignored, numbers clamped. Writing goes to `save.cfg.tmp`, then `SDL_RenamePath` (atomic replace).
 - Loaded in `app_init`; written when leaving settings, when starting a game (difficulty), on a new hi-score, and in `app_shutdown`.
+- The text format itself lives in `systems/kvfile.c` (shared with the achievements); `save.c` only maps keys to fields.
+
+## Achievements (`systems/achievements.c`, `data/achievements.txt`)
+- **Definitions** are data: one `[id]` section each with `name`, `desc`, `event` (an event name), `count` (default 1), `scope` (`lifetime` default, or `game`: progress resets on `GAME_STARTED`), and optional filters checked against the event snapshot: `min_wave`, `min_score`, `min_difficulty` (name or number), `max_lives`, `flawless`, `perfect`. Loaded from `<base path>/data/achievements.txt` in `app_init`; broken entries are logged and skipped. Max 32 (`ACH_MAX`); strings are copied into fixed char arrays.
+- **Counting:** for each locked achievement whose event and filters match, `progress++`; at `count` it unlocks once and its index goes to the `pending` queue. Lifetime progress sets `dirty`.
+- **Progress file:** pref path + `achievements.cfg`, sections `[unlocked]` (`id = 1`) and `[progress]` (lifetime counts only). Written right after an unlock, and by `app_record_progress` when `dirty` (game over, quit to title, shutdown). Unknown ids are ignored on load.
+- **15 achievements (M6):** first blood, 100 / 1000 kills, clear wave 1 / 5 / 10, untouchable (flawless wave), sharpshooter (perfect wave), last stand (clear a wave on 1 life), bullet ballet (10 clashes in one game), 10k / 50k score, hardened (wave 3 on Hard+), insanity (wave 3 on Insane), marathon (25 game overs). No secret achievements; all can unlock on any difficulty unless their filter names one.
+- **Toast** (`ui/toast.c`): queue of 8 names; the front one slides down from the top centre (0.35 s ease-out, 3.2 s hold, 0.35 s out), with a frame flash on arrival. Updated and drawn by the App above every state; `toast_update` returns true on a toast's first tick, which plays `SFX_ACHIEVEMENT` (synth arpeggio).
 - `app_apply_settings` pushes settings into the systems: `art.sprites_enabled / background_enabled`, `postfx.bloom_enabled / crt_enabled`, `world.shake_strength = shake/4`, `audio_set_volumes(master/10 x 0.75, music/10 x 0.6)` (under the stream lock), `SDL_SetWindowFullscreen` only when it changed.
 Present mode is vsync, so `SDL_WaitAndAcquireGPUSwapchainTexture` paces the loop to the display.
 Each game's World is seeded from the clock in `app_start_game`. The same seed + the same inputs give an identical game (tested).
@@ -139,7 +181,7 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 - **Effects (particles):** `world.c` spawns them where things happen: enemy killed -> `particles_explosion` (enemy colour); player killed or invasion -> `particles_player_explosion`; player shot (`player_update` returns true) -> `particles_muzzle_flash`; enemy shot -> small downward sparks; bullet vs bullet -> sparks; enemy bullet hits the ground -> upward sparks; every live bullet leaves a trail segment each tick. `particles_update` runs first in every phase, so effects play out during death and game over. Particles use their **own RNG** (stream 2), so tuning effects never changes gameplay randomness.
 - **Screen shake:** hits add *trauma* (0..1: enemy kill 0.25, shot clash 0.12, wave clear 0.4, player death 0.85, invasion 1.0), which decays at 1.6/s. `world_draw` offsets the world by trauma² x 18 units x `shake_strength` (an accessibility setting, 1 by default) using sine waves of the tick counter, via `renderer_set_offset`; the background and HUD are drawn unshaken.
 - **Hit-stop:** `hitstop_ticks` > 0 freezes `world_update` completely (only trauma keeps decaying): 8 ticks on player death, 6 on wave clear. `world_draw` uses alpha = 1 while frozen. Ordinary kills don't hit-stop, so fire presses are never swallowed.
-- **Sound cues:** the rules record `SoundCue`s (id, pan from x, volume) in `World.cues[]` (max 16, cleared at the start of each `world_update`). `app_update` hands them to `audio_play` after each tick. The World includes only `audio/sfx.h` (the id enum), never the mixer.
+- **Events, not sounds:** the rules only emit events into `World.events` (see "Event bus"); `audio/sound_events.c` maps them to sounds with the same volumes the old `SoundCue` list used. The World no longer includes anything from `audio/`.
 - Passing `NULL` as the bullet pool to `player_update` means "can't fire" (used in the wave intro).
 
 ## Memory & ownership
@@ -148,7 +190,10 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 |---|---|---|---|
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
-| `SaveData`, `StateStack`, the three `Menu`s | embedded in App | App | `app_init` (save loaded) / written in `app_shutdown` |
+| `SaveData`, `StateStack`, the four `Menu`s | embedded in App | App | `app_init` (save loaded) / written in `app_shutdown` |
+| `EventBus` (listener list with BORROWED ctx pointers to `app->audio`, `app->achievements`) | embedded in App | App | `app_init` (subscribed) / nothing to free |
+| `Achievements` (defs, progress, pending; ~6 KB, strings copied in), `Toast` | embedded in App | App | `app_init` (data file + progress read; the file buffer from `SDL_LoadFile` is freed right after parsing) / progress written in `app_shutdown` |
+| `EventQueue` (64 events) | embedded in World | World | cleared by `world_update`; read by `app_dispatch_events` |
 | `Renderer`, `Input`, `World`, `Audio`, `Art` | embedded in App | App | `*_init` / `*_shutdown` (`art_load` / `art_release`) |
 | Art textures (ship, ray, hex, shard, nebula) | GPU | Art | `art_load` (after `renderer_init`) / `art_release` (before `renderer_shutdown`). A failed load leaves that slot empty -> vector fallback |
 | Sampler, 1x1 white texture | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
@@ -222,7 +267,9 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 - Particle pool test: overfilling fails safely (NULL), `alive_count` matches a recount every tick, everything expires within 3 s, slots are reused. The session test checks particle counts stay in range and that effects appear.
 - `tests/test_audio.c` (ctest `audio`): every sound generates, has a sane length, is finite, within -1..1, audible; buffers are freed (ASan). A missing .ogg / .wav fails cleanly (nothing allocated); every shipped music loop decodes to 10 s - 2 min of audible, unclipped 48 kHz audio.
 - Asset fallback (manual check): with `build/assets` moved away, every image logs "not loaded" and the game draws vectors.
-- Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; wave 1 cues `SFX_WAVE_START`. The session test checks trauma and cue counts stay in range and that sounds were cued.
+- Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; `world_init` emits `GAME_STARTED` then `WAVE_STARTED` (wave 1).
+- Events (in the `test_world` session): every tick, the `ENEMY_KILLED` count equals the drop in living enemies, the `SCORE_CHANGED` values add up to the score change, `WAVE_CLEARED` reports the wave just cleared, exactly one `GAME_OVER` per game over, and no event is ever dropped.
+- `tests/test_achievements.c` (ctest `achievements`): queue overflow, two listeners with their own ctx, event names round trip; event -> sound mapping (and silent events); definition parsing (defaults, filters, broken entries skipped); unlocking (lifetime count, cap, unlock once, per-game reset, wave / difficulty / flawless / lives / score filters); progress text round trip, junk tolerance, clamping, real file write + read; the shipped `data/achievements.txt` loads all 15; a 5-minute headless bot game through a real bus unlocks first blood and wave 1, reports each unlock once, and not Insane-only ones.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
 - `tests/test_systems.c` (ctest `systems`): save format round trip, tolerance (garbage, unknown keys, CRLF, clamping, missing final newline), buffer too small, a real write + read of a temp file next to the binary; menu wrap-around, key-repeat timing, confirm/back/left/right events.
 - Difficulty (in `test_world`): every level is harder than the one before in every multiplier; out-of-range ids fall back to Normal; 2 simulated minutes on each level keep the invariants.

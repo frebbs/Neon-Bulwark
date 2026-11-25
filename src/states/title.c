@@ -1,5 +1,6 @@
 /* =============================================================================
- * states/title.c: the title screen (start, difficulty, settings, quit)
+ * states/title.c: the title screen (start, difficulty, settings,
+ * achievements, quit)
 
  * Shown at start-up and after leaving a game. It plays the menu music and
  * shows the saved hi-score for the selected difficulty.
@@ -13,7 +14,7 @@
 #include "render/font.h"
 #include "render/neon.h"
 
-enum { ITEM_START, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_START, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_ACHIEVEMENTS, ITEM_QUIT, ITEM_COUNT };
 
 static const Color TITLE_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
@@ -62,6 +63,10 @@ static void title_update(App *app, float dt)
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_SETTINGS);
             return;
+        case ITEM_ACHIEVEMENTS:
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_ACHIEVEMENTS);
+            return;
         case ITEM_QUIT:
             app_quit(app);
             return;
@@ -99,19 +104,24 @@ static void title_draw(App *app, float alpha)
     char diff_text[32];
     snprintf(diff_text, sizeof diff_text, "< %s >", difficulty_profile(d)->name);
 
+    char ach_text[24];
+    snprintf(ach_text, sizeof ach_text, "%d/%d", achievements_unlocked_count(&app->achievements),
+             app->achievements.count);
+
     /* One view per item, in ITEM_ order. NULL value = a plain centred item. */
     const MenuItemView items[ITEM_COUNT] = {
         [ITEM_START]      = { .label = "START GAME" },
         [ITEM_DIFFICULTY] = { .label = "DIFFICULTY", .value = diff_text },
         [ITEM_SETTINGS]   = { .label = "SETTINGS" },
+        [ITEM_ACHIEVEMENTS] = { .label = "ACHIEVEMENTS", .value = ach_text },
         [ITEM_QUIT]       = { .label = "QUIT" },
     };
-    menu_draw(&app->title_menu, r, items, 480.0f, 860.0f, app->ui_time);
+    menu_draw(&app->title_menu, r, items, 440.0f, 860.0f, app->ui_time);
 
     char hi_text[48];
     snprintf(hi_text, sizeof hi_text, "HI SCORE %s  %07d", difficulty_profile(d)->name,
              app->save.hi_scores[d]);
-    font_draw_text(r, hi_text, vec2(cx, 830.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, hi_text, vec2(cx, 870.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

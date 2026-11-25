@@ -1,5 +1,9 @@
 /* =============================================================================
  * game/world.c: game rules: phases, collisions, scoring, waves
+ *
+ * The rules change the World and EMIT events (core/events.h) for whatever
+ * happened. They never play sounds or touch achievements: the App hands the
+ * events to its listeners after each tick.
  * ============================================================================= */
 
 #include "game/world.h"
@@ -47,18 +51,31 @@ static void add_trauma(World *w, float amount)
     w->trauma = clampf(w->trauma + amount, 0.0f, 1.0f);
 }
 
-/* Records a sound request. 'x' is where it happened, for stereo panning.
- * If the list is full the cue is dropped: a missing sound is harmless. */
-static void cue_sound(World *w, SfxId id, float x, float volume)
+/* Fills in an event with a snapshot of the game right now. A "compound
+ * literal" with designated initialisers: fields not named are zero. */
+static GameEvent make_event(const World *w, EventType type, int value, float x)
 {
-    if (w->cue_count >= WORLD_MAX_CUES) {
-        return;
-    }
-    SoundCue *c = &w->cues[w->cue_count++];
-    c->id     = id;
-    c->pan    = clampf(x / (float)GAME_WIDTH * 2.0f - 1.0f, -1.0f, 1.0f);
-    c->volume = volume;
+    return (GameEvent){
+        .type       = type,
+        .value      = value,
+        .x          = x,
+        .wave       = w->wave,
+        .lives      = w->lives,
+        .score      = w->score,
+        .difficulty = (int)w->difficulty,
+    };
 }
+
+/* Reports that something happened. Who reacts (sounds, achievements) is
+ * none of the rules' business. If the queue is full the event is dropped
+ * and counted in events.dropped (the tests check that stays 0). */
+static void emit(World *w, EventType type, int value, float x)
+{
+    GameEvent e = make_event(w, type, value, x);
+    events_push(&w->events, &e);
+}
+
+#define CENTER_X ((float)GAME_WIDTH * 0.5f)
 
 static void set_phase(World *w, WorldPhase phase)
 {
@@ -75,12 +92,14 @@ static const DifficultyProfile *profile(const World *w)
 static void start_wave(World *w)
 {
     w->wave++;
+    w->wave_life_lost    = false;
+    w->wave_shots_missed = 0;
     bullet_pool_clear(&w->player_bullets);
     bullet_pool_clear(&w->enemy_bullets);
     formation_spawn(&w->formation, w->wave);
     w->formation.base_speed *= profile(w)->enemy_speed;
     w->enemy_fire_timer = 1.0f;
-    cue_sound(w, SFX_WAVE_START, (float)GAME_WIDTH * 0.5f, 0.8f);
+    emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
 
@@ -90,6 +109,7 @@ static void start_new_game(World *w)
     w->lives = profile(w)->lives;
     w->wave  = 0;            /* start_wave() bumps this to 1 */
     player_init(&w->player);
+    emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
 }
 
@@ -97,10 +117,12 @@ static void start_new_game(World *w)
  * '+ 0.5f' before the int cast rounds to the nearest whole point. */
 static void add_score(World *w, int points)
 {
-    w->score += (int)((float)points * profile(w)->score_multiplier + 0.5f);
+    int scaled = (int)((float)points * profile(w)->score_multiplier + 0.5f);
+    w->score += scaled;
     if (w->score > w->hi_score) {
         w->hi_score = w->score;
     }
+    emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
 }
 
 void world_init(World *w, Uint64 seed, Difficulty difficulty)
@@ -145,7 +167,7 @@ static void update_enemy_fire(World *w, float dt)
     Vec2 muzzle = vec2(from.x, from.y + 24.0f);
     if (bullet_spawn(&w->enemy_bullets, muzzle, vec2(0.0f, speed)) != NULL) {
         particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);   /* small downward puff */
-        cue_sound(w, SFX_ENEMY_SHOT, muzzle.x, 0.7f);
+        emit(w, EVT_ENEMY_FIRED, 0, muzzle.x);
     }
 }
 
@@ -157,6 +179,21 @@ static void emit_trails(World *w, const BulletPool *pool, Color color, float lif
         if (b->alive) {
             particles_trail(&w->particles, b->pos, b->vel, color, life);
         }
+    }
+}
+
+/* Moves the player's shots. bullet_pool_update removes shots that left the
+ * screen, and nothing else removes player shots at this point (collisions
+ * come later), so "alive before minus alive after" is the number of shots
+ * that missed. */
+static void update_player_bullets(World *w, float dt)
+{
+    int before = bullet_pool_count(&w->player_bullets);
+    bullet_pool_update(&w->player_bullets, dt);
+    int missed = before - bullet_pool_count(&w->player_bullets);
+    for (int i = 0; i < missed; i++) {
+        w->wave_shots_missed++;
+        emit(w, EVT_SHOT_MISSED, 0, CENTER_X);
     }
 }
 
@@ -181,7 +218,7 @@ static void collide_player_bullets(World *w)
                 Vec2 mid = vec2_lerp(b->pos, eb->pos, 0.5f);
                 particles_sparks(&w->particles, mid, SPARK_ORANGE, 8, 0.0f);
                 particles_sparks(&w->particles, mid, SPARK_CYAN, 6, 0.0f);
-                cue_sound(w, SFX_BULLET_CLASH, mid.x, 0.9f);
+                emit(w, EVT_SHOT_CLASH, 0, mid.x);
                 add_trauma(w, 0.12f);
                 b->alive  = false;
                 eb->alive = false;
@@ -198,7 +235,7 @@ static void collide_player_bullets(World *w)
             if (aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_size)) {
                 b->alive = false;           /* one bullet, one kill */
                 particles_explosion(&w->particles, enemy_pos, enemy_color(e->type));
-                cue_sound(w, SFX_ENEMY_EXPLODE, enemy_pos.x, 1.0f);
+                emit(w, EVT_ENEMY_KILLED, (int)e->type, enemy_pos.x);
                 add_trauma(w, 0.25f);
                 formation_kill(&w->formation, e);
                 add_score(w, enemy_score(e->type));
@@ -222,7 +259,7 @@ static bool collide_enemy_bullets(World *w)
         if (!b->alive) continue;
         if (b->pos.y > GROUND_Y) {          /* bullets fizzle at the ground line */
             particles_sparks(&w->particles, vec2(b->pos.x, GROUND_Y), SPARK_ORANGE, 6, -1.0f);
-            cue_sound(w, SFX_GROUND_FIZZLE, b->pos.x, 0.6f);
+            emit(w, EVT_BULLET_FIZZLE, 0, b->pos.x);
             b->alive = false;
             continue;
         }
@@ -237,9 +274,10 @@ static bool collide_enemy_bullets(World *w)
 static void kill_player(World *w)
 {
     w->lives--;
+    w->wave_life_lost = true;
     w->death_pos = w->player.pos;
     particles_player_explosion(&w->particles, w->death_pos);
-    cue_sound(w, SFX_PLAYER_EXPLODE, w->death_pos.x, 1.0f);
+    emit(w, EVT_PLAYER_HIT, 0, w->death_pos.x);
     add_trauma(w, 0.85f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
@@ -252,7 +290,7 @@ static void kill_player(World *w)
 
 void world_update(World *w, const Input *input, float dt)
 {
-    w->cue_count = 0;   /* last tick's sounds have been handed on by now */
+    events_clear(&w->events);   /* last tick's events have been dispatched by now */
     w->trauma    = SDL_max(w->trauma - TRAUMA_DECAY * dt, 0.0f);
 
     /* Hit-stop: freeze EVERYTHING for a few ticks so a big hit "lands".
@@ -284,11 +322,11 @@ void world_update(World *w, const Input *input, float dt)
         if (player_update(&w->player, input, &w->player_bullets, dt)) {
             Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
             particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
-            cue_sound(w, SFX_PLAYER_SHOT, muzzle.x, 0.8f);
+            emit(w, EVT_SHOT_FIRED, 0, muzzle.x);
         }
         formation_update(&w->formation, dt, true);
         update_enemy_fire(w, dt);
-        bullet_pool_update(&w->player_bullets, dt);
+        update_player_bullets(w, dt);
         bullet_pool_update(&w->enemy_bullets, dt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, ENEMY_TRAIL_LIFE);
@@ -296,17 +334,22 @@ void world_update(World *w, const Input *input, float dt)
         collide_player_bullets(w);
 
         if (w->formation.alive_count == 0) {
+            GameEvent cleared = make_event(w, EVT_WAVE_CLEARED, 0, CENTER_X);
+            cleared.flawless  = !w->wave_life_lost;
+            cleared.perfect   = (w->wave_shots_missed == 0);
+            events_push(&w->events, &cleared);
             add_score(w, WAVE_CLEAR_BONUS * w->wave);
-            cue_sound(w, SFX_WAVE_CLEAR, (float)GAME_WIDTH * 0.5f, 0.9f);
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
             start_wave(w);
         } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
             /* The invaders reached the player's row: instant game over. */
             w->lives     = 0;
+            w->wave_life_lost = true;
             w->death_pos = w->player.pos;
             particles_player_explosion(&w->particles, w->death_pos);
-            cue_sound(w, SFX_PLAYER_EXPLODE, w->death_pos.x, 1.0f);
+            emit(w, EVT_PLAYER_HIT, 1, w->death_pos.x);   /* 1 = the invaders landed */
+            emit(w, EVT_GAME_OVER, 0, CENTER_X);
             add_trauma(w, 1.0f);
             w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
             set_phase(w, PHASE_GAME_OVER);
@@ -317,7 +360,7 @@ void world_update(World *w, const Input *input, float dt)
 
     case PHASE_PLAYER_DEAD:
         formation_update(&w->formation, dt, false);
-        bullet_pool_update(&w->player_bullets, dt);
+        update_player_bullets(w, dt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
         collide_player_bullets(w);   /* shots already in flight still count */
         if (w->phase_time >= PLAYER_DEAD_TIME) {
@@ -330,6 +373,7 @@ void world_update(World *w, const Input *input, float dt)
                 set_phase(w, PHASE_PLAYING);
             } else {
                 set_phase(w, PHASE_GAME_OVER);
+                emit(w, EVT_GAME_OVER, 0, CENTER_X);
             }
         }
         break;

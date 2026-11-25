@@ -31,15 +31,25 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
-The game opens on the title screen (start, difficulty, settings, quit). Losing window focus
-pauses the game. Settings and the hi-score per difficulty are saved to
-`~/.local/share/neoninvaders/neon-invaders/save.cfg` (a readable text file; delete it to reset).
+The game opens on the title screen (start, difficulty, settings, achievements, quit). Losing
+window focus pauses the game. Settings and the hi-score per difficulty are saved to
+`~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to
+`achievements.cfg` in the same folder (readable text files; delete them to reset).
+
+## Achievements
+
+Achievements are defined in [data/achievements.txt](data/achievements.txt) (name, description,
+which game event counts, how many, and optional filters such as minimum wave or difficulty).
+The build copies `data/` next to the executable; edit the file and rebuild to change them.
 
 ## Tests
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
+
+Four headless test programs: `world` (game rules and events), `audio`, `systems` (save file,
+menus) and `achievements` (event bus, achievement rules, the shipped data file).
 
 Also requires `glslc` (Arch package `shaderc`) to compile shaders.
 

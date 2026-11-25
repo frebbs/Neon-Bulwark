@@ -63,12 +63,40 @@ static void test_full_session(void)
     CHECK(w.formation.alive_count == FORMATION_MAX);
 
     bool saw_playing = false, saw_dead = false, saw_game_over = false, saw_restart = false;
-    int  max_wave = 0, max_score = 0, max_particles = 0, total_cues = 0;
+    int  max_wave = 0, max_score = 0, max_particles = 0, total_events = 0;
+    int  kills = 0, game_overs = 0, phase_game_overs = 0, waves_cleared = 0;
     WorldPhase prev = w.phase;
 
     for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 600; t++) {   /* 10 simulated minutes */
+        int alive_before = w.formation.alive_count;
+        int score_before = w.score;
         bot_input(&in, t);
         world_update(&w, &in, GAME_TICK_DT);
+
+        /* The events must agree with what changed in the World. */
+        int tick_kills = 0, tick_points = 0;
+        bool wave_started = false, game_started = false;
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *e = &w.events.items[i];
+            if (e->type == EVT_ENEMY_KILLED)  tick_kills++;
+            if (e->type == EVT_SCORE_CHANGED) tick_points += e->value;
+            if (e->type == EVT_WAVE_STARTED)  wave_started = true;
+            if (e->type == EVT_GAME_STARTED)  game_started = true;
+            if (e->type == EVT_GAME_OVER)     game_overs++;
+            if (e->type == EVT_WAVE_CLEARED) {
+                waves_cleared++;
+                CHECK(e->wave == w.wave - 1);   /* reported before the next wave began */
+            }
+        }
+        kills += tick_kills;
+        if (!wave_started) {
+            CHECK(alive_before - w.formation.alive_count == tick_kills);
+        }
+        if (!game_started) {
+            CHECK(w.score - score_before == tick_points);   /* every point was reported */
+        }
+        CHECK(w.events.dropped == 0);
+        if (prev != PHASE_GAME_OVER && w.phase == PHASE_GAME_OVER) phase_game_overs++;
 
         if (w.phase == PHASE_PLAYING)     saw_playing = true;
         if (w.phase == PHASE_PLAYER_DEAD) saw_dead = true;
@@ -89,8 +117,8 @@ static void test_full_session(void)
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
         CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
         CHECK(w.trauma >= 0.0f && w.trauma <= 1.0f);
-        CHECK(w.cue_count >= 0 && w.cue_count <= WORLD_MAX_CUES);
-        total_cues += w.cue_count;
+        CHECK(w.events.count >= 0 && w.events.count <= EVENT_QUEUE_MAX);
+        total_events += w.events.count;
         if (particles_alive(&w.particles) > max_particles) max_particles = particles_alive(&w.particles);
 
         if (w.wave > max_wave)   max_wave = w.wave;
@@ -103,9 +131,12 @@ static void test_full_session(void)
     CHECK(saw_restart);
     CHECK(max_score > 0);
     CHECK(max_particles > 0);   /* kills and shots produced effects */
-    CHECK(total_cues > 0);      /* and sounds */
-    printf("  session: best score %d, reached wave %d, peak particles %d\n",
-           max_score, max_wave, max_particles);
+    CHECK(total_events > 0);    /* and events */
+    CHECK(kills > 0);
+    CHECK(waves_cleared > 0);
+    CHECK(game_overs == phase_game_overs);   /* exactly one EVT_GAME_OVER per game over */
+    printf("  session: best score %d, reached wave %d, peak particles %d, %d kills, %d game overs\n",
+           max_score, max_wave, max_particles, kills, game_overs);
 }
 
 static void test_determinism(void)
@@ -223,7 +254,10 @@ static void test_juice(void)
     Input in;
     memset(&in, 0, sizeof in);
     world_init(&w, 99, DIFFICULTY_NORMAL);
-    CHECK(w.cue_count == 1 && w.cues[0].id == SFX_WAVE_START);   /* wave 1 announced */
+    /* world_init reports the new game and wave 1. */
+    CHECK(w.events.count == 2);
+    CHECK(w.events.items[0].type == EVT_GAME_STARTED);
+    CHECK(w.events.items[1].type == EVT_WAVE_STARTED && w.events.items[1].wave == 1);
 
     /* Hit-stop freezes the game: the tick counter must not move. */
     w.hitstop_ticks = 5;

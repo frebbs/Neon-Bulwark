@@ -1,7 +1,8 @@
 /* =============================================================================
  * states/play.c: playing the game
 
- * Runs the World one tick at a time and hands its sound cues to the mixer.
+ * Runs the World one tick at a time, then dispatches the events it emitted
+ * (sounds and achievements react to them, see app_dispatch_events).
  * Esc / Start pauses; on the game-over screen it returns to the title.
  * ============================================================================= */
 
@@ -19,7 +20,7 @@ static void play_update(App *app, float dt)
     bool menu = input_pressed(&app->input, ACTION_MENU) || input_pressed(&app->input, ACTION_BACK);
 
     if (app->world.phase == PHASE_GAME_OVER) {
-        app_record_hiscore(app);   /* cheap: only saves when there's a new best */
+        app_record_progress(app);   /* cheap: only saves when something changed */
         if (menu) {
             app_ui_sound(app, SFX_MENU_SELECT);
             state_reset(app, STATE_TITLE);
@@ -31,12 +32,7 @@ static void play_update(App *app, float dt)
     }
 
     world_update(&app->world, &app->input, dt);
-
-    /* Play the sounds the game rules asked for during this tick. */
-    for (int i = 0; i < app->world.cue_count; i++) {
-        const SoundCue *c = &app->world.cues[i];
-        audio_play(&app->audio, c->id, c->volume, c->pan);
-    }
+    app_dispatch_events(app);
 }
 
 static void play_draw(App *app, float alpha)

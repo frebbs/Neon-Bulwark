@@ -88,6 +88,15 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_SQUARE, .freq_start = 660, .freq_end = 660, .duration = 0.14f,
           .attack = 0.002f, .decay_power = 0.8f, .volume = 0.16f, .duty = 0.5f,
           .filter_start = 0.45f, .filter_end = 0.45f, .steps = 2, .step_ratio = 1.5f } } },
+    /* Achievement: a bright rising arpeggio (4 notes, each a major third up
+     * = x1.26) over a softer triangle an octave below, held a little. */
+    [SFX_ACHIEVEMENT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 784, .freq_end = 784, .duration = 0.72f,
+          .attack = 0.003f, .decay_power = 0.5f, .volume = 0.17f, .duty = 0.25f,
+          .filter_start = 0.5f, .filter_end = 0.35f, .steps = 4, .step_ratio = 1.26f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 392, .freq_end = 392, .duration = 0.72f,
+          .attack = 0.003f, .decay_power = 0.7f, .volume = 0.22f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.26f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -206,6 +215,7 @@ const char *sfx_name(SfxId id)
         [SFX_WAVE_CLEAR]     = "wave_clear",
         [SFX_MENU_MOVE]      = "menu_move",
         [SFX_MENU_SELECT]    = "menu_select",
+        [SFX_ACHIEVEMENT]    = "achievement",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

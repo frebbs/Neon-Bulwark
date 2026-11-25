@@ -1,0 +1,308 @@
+/* =============================================================================
+ * systems/achievements.c: definitions, progress and unlocking (see the .h)
+ * ============================================================================= */
+
+#include "systems/achievements.h"
+
+#include <SDL3/SDL.h>
+#include "game/difficulty.h"
+#include "systems/kvfile.h"
+
+void achievements_init(Achievements *a)
+{
+    SDL_memset(a, 0, sizeof *a);
+}
+
+int achievements_find(const Achievements *a, const char *id)
+{
+    for (int i = 0; i < a->count; i++) {
+        if (SDL_strcmp(a->defs[i].id, id) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* ---------------------------------------------------------------------------
+ * Definitions
+ * --------------------------------------------------------------------------- */
+
+/* "hard" -> DIFFICULTY_HARD (any case), or a plain number. -1 if unknown. */
+static int parse_difficulty(const char *text)
+{
+    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+        if (SDL_strcasecmp(text, difficulty_profile((Difficulty)d)->name) == 0) {
+            return d;
+        }
+    }
+    long n;
+    if (kv_parse_int(text, &n) && n >= 0 && n < DIFFICULTY_COUNT) {
+        return (int)n;
+    }
+    return -1;
+}
+
+/* Parses a number into '*out', clamped to min..max. Logs and keeps the old
+ * value if 'text' isn't a number. */
+static void set_int(const char *id, const char *key, const char *text, int *out, int min, int max)
+{
+    long n;
+    if (kv_parse_int(text, &n)) {
+        *out = (int)SDL_clamp(n, (long)min, (long)max);
+    } else {
+        SDL_Log("Achievement '%s': %s = '%s' is not a number", id, key, text);
+    }
+}
+
+/* kv_parse calls this for every line of the definitions file. 'section' is
+ * the achievement id. The definition is created the first time its id is
+ * seen, so the keys of one achievement can come in any order. */
+static void on_def_entry(void *ctx, const char *section, const char *key, const char *value)
+{
+    Achievements *a = ctx;
+    if (section[0] == '\0') {
+        SDL_Log("Achievements: '%s' is outside any [id] section, ignored", key);
+        return;
+    }
+
+    int i = achievements_find(a, section);
+    if (i < 0) {
+        if (a->count >= ACH_MAX) {
+            SDL_Log("Achievements: more than %d defined, '%s' ignored", ACH_MAX, section);
+            return;
+        }
+        i = a->count++;
+        AchievementDef *fresh = &a->defs[i];
+        SDL_memset(fresh, 0, sizeof *fresh);
+        /* SDL_strlcpy copies at most size-1 chars and ALWAYS adds the '\0',
+         * unlike the standard strncpy, which can leave it out. */
+        SDL_strlcpy(fresh->id, section, sizeof fresh->id);
+        fresh->event     = EVT_COUNT;   /* "not set yet": caught by validation */
+        fresh->count     = 1;
+        fresh->scope     = ACH_SCOPE_LIFETIME;
+        fresh->max_lives = -1;
+    }
+    AchievementDef *d = &a->defs[i];   /* a pointer INTO the array: changes go to the array */
+
+    if (SDL_strcmp(key, "name") == 0) {
+        SDL_strlcpy(d->name, value, sizeof d->name);
+    } else if (SDL_strcmp(key, "desc") == 0) {
+        SDL_strlcpy(d->desc, value, sizeof d->desc);
+    } else if (SDL_strcmp(key, "event") == 0) {
+        d->event = event_type_from_name(value);
+        if (d->event == EVT_COUNT) {
+            SDL_Log("Achievement '%s': unknown event '%s'", d->id, value);
+        }
+    } else if (SDL_strcmp(key, "count") == 0) {
+        set_int(d->id, key, value, &d->count, 1, 1000000);
+    } else if (SDL_strcmp(key, "scope") == 0) {
+        if (SDL_strcmp(value, "game") == 0) {
+            d->scope = ACH_SCOPE_GAME;
+        } else if (SDL_strcmp(value, "lifetime") == 0) {
+            d->scope = ACH_SCOPE_LIFETIME;
+        } else {
+            SDL_Log("Achievement '%s': unknown scope '%s'", d->id, value);
+        }
+    } else if (SDL_strcmp(key, "min_wave") == 0) {
+        set_int(d->id, key, value, &d->min_wave, 0, 1000000);
+    } else if (SDL_strcmp(key, "min_score") == 0) {
+        set_int(d->id, key, value, &d->min_score, 0, 999999999);
+    } else if (SDL_strcmp(key, "max_lives") == 0) {
+        set_int(d->id, key, value, &d->max_lives, -1, 1000);
+    } else if (SDL_strcmp(key, "min_difficulty") == 0) {
+        int diff = parse_difficulty(value);
+        if (diff >= 0) {
+            d->min_difficulty = diff;
+        } else {
+            SDL_Log("Achievement '%s': unknown difficulty '%s'", d->id, value);
+        }
+    } else if (SDL_strcmp(key, "flawless") == 0) {
+        d->need_flawless = (SDL_strcmp(value, "1") == 0);
+    } else if (SDL_strcmp(key, "perfect") == 0) {
+        d->need_perfect = (SDL_strcmp(value, "1") == 0);
+    } else {
+        SDL_Log("Achievement '%s': unknown key '%s'", d->id, key);
+    }
+}
+
+int achievements_parse_defs(Achievements *a, const char *text)
+{
+    achievements_init(a);
+    kv_parse(text, on_def_entry, a);
+
+    /* Drop broken definitions by sliding the good ones down over them
+     * ("compacting" the array). 'keep' counts the good ones so far. */
+    int keep = 0;
+    for (int i = 0; i < a->count; i++) {
+        const AchievementDef *d = &a->defs[i];
+        if (d->event == EVT_COUNT || d->name[0] == '\0') {
+            SDL_Log("Achievement '%s' skipped: it needs a name and a known event", d->id);
+            continue;
+        }
+        if (keep != i) {
+            a->defs[keep] = a->defs[i];   /* struct assignment copies every field */
+        }
+        keep++;
+    }
+    a->count = keep;
+    return keep;
+}
+
+bool achievements_load_defs(Achievements *a, const char *path)
+{
+    achievements_init(a);
+    char *text = SDL_LoadFile(path, NULL);   /* OWNED: freed below */
+    if (text == NULL) {
+        SDL_Log("No achievements file (%s): %s", path, SDL_GetError());
+        return false;
+    }
+    int n = achievements_parse_defs(a, text);
+    SDL_free(text);   /* safe: the definitions hold copies, not pointers into it */
+    SDL_Log("Achievements: %d loaded", n);
+    return true;
+}
+
+/* ---------------------------------------------------------------------------
+ * Progress file
+ * --------------------------------------------------------------------------- */
+
+static void on_progress_entry(void *ctx, const char *section, const char *key, const char *value)
+{
+    Achievements *a = ctx;
+    int i = achievements_find(a, key);
+    long n;
+    if (i < 0 || !kv_parse_int(value, &n)) {
+        return;   /* an achievement that no longer exists, or junk */
+    }
+    if (SDL_strcmp(section, "unlocked") == 0) {
+        a->unlocked[i] = (n != 0);
+    } else if (SDL_strcmp(section, "progress") == 0 && a->defs[i].scope == ACH_SCOPE_LIFETIME) {
+        a->progress[i] = (int)SDL_clamp(n, 0L, (long)a->defs[i].count);
+    }
+}
+
+void achievements_parse_progress(Achievements *a, const char *text)
+{
+    kv_parse(text, on_progress_entry, a);
+}
+
+size_t achievements_format_progress(const Achievements *a, char *buffer, size_t size)
+{
+    size_t used = 0;
+    /* SDL_snprintf returns how many chars it WANTED to write. If that
+     * doesn't fit in what's left, the buffer is too small. */
+#define APPEND(...)                                                          \
+    do {                                                                     \
+        int n = SDL_snprintf(buffer + used, size - used, __VA_ARGS__);       \
+        if (n < 0 || (size_t)n >= size - used) return 0;                     \
+        used += (size_t)n;                                                   \
+    } while (0)
+
+    APPEND("# Neon Invaders achievement progress.\n[unlocked]\n");
+    for (int i = 0; i < a->count; i++) {
+        if (a->unlocked[i]) {
+            APPEND("%s = 1\n", a->defs[i].id);
+        }
+    }
+    APPEND("[progress]\n");
+    for (int i = 0; i < a->count; i++) {
+        if (a->defs[i].scope == ACH_SCOPE_LIFETIME && a->progress[i] > 0) {
+            APPEND("%s = %d\n", a->defs[i].id, a->progress[i]);
+        }
+    }
+#undef APPEND
+    return used;
+}
+
+bool achievements_read_progress(Achievements *a, const char *path)
+{
+    return kv_parse_file(path, on_progress_entry, a);
+}
+
+bool achievements_write_progress(Achievements *a, const char *path)
+{
+    char text[4096];   /* ~60 bytes per achievement: plenty for ACH_MAX */
+    size_t len = achievements_format_progress(a, text, sizeof text);
+    if (len == 0) {
+        SDL_Log("Achievements: text buffer too small");
+        return false;
+    }
+    if (!kv_write_file(path, text, len)) {
+        return false;
+    }
+    a->dirty = false;
+    return true;
+}
+
+/* ---------------------------------------------------------------------------
+ * Counting events
+ * --------------------------------------------------------------------------- */
+
+/* Does event 'e' count towards 'd'? Every filter must pass. */
+static bool matches(const AchievementDef *d, const GameEvent *e)
+{
+    return e->type == d->event
+        && e->wave >= d->min_wave
+        && e->score >= d->min_score
+        && e->difficulty >= d->min_difficulty
+        && (d->max_lives < 0 || e->lives <= d->max_lives)
+        && (!d->need_flawless || e->flawless)
+        && (!d->need_perfect || e->perfect);
+}
+
+void achievements_on_event(Achievements *a, const GameEvent *e)
+{
+    for (int i = 0; i < a->count; i++) {
+        const AchievementDef *d = &a->defs[i];
+        if (a->unlocked[i]) {
+            continue;   /* done for good */
+        }
+        /* A new game wipes per-game progress (before counting, so an
+         * achievement may itself count game starts). */
+        if (e->type == EVT_GAME_STARTED && d->scope == ACH_SCOPE_GAME) {
+            a->progress[i] = 0;
+        }
+        if (!matches(d, e)) {
+            continue;
+        }
+        a->progress[i]++;
+        if (d->scope == ACH_SCOPE_LIFETIME) {
+            a->dirty = true;
+        }
+        if (a->progress[i] >= d->count) {
+            a->progress[i] = d->count;
+            a->unlocked[i] = true;
+            a->dirty       = true;
+            if (a->pending_count < ACH_MAX) {   /* can't overflow: each unlocks once */
+                a->pending[a->pending_count++] = i;
+            }
+        }
+    }
+}
+
+void achievements_listener(void *ctx, const GameEvent *e)
+{
+    achievements_on_event(ctx, e);   /* 'void *' converts to any object pointer */
+}
+
+int achievements_pop_unlocked(Achievements *a)
+{
+    if (a->pending_count == 0) {
+        return -1;
+    }
+    int first = a->pending[0];
+    /* Shift the rest down one place. SDL_memmove (not memcpy) because the
+     * source and destination overlap. The queue is tiny, so this is cheap. */
+    a->pending_count--;
+    SDL_memmove(&a->pending[0], &a->pending[1], (size_t)a->pending_count * sizeof a->pending[0]);
+    return first;
+}
+
+int achievements_unlocked_count(const Achievements *a)
+{
+    int n = 0;
+    for (int i = 0; i < a->count; i++) {
+        if (a->unlocked[i]) n++;
+    }
+    return n;
+}

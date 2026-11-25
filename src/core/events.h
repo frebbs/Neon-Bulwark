@@ -1,0 +1,110 @@
+/* =============================================================================
+ * core/events.h: the EVENT BUS (gameplay says what happened, others react)
+ *
+ * The game rules (game/world.c) don't play sounds or unlock achievements.
+ * They only EMIT events: "an enemy was killed at x = 812", "wave 3 was
+ * cleared without losing a life". Each event is a small struct, written into
+ * a fixed-size queue inside the World during one tick.
+ *
+ * After the tick, the App DISPATCHES the queue: every event is handed to
+ * every LISTENER that subscribed (the sound player, the achievement system).
+ * The rules never know who's listening, so new listeners (a stats screen,
+ * Steam achievements...) can be added without touching gameplay code.
+ *
+ *     world_update --emit--> EventQueue --dispatch--> EventBus --> listeners
+ *
+ * A listener is a FUNCTION POINTER plus a 'void *ctx': an untyped pointer to
+ * whatever data that listener needs (the Audio mixer, the Achievements
+ * struct). The bus just stores the pointer and passes it back; only the
+ * listener knows what it really points to. This "callback + user data" pair
+ * is how C does what other languages do with closures or objects.
+ *
+ * No malloc anywhere: the queue and the listener list are fixed arrays.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+
+/* Everything gameplay can report. Names (for data files) come from
+ * event_type_name / event_type_from_name, in the same order. */
+typedef enum EventType {
+    EVT_GAME_STARTED,    /* a new game began (also after "play again") */
+    EVT_WAVE_STARTED,    /* wave 'wave' is about to start */
+    EVT_WAVE_CLEARED,    /* every enemy of wave 'wave' destroyed; see flawless/perfect */
+    EVT_SHOT_FIRED,      /* the player fired */
+    EVT_SHOT_MISSED,     /* a player shot left the top of the screen */
+    EVT_ENEMY_FIRED,     /* an enemy fired */
+    EVT_ENEMY_KILLED,    /* value = the EnemyType */
+    EVT_SHOT_CLASH,      /* a player shot destroyed an enemy shot */
+    EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
+    EVT_PLAYER_HIT,      /* the player lost a life; value = 1 if the invaders landed */
+    EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
+    EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
+    EVT_COUNT
+} EventType;
+
+/* One event. Besides the type-specific 'value', every event carries a
+ * SNAPSHOT of the game at that moment (wave, lives, score, difficulty), so
+ * a listener never has to reach back into the World to make sense of it. */
+typedef struct GameEvent {
+    EventType type;
+    int   value;        /* meaning depends on 'type' (see above) */
+    float x;            /* where it happened, in game units (for stereo panning) */
+    int   wave;
+    int   lives;        /* lives left AFTER the event */
+    int   score;
+    int   difficulty;   /* a Difficulty value */
+    bool  flawless;     /* EVT_WAVE_CLEARED: no life lost during the wave */
+    bool  perfect;      /* EVT_WAVE_CLEARED: no shot missed during the wave */
+} GameEvent;
+
+/* --------------------------------------------------------------------------
+ * The queue: events of ONE tick
+ * -------------------------------------------------------------------------- */
+
+enum { EVENT_QUEUE_MAX = 64 };   /* far more than one tick ever produces */
+
+typedef struct EventQueue {
+    GameEvent items[EVENT_QUEUE_MAX];
+    int       count;
+    int       dropped;   /* events lost because the queue was full (should stay 0) */
+} EventQueue;
+
+void events_clear(EventQueue *q);
+
+/* Copies '*e' into the queue. Returns false (and counts a drop) if full.
+ * 'const GameEvent *': we only read the caller's event, never change it. */
+bool events_push(EventQueue *q, const GameEvent *e);
+
+/* --------------------------------------------------------------------------
+ * The bus: who listens
+ * -------------------------------------------------------------------------- */
+
+/* The type of a listener function. Read it as: "EventListener is a POINTER
+ * to a function that takes (void *, const GameEvent *) and returns nothing". */
+typedef void (*EventListener)(void *ctx, const GameEvent *e);
+
+enum { EVENT_BUS_MAX_LISTENERS = 8 };
+
+typedef struct EventBus {
+    struct {
+        EventListener fn;
+        void         *ctx;   /* BORROWED: the bus never frees it */
+    } listeners[EVENT_BUS_MAX_LISTENERS];
+    int count;
+} EventBus;
+
+void event_bus_init(EventBus *bus);
+
+/* Adds a listener. 'ctx' must stay valid as long as the bus is used (in the
+ * game it points into App, which outlives everything). Returns false if
+ * the list is full. */
+bool event_bus_subscribe(EventBus *bus, EventListener fn, void *ctx);
+
+/* Sends every event in 'q', oldest first, to every listener in the order
+ * they subscribed. The queue is not changed. */
+void event_bus_dispatch(const EventBus *bus, const EventQueue *q);
+
+/* "enemy_killed" etc., for data files and logs. NULL / EVT_COUNT if unknown. */
+const char *event_type_name(EventType type);
+EventType   event_type_from_name(const char *name);

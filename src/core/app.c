@@ -20,6 +20,8 @@
 #include <stdio.h>   /* snprintf */
 #include <string.h>  /* memset   */
 #include "core/config.h"
+#include "audio/sound_events.h"
+#include "systems/kvfile.h"
 
 /* 'static' on a function means it's PRIVATE to this .c file. Other files
  * can't call it, and the name can't clash with a function elsewhere. Make
@@ -102,6 +104,28 @@ bool app_init(App *app, const char *title)
         save_defaults(&app->save);
     }
 
+    /* Achievements: definitions from data/ next to the executable (like the
+     * assets), progress from the pref folder. Both are optional: without
+     * the data file there are simply no achievements. */
+    {
+        char defs_path[1024];
+        SDL_snprintf(defs_path, sizeof defs_path, "%sdata/achievements.txt", SDL_GetBasePath());
+        achievements_load_defs(&app->achievements, defs_path);
+        if (kv_pref_path("achievements.cfg", app->achievements_path, sizeof app->achievements_path)) {
+            achievements_read_progress(&app->achievements, app->achievements_path);
+        } else {
+            app->achievements_path[0] = '\0';
+        }
+    }
+    toast_init(&app->toast);
+
+    /* Who hears about game events. The 'ctx' pointers are the addresses of
+     * structs INSIDE app, so they stay valid until app_shutdown. Order
+     * matters a little: sounds first, then achievements. */
+    event_bus_init(&app->bus);
+    event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
+    event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
+
     /* Images are optional too: any that fail to load are drawn as vectors. */
     art_load(&app->art, app->gpu);
 
@@ -175,7 +199,7 @@ void app_shutdown(App *app)
     /* Keep settings and any new hi-score. (A failed init has no save path
      * yet, so nothing is written then.) */
     if (app->running || app->states.count > 0) {
-        app_record_hiscore(app);
+        app_record_progress(app);
         app_save(app);
     }
     input_shutdown(&app->input);
@@ -230,6 +254,12 @@ static void app_update(App *app, float dt)
     app->ui_time += dt;
     app->ui_ticks++;
     state_update(app, dt);   /* the top screen: title, play, pause or settings */
+
+    /* The toast runs on top of every screen. The jingle plays when a
+     * toast appears (not when it was queued), so sound and picture match. */
+    if (toast_update(&app->toast, dt)) {
+        app_ui_sound(app, SFX_ACHIEVEMENT);
+    }
 }
 
 static void app_render(App *app, float alpha)
@@ -238,6 +268,7 @@ static void app_render(App *app, float alpha)
         return;
     }
     state_draw(app, alpha);
+    toast_draw(&app->toast, &app->renderer, app->ui_time);   /* above every screen */
     renderer_end_frame(&app->renderer);
 }
 
@@ -286,14 +317,43 @@ void app_start_game(App *app)
     world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d);
     app->world.hi_score = app->save.hi_scores[d];
     app_apply_settings(app);   /* world_init reset shake_strength */
+    app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
 }
 
-void app_record_hiscore(App *app)
+static void save_achievements(App *app)
+{
+    if (app->achievements_path[0] != '\0') {
+        achievements_write_progress(&app->achievements, app->achievements_path);
+    }
+}
+
+void app_record_progress(App *app)
 {
     Difficulty d = app->world.difficulty;
     if (app->world.hi_score > app->save.hi_scores[d]) {
         app->save.hi_scores[d] = app->world.hi_score;
         app_save(app);
+    }
+    if (app->achievements.dirty) {
+        save_achievements(app);
+    }
+}
+
+void app_dispatch_events(App *app)
+{
+    event_bus_dispatch(&app->bus, &app->world.events);
+
+    /* Anything unlock? Toast each one, and save right away: an unlock is
+     * rare, and the player shouldn't lose it if the game crashes. */
+    bool unlocked = false;
+    int i;
+    while ((i = achievements_pop_unlocked(&app->achievements)) >= 0) {
+        SDL_Log("Achievement unlocked: %s", app->achievements.defs[i].name);
+        toast_push(&app->toast, app->achievements.defs[i].name);
+        unlocked = true;
+    }
+    if (unlocked) {
+        save_achievements(app);
     }
 }
 
