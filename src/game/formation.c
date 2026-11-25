@@ -14,28 +14,94 @@
 #define DROP_DISTANCE      36.0f   /* how far they descend at each edge      */
 #define DROP_SPEED        260.0f   /* units per second while descending      */
 
-/* Row layout from top to bottom. A table like this ("data, not code") makes
- * it easy to change the layout without touching any logic. */
-static const EnemyType ROW_TYPES[FORMATION_ROWS] = {
-    ENEMY_SHARD, ENEMY_HEX, ENEMY_HEX, ENEMY_RAY, ENEMY_RAY,
+/* Diving (all speeds are scaled by Formation.dive_scale). */
+#define DIVE_GRAVITY      900.0f   /* downward acceleration, units/s^2        */
+#define DIVE_MAX_FALL     560.0f   /* fastest downward speed                  */
+#define DIVE_STEER        4.0f     /* how hard it turns towards target_x      */
+#define DIVE_MAX_SIDE     360.0f   /* fastest sideways speed                  */
+#define RETURN_SPEED      520.0f   /* flying back to the slot                 */
+
+/* Splitlings. */
+#define SPLIT_SPEED_X     170.0f
+#define SPLIT_SPEED_Y     190.0f
+
+#define HIT_FLASH_TIME    0.18f
+
+/* Row layouts, top row first, one per FORMATION wave (boss waves don't use
+ * one: see formation_is_boss_wave). A table like this ("data, not code")
+ * makes it easy to change waves without touching any logic. Each new enemy
+ * type gets a wave of its own to be introduced; after the last entry the
+ * final three repeat. M8 replaces this with the wave generator. The comments
+ * give the game wave each layout appears on (wave 4 is the first boss). */
+static const EnemyType WAVE_LAYOUTS[][FORMATION_ROWS] = {
+    { ENEMY_SHARD,    ENEMY_HEX,      ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 1 */
+    { ENEMY_SHARD,    ENEMY_DIVER,    ENEMY_HEX,      ENEMY_RAY,   ENEMY_RAY },   /* wave 2: Divers */
+    { ENEMY_SHIELDED, ENEMY_HEX,      ENEMY_DIVER,    ENEMY_RAY,   ENEMY_RAY },   /* wave 3: Shielded */
+    { ENEMY_SHARD,    ENEMY_SPLITTER, ENEMY_HEX,      ENEMY_DIVER, ENEMY_RAY },   /* wave 5: Splitters */
+    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_DIVER,    ENEMY_HEX,   ENEMY_RAY },   /* wave 6: Gunners */
+    { ENEMY_GUNNER,   ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_RAY },   /* wave 7 */
+    { ENEMY_SHIELDED, ENEMY_GUNNER,   ENEMY_SPLITTER, ENEMY_DIVER, ENEMY_DIVER }, /* wave 9, then repeating */
 };
+enum { LAYOUT_COUNT = sizeof WAVE_LAYOUTS / sizeof WAVE_LAYOUTS[0], LAYOUT_REPEAT = 3 };
 
 static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
-    [ENEMY_RAY]   = { 0.35f, 1.0f, 0.45f, 1.0f },   /* neon green   */
-    [ENEMY_HEX]   = { 1.0f, 0.75f, 0.15f, 1.0f },   /* neon amber   */
-    [ENEMY_SHARD] = { 1.0f, 0.25f, 0.8f, 1.0f },    /* neon magenta */
+    [ENEMY_RAY]       = { 0.35f, 1.0f, 0.45f, 1.0f },   /* neon green   */
+    [ENEMY_HEX]       = { 1.0f, 0.75f, 0.15f, 1.0f },   /* neon amber   */
+    [ENEMY_SHARD]     = { 1.0f, 0.25f, 0.8f, 1.0f },    /* neon magenta */
+    [ENEMY_DIVER]     = { 0.25f, 0.55f, 1.0f, 1.0f },   /* electric blue */
+    [ENEMY_SHIELDED]  = { 0.7f, 0.4f, 1.0f, 1.0f },     /* violet       */
+    [ENEMY_SPLITTER]  = { 1.0f, 0.3f, 0.2f, 1.0f },     /* hot red      */
+    [ENEMY_SPLITLING] = { 1.0f, 0.45f, 0.3f, 1.0f },    /* lighter red  */
+    [ENEMY_GUNNER]    = { 0.95f, 1.0f, 0.3f, 1.0f },    /* acid yellow  */
 };
+static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
+
+bool formation_is_boss_wave(int wave)
+{
+    return wave > 0 && wave % BOSS_WAVE_EVERY == 0;
+}
+
+void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS])
+{
+    /* Count only the formation waves: subtract the boss waves before this
+     * one. Integer division rounds down: wave 5 -> 5 - 1 = 4th layout. */
+    int i = wave - wave / BOSS_WAVE_EVERY - 1;
+    if (i < 0) i = 0;
+    if (i >= LAYOUT_COUNT) {
+        /* Cycle through the last LAYOUT_REPEAT layouts. */
+        i = LAYOUT_COUNT - LAYOUT_REPEAT + (i - LAYOUT_COUNT) % LAYOUT_REPEAT;
+    }
+    /* 'rows' is really a pointer to the caller's array (an array parameter
+     * always "decays" to a pointer), so this fills the caller's array. */
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        rows[r] = WAVE_LAYOUTS[i][r];
+    }
+}
+
+void formation_clear(Formation *f)
+{
+    memset(f, 0, sizeof *f);   /* every slot dead, alive_count 0 */
+    f->dive_scale = 1.0f;
+    f->direction  = 1.0f;
+    f->origin     = vec2(((float)GAME_WIDTH - (float)(FORMATION_COLS - 1) * CELL_W) * 0.5f, 170.0f);
+    f->prev_origin = f->origin;
+}
 
 void formation_spawn(Formation *f, int wave)
 {
-    memset(f, 0, sizeof *f);
+    memset(f, 0, sizeof *f);   /* also marks every spare slot dead */
+    f->dive_scale = 1.0f;
 
+    EnemyType rows[FORMATION_ROWS];
+    formation_wave_rows(wave, rows);
     for (int row = 0; row < FORMATION_ROWS; row++) {
         for (int col = 0; col < FORMATION_COLS; col++) {
             /* 2D grid stored in a 1D array: row-major index. */
             Enemy *e = &f->enemies[row * FORMATION_COLS + col];
             e->local = vec2((float)col * CELL_W, (float)row * CELL_H);
-            e->type  = ROW_TYPES[row];
+            e->type  = rows[row];
+            e->state = ENEMY_IN_FORMATION;
+            e->hp    = enemy_max_hp(e->type);
             e->alive = true;
         }
     }
@@ -51,8 +117,10 @@ void formation_spawn(Formation *f, int wave)
     f->base_speed  = SDL_min(70.0f + 15.0f * (float)(wave - 1), 260.0f);
 }
 
-/* Finds the left-most and right-most local x of living enemies. Results come
- * back through the two pointer parameters, the C way of returning two values. */
+/* Finds the left-most and right-most local x of living GRID enemies (their
+ * slots count even while they dive, so a returning Diver's slot stays on
+ * screen). Results come back through the two pointer parameters, the C way
+ * of returning two values. */
 static void living_extent(const Formation *f, float *min_x, float *max_x)
 {
     *min_x =  1e9f;   /* '*min_x = ...' writes to the caller's variable */
@@ -65,12 +133,79 @@ static void living_extent(const Formation *f, float *min_x, float *max_x)
     }
 }
 
+/* Moves one enemy that's out of its slot, by its state. */
+static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
+{
+    e->prev_pos = e->pos;
+    float s = f->dive_scale;
+
+    switch (e->state) {
+    case ENEMY_DIVING:
+        if (!moving) {               /* player died / wave over: go home */
+            e->state = ENEMY_RETURNING;
+            break;
+        }
+        /* A falling arc: gravity pulls it down, steering bends it towards
+         * target_x. Velocity changes by acceleration x dt, position by
+         * velocity x dt: simple "Euler integration". */
+        e->vel.y = SDL_min(e->vel.y + DIVE_GRAVITY * s * dt, DIVE_MAX_FALL * s);
+        e->vel.x += clampf((e->target_x - e->pos.x) * DIVE_STEER, -700.0f, 700.0f) * s * dt;
+        e->vel.x  = clampf(e->vel.x, -DIVE_MAX_SIDE * s, DIVE_MAX_SIDE * s);
+        e->pos    = vec2_add(e->pos, vec2_scale(e->vel, dt));
+        if (e->pos.y > (float)GAME_HEIGHT + 60.0f) {
+            /* Off the bottom: reappear above the screen and fly home. */
+            e->pos.y    = -60.0f;
+            e->prev_pos = e->pos;   /* no interpolation across the jump */
+            e->state    = ENEMY_RETURNING;
+        }
+        break;
+
+    case ENEMY_RETURNING: {
+        Vec2  slot = vec2_add(f->origin, e->local);   /* where its slot is now */
+        Vec2  to   = vec2_sub(slot, e->pos);
+        float dist = vec2_length(to);
+        float step = RETURN_SPEED * s * dt;
+        if (dist <= step) {
+            e->state = ENEMY_IN_FORMATION;   /* back in its slot */
+        } else {
+            e->vel = vec2_scale(to, RETURN_SPEED * s / dist);   /* towards the slot */
+            e->pos = vec2_add(e->pos, vec2_scale(e->vel, dt));
+        }
+        break;
+    }
+
+    case ENEMY_FREE:
+        /* Drift down, bouncing off the sides. (The World removes it when
+         * it reaches the ground.) */
+        e->pos = vec2_add(e->pos, vec2_scale(e->vel, dt));
+        if ((e->pos.x < SCREEN_MARGIN && e->vel.x < 0.0f) ||
+            (e->pos.x > (float)GAME_WIDTH - SCREEN_MARGIN && e->vel.x > 0.0f)) {
+            e->vel.x = -e->vel.x;
+        }
+        break;
+
+    case ENEMY_IN_FORMATION:
+        break;
+    }
+}
+
 void formation_update(Formation *f, float dt, bool moving)
 {
     f->prev_origin = f->origin;
     f->anim_time  += dt;
 
-    if (!moving || f->alive_count == 0) {
+    int grid_alive = 0;
+    for (int i = 0; i < FORMATION_CAPACITY; i++) {
+        Enemy *e = &f->enemies[i];
+        if (!e->alive) continue;
+        e->hit_flash = SDL_max(e->hit_flash - dt, 0.0f);
+        if (e->state != ENEMY_IN_FORMATION) {
+            update_mover(f, e, dt, moving);
+        }
+        if (i < FORMATION_MAX) grid_alive++;
+    }
+
+    if (!moving || grid_alive == 0) {
         return;
     }
 
@@ -83,7 +218,7 @@ void formation_update(Formation *f, float dt, bool moving)
     }
 
     /* Fewer enemies = faster. With 1 left it moves at 3.5x base speed. */
-    float killed_fraction = 1.0f - (float)f->alive_count / (float)FORMATION_MAX;
+    float killed_fraction = 1.0f - (float)grid_alive / (float)FORMATION_MAX;
     float speed = f->base_speed * (1.0f + 2.5f * killed_fraction);
     f->origin.x += f->direction * speed * dt;
 
@@ -106,7 +241,22 @@ void formation_update(Formation *f, float dt, bool moving)
 
 Vec2 formation_enemy_pos(const Formation *f, const Enemy *e)
 {
+    if (e->state != ENEMY_IN_FORMATION) {
+        return e->pos;
+    }
     return vec2_add(f->origin, e->local);
+}
+
+bool formation_hit(Formation *f, Enemy *e)
+{
+    if (!e->alive) return false;
+    e->hp--;
+    if (e->hp <= 0) {
+        formation_kill(f, e);
+        return true;
+    }
+    e->hit_flash = HIT_FLASH_TIME;
+    return false;
 }
 
 void formation_kill(Formation *f, Enemy *e)
@@ -114,6 +264,77 @@ void formation_kill(Formation *f, Enemy *e)
     if (!e->alive) return;
     e->alive = false;
     f->alive_count--;
+}
+
+Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x)
+{
+    /* Collect the candidates' indices first, then pick one at random: every
+     * eligible Diver gets the same chance. */
+    int candidates[FORMATION_MAX];
+    int n = 0;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f->enemies[i];
+        if (e->alive && e->type == ENEMY_DIVER && e->state == ENEMY_IN_FORMATION) {
+            candidates[n++] = i;
+        }
+    }
+    if (n == 0) return NULL;
+
+    Enemy *e = &f->enemies[candidates[rng_range(rng, 0, n)]];
+    e->pos      = formation_enemy_pos(f, e);   /* still IN_FORMATION here: its slot */
+    e->prev_pos = vec2_add(f->prev_origin, e->local);   /* where it was drawn last tick */
+    e->state    = ENEMY_DIVING;
+    e->target_x = target_x;
+    /* Start with a little hop up and outwards, away from the centre, before
+     * gravity takes over: the classic "peel off" look. */
+    float side  = (e->pos.x < (float)GAME_WIDTH * 0.5f) ? -1.0f : 1.0f;
+    e->vel      = vec2(side * 160.0f * f->dive_scale, -260.0f * f->dive_scale);
+    return e;
+}
+
+int formation_diving_count(const Formation *f)
+{
+    int n = 0;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f->enemies[i];
+        if (e->alive && (e->state == ENEMY_DIVING || e->state == ENEMY_RETURNING)) n++;
+    }
+    return n;
+}
+
+void formation_send_home(Formation *f, Enemy *e)
+{
+    (void)f;   /* not needed today; kept so all formation_* calls look alike */
+    e->pos        = vec2(e->pos.x, -60.0f);
+    e->prev_pos   = e->pos;   /* no interpolation across the jump */
+    e->vel        = vec2(0.0f, 0.0f);
+    e->state      = ENEMY_RETURNING;
+    e->bombs      = 0;
+    e->hit_flash  = 0.0f;
+}
+
+int formation_split(Formation *f, Vec2 pos, Enemy *out[2])
+{
+    int made = 0;
+    for (int i = FORMATION_MAX; i < FORMATION_CAPACITY && made < 2; i++) {
+        Enemy *e = &f->enemies[i];
+        if (e->alive) continue;
+        float side = (made == 0) ? -1.0f : 1.0f;
+        /* A compound literal: build a whole Enemy and copy it into the slot.
+         * Fields not named become zero. */
+        *e = (Enemy){
+            .type     = ENEMY_SPLITLING,
+            .state    = ENEMY_FREE,
+            .alive    = true,
+            .hp       = enemy_max_hp(ENEMY_SPLITLING),
+            .pos      = vec2(pos.x + side * 14.0f, pos.y),
+            .vel      = vec2(side * SPLIT_SPEED_X, SPLIT_SPEED_Y),
+        };
+        e->prev_pos = e->pos;
+        f->alive_count++;
+        out[made++] = e;
+    }
+    return made;
 }
 
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng)
@@ -126,7 +347,7 @@ const Enemy *formation_pick_shooter(const Formation *f, Rng *rng)
         int col = (start_col + k) % FORMATION_COLS;
         for (int row = FORMATION_ROWS - 1; row >= 0; row--) {   /* bottom row up */
             const Enemy *e = &f->enemies[row * FORMATION_COLS + col];
-            if (e->alive) return e;
+            if (e->alive && e->state == ENEMY_IN_FORMATION) return e;
         }
     }
     return NULL;
@@ -137,18 +358,33 @@ float formation_lowest_y(const Formation *f)
     float lowest = -1e9f;
     for (int i = 0; i < FORMATION_MAX; i++) {
         const Enemy *e = &f->enemies[i];
-        if (e->alive && e->local.y > lowest) lowest = e->local.y;
+        if (e->alive && e->state == ENEMY_IN_FORMATION && e->local.y > lowest) lowest = e->local.y;
     }
     return f->origin.y + lowest + ENEMY_HIT_H * 0.5f;
 }
 
-int enemy_score(EnemyType type)
+Vec2 enemy_hit_size(EnemyType type)
+{
+    return (type == ENEMY_SPLITLING) ? vec2(34.0f, 28.0f) : vec2(ENEMY_HIT_W, ENEMY_HIT_H);
+}
+
+int enemy_max_hp(EnemyType type)
+{
+    return (type == ENEMY_SHIELDED) ? 3 : 1;
+}
+
+int enemy_score(EnemyType type, EnemyState state)
 {
     /* A switch over an enum: with -Wall the compiler warns if we forget a case. */
     switch (type) {
-    case ENEMY_RAY:   return 10;
-    case ENEMY_HEX:   return 20;
-    case ENEMY_SHARD: return 30;
+    case ENEMY_RAY:       return 10;
+    case ENEMY_HEX:       return 20;
+    case ENEMY_SHARD:     return 30;
+    case ENEMY_DIVER:     return (state == ENEMY_DIVING) ? 50 : 25;
+    case ENEMY_SHIELDED:  return 40;
+    case ENEMY_SPLITTER:  return 30;
+    case ENEMY_SPLITLING: return 15;
+    case ENEMY_GUNNER:    return 35;
     case ENEMY_TYPE_COUNT: break;
     }
     return 0;
@@ -218,17 +454,119 @@ static void draw_shard(Renderer *r, Vec2 p, float t, Color c)
     neon_line(r, vec2(p.x - 22.0f, p.y), vec2(p.x - 36.0f, p.y - 8.0f + spike), 2.5f, c);
 }
 
+/* Rotates 'count' points by 'angle' radians around (0, 0), from 'in' into
+ * 'out'. Used for enemies that turn while they fly. */
+static void rotate_points(const Vec2 *in, Vec2 *out, int count, float angle)
+{
+    float c = SDL_cosf(angle), s = SDL_sinf(angle);
+    for (int i = 0; i < count; i++) {
+        out[i] = vec2(in[i].x * c - in[i].y * s, in[i].x * s + in[i].y * c);
+    }
+}
+
+/* Diver: a dart pointing down (along +y), turned by 'angle' while diving. */
+static void draw_diver(Renderer *r, Vec2 p, float t, float angle, Color c)
+{
+    static const Vec2 SHAPE[] = {
+        { 0.0f, 26.0f }, { 14.0f, -4.0f }, { 28.0f, -18.0f }, { 8.0f, -12.0f },
+        { 0.0f, -20.0f }, { -8.0f, -12.0f }, { -28.0f, -18.0f }, { -14.0f, -4.0f },
+    };
+    enum { N = sizeof SHAPE / sizeof SHAPE[0] };
+    Vec2 pts[N];
+    rotate_points(SHAPE, pts, N, angle);
+    neon_poly(r, pts, N, p, 3.0f, c);
+    /* Engine glow at the back, flickering. */
+    Vec2 back[1];
+    rotate_points((const Vec2[]){ { 0.0f, -14.0f } }, back, 1, angle);
+    float flicker = 5.0f + 2.0f * SDL_sinf(t * 23.0f);
+    renderer_rect(r, vec2_add(p, back[0]), flicker, flicker, c);
+}
+
+/* The Shielded's ring, whose segments show the hits left: hp 3 = full
+ * ring, hp 2 = every other segment, hp 1 = none. Shared by the vector shape
+ * and the sprite (the sprite is only the body; the ring must change). */
+static void draw_shield_ring(Renderer *r, Vec2 p, float t, int hp)
+{
+    enum { RING_N = 12 };
+    float pulse = 0.75f + 0.25f * SDL_sinf(t * 4.0f);
+    Color ring = color_scale(SHIELD_COLOR, pulse);
+    for (int i = 0; i < RING_N; i++) {
+        bool show = (hp >= 3) || (hp == 2 && (i % 2) == 0);
+        if (!show) continue;
+        float a0 = (float)i * 2.0f * SDL_PI_F / (float)RING_N - t * 0.5f;
+        float a1 = a0 + 2.0f * SDL_PI_F / (float)RING_N * 0.75f;   /* small gap between segments */
+        neon_line(r, vec2(p.x + 30.0f * SDL_cosf(a0), p.y + 24.0f * SDL_sinf(a0)),
+                     vec2(p.x + 30.0f * SDL_cosf(a1), p.y + 24.0f * SDL_sinf(a1)), 2.5f, ring);
+    }
+}
+
+/* Shielded: a small octagon core inside its shield ring. */
+static void draw_shielded(Renderer *r, Vec2 p, float t, int hp, Color c)
+{
+    enum { CORE_N = 8 };
+    Vec2 core[CORE_N];
+    for (int i = 0; i < CORE_N; i++) {
+        float a = (float)i * 2.0f * SDL_PI_F / (float)CORE_N + t * 0.8f;
+        core[i] = vec2(15.0f * SDL_cosf(a), 15.0f * SDL_sinf(a));
+    }
+    neon_poly(r, core, CORE_N, p, 3.0f, c);
+    renderer_rect(r, p, 6.0f, 6.0f, c);
+    draw_shield_ring(r, p, t, hp);
+}
+
+/* Splitter: two triangles tip to tip with a crack line between them. */
+static void draw_splitter(Renderer *r, Vec2 p, float t, Color c)
+{
+    float gap = 2.0f + 2.0f * SDL_sinf(t * 7.0f);   /* the halves strain apart */
+    const Vec2 left[3]  = { { -gap, 0.0f }, { -28.0f - gap, -18.0f }, { -28.0f - gap, 18.0f } };
+    const Vec2 right[3] = { { gap, 0.0f }, { 28.0f + gap, -18.0f }, { 28.0f + gap, 18.0f } };
+    neon_poly(r, left, 3, p, 3.0f, c);
+    neon_poly(r, right, 3, p, 3.0f, c);
+    neon_line(r, vec2(p.x, p.y - 16.0f), vec2(p.x, p.y + 16.0f), 2.0f, color_scale(c, 0.6f));
+}
+
+/* Splitling: a small spinning triangle. */
+static void draw_splitling(Renderer *r, Vec2 p, float t, Color c)
+{
+    static const Vec2 SHAPE[3] = { { 0.0f, -14.0f }, { 13.0f, 9.0f }, { -13.0f, 9.0f } };
+    Vec2 pts[3];
+    rotate_points(SHAPE, pts, 3, t * 6.0f);
+    neon_poly(r, pts, 3, p, 2.5f, c);
+}
+
+/* Gunner: a turret body with a cannon pointing down that recoils. */
+static void draw_gunner(Renderer *r, Vec2 p, float t, Color c)
+{
+    static const Vec2 BODY[] = {
+        { -26.0f, -14.0f }, { 26.0f, -14.0f }, { 18.0f, 8.0f }, { -18.0f, 8.0f },
+    };
+    neon_poly(r, BODY, 4, p, 3.0f, c);
+    float recoil = 3.0f * SDL_sinf(t * 9.0f);
+    neon_line(r, vec2(p.x, p.y + 8.0f), vec2(p.x, p.y + 24.0f + recoil), 4.0f, c);
+    neon_line(r, vec2(p.x - 26.0f, p.y - 14.0f), vec2(p.x - 32.0f, p.y - 22.0f), 2.5f, c);
+    neon_line(r, vec2(p.x + 26.0f, p.y - 14.0f), vec2(p.x + 32.0f, p.y - 22.0f), 2.5f, c);
+    renderer_rect(r, vec2(p.x, p.y - 4.0f), 8.0f, 8.0f, c);
+}
+
 /* ---------------------------------------------------------------------------
  * Drawing with sprites (generated images). The images are still, so a bit
  * of code-driven motion stands in for the vector shapes' animation:
- * Rays flap (squash and stretch), Hexes pulse brighter, Shards rock.
+ * Rays flap (squash and stretch), Hexes pulse brighter, Shards rock,
+ * Divers turn to face where they fly, Splitters strain apart, Splitlings
+ * spin, Gunners recoil, and the Shielded keep their live shield ring.
  * --------------------------------------------------------------------------- */
 
-/* Which image each enemy type uses. */
+/* Which image each enemy type uses. ART_COUNT would mean "no sprite"
+ * (drawn as its vector shape). */
 static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
-    [ENEMY_RAY]   = ART_RAY,
-    [ENEMY_HEX]   = ART_HEX,
-    [ENEMY_SHARD] = ART_SHARD,
+    [ENEMY_RAY]       = ART_RAY,
+    [ENEMY_HEX]       = ART_HEX,
+    [ENEMY_SHARD]     = ART_SHARD,
+    [ENEMY_DIVER]     = ART_DIVER,
+    [ENEMY_SHIELDED]  = ART_SHIELDED,
+    [ENEMY_SPLITTER]  = ART_SPLITTER,
+    [ENEMY_SPLITLING] = ART_SPLITLING,
+    [ENEMY_GUNNER]    = ART_GUNNER,
 };
 
 /* On-screen width of each enemy sprite in logical units (the hitbox is
@@ -238,13 +576,31 @@ static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
     [ENEMY_RAY]   = 88.0f,
     [ENEMY_HEX]   = 74.0f,
     [ENEMY_SHARD] = 78.0f,
+    [ENEMY_DIVER]     = 64.0f,
+    [ENEMY_SHIELDED]  = 50.0f,   /* the body; the ring (60 wide) goes round it */
+    [ENEMY_SPLITTER]  = 64.0f,
+    [ENEMY_SPLITLING] = 22.0f,   /* a tall diamond: about 39 high */
+    [ENEMY_GUNNER]    = 44.0f,   /* the long cannon makes it about 67 high */
 };
 /* Sprites are multiplied by this (HDR) so their bright lines bloom like
  * the vector outlines do. */
 #define ENEMY_SPRITE_GLOW 1.3f
 
-static void draw_enemy_sprite(Renderer *r, const Texture *tex, EnemyType type, Vec2 p, float t)
+/* The angle a flying enemy faces: 0 = straight down (+y). atan2 gives the
+ * angle of the velocity vector; the shape points along +y, hence the
+ * swapped arguments and minus sign. */
+static float heading(const Enemy *e)
 {
+    if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING) return 0.0f;
+    if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
+    return -SDL_atan2f(e->vel.x, e->vel.y);
+}
+
+/* 'e' is borrowed, read-only (const): only its type, hp, heading and hit
+ * flash are used. 'p' is where to draw it this frame (interpolated). */
+static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, Vec2 p, float t)
+{
+    EnemyType type = e->type;
     float w = ENEMY_SPRITE_WIDTH[type];
     /* Keep the image's own proportions: height = width x (rows / columns). */
     float h = w * (float)tex->height / (float)tex->width;
@@ -264,40 +620,65 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, EnemyType type, V
     case ENEMY_SHARD:
         angle = 0.12f * SDL_sinf(t * 3.0f);   /* radians: about +/- 7 degrees */
         break;
-    case ENEMY_TYPE_COUNT:
+    case ENEMY_DIVER:
+        angle = heading(e);                   /* the image points down, like angle 0 */
+        break;
+    case ENEMY_SPLITTER:
+        w *= 1.0f + 0.06f * SDL_sinf(t * 7.0f);   /* the halves strain apart */
+        break;
+    case ENEMY_SPLITLING:
+        angle = t * 6.0f;                     /* spins as it falls */
+        break;
+    case ENEMY_GUNNER:
+        p.y += 2.0f * SDL_sinf(t * 9.0f);     /* recoil ('p' is our own copy) */
+        break;
+    default:
         break;
     }
+    if (e->hit_flash > 0.0f) glow *= 2.0f;    /* just hit: white-hot, like the vector shapes */
     Color tint = { glow, glow, glow, 1.0f };
     renderer_sprite(r, tex, p, w, h, angle, tint);
+    if (type == ENEMY_SHIELDED) draw_shield_ring(r, p, t, e->hp);
 }
 
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha)
 {
     Vec2 origin = vec2_lerp(f->prev_origin, f->origin, alpha);
 
-    for (int i = 0; i < FORMATION_MAX; i++) {
+    for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &f->enemies[i];
-        Vec2  p = vec2_add(origin, e->local);
-        Color c = ENEMY_COLORS[e->type];
-
         if (!e->alive) continue;
 
         /* Each enemy gets its own animation phase (from its index), so they
          * don't all move in perfect unison. */
         float t = f->anim_time + (float)i * 0.37f;
-        p.y += 3.0f * SDL_sinf(t * 2.0f);   /* gentle bob */
+        Vec2  p;
+        if (e->state == ENEMY_IN_FORMATION) {
+            p = vec2_add(origin, e->local);
+            p.y += 3.0f * SDL_sinf(t * 2.0f);   /* gentle bob */
+        } else {
+            p = vec2_lerp(e->prev_pos, e->pos, alpha);
+        }
+
+        /* Just hit: drawn white-hot for a moment. */
+        Color c = (e->hit_flash > 0.0f) ? (Color){ 2.0f, 2.0f, 2.0f, 1.0f } : ENEMY_COLORS[e->type];
 
         /* A sprite if there is one for this type, else the vector shape. */
         const Texture *tex = art_get(art, ENEMY_ART[e->type]);
         if (tex != NULL) {
-            draw_enemy_sprite(r, tex, e->type, p, t);
+            draw_enemy_sprite(r, tex, e, p, t);
             continue;
         }
 
         switch (e->type) {
-        case ENEMY_RAY:   draw_ray(r, p, t, c);   break;
-        case ENEMY_HEX:   draw_hex(r, p, t, c);   break;
-        case ENEMY_SHARD: draw_shard(r, p, t, c); break;
+        case ENEMY_RAY:       draw_ray(r, p, t, c);                   break;
+        case ENEMY_HEX:       draw_hex(r, p, t, c);                   break;
+        case ENEMY_SHARD:     draw_shard(r, p, t, c);                 break;
+        case ENEMY_DIVER:     draw_diver(r, p, t, heading(e), c);     break;
+        case ENEMY_SHIELDED:  draw_shielded(r, p, t, e->hp, c);       break;
+        case ENEMY_SPLITTER:  draw_splitter(r, p, t, c);              break;
+        case ENEMY_SPLITLING: draw_splitling(r, p, t, c);             break;
+        case ENEMY_GUNNER:    draw_gunner(r, p, t, c);                break;
         case ENEMY_TYPE_COUNT: break;
         }
     }

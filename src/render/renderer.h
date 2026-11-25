@@ -115,6 +115,10 @@ void renderer_end_frame(Renderer *r);
 void renderer_set_offset(Renderer *r, Vec2 offset);
 
 void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color);
+/* A soft round glow: bright 'color' in the centre fading to fully
+ * transparent at 'radius'. Made of a "fan" of thin triangles around the
+ * centre; the GPU blends the colour smoothly from each vertex to the next. */
+void renderer_glow(Renderer *r, Vec2 center, float radius, Color color);
 /* Axis-aligned rectangle given by its CENTRE and full width and height. */
 void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color);
 /* A straight line from a to b, 'thickness' units wide, with square ends

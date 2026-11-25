@@ -31,10 +31,29 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
+**Developer cheats (Debug builds only)**, for testing later waves. Release builds don't contain
+them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
+
+| Cheat | Key |
+|---|---|
+| Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
+| Skip to the next wave | F10 |
+
+A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is never saved, not
+even points scored before the cheat was switched on. Nothing that happens after the cheat is
+switched on counts towards achievements; achievements earned before it are kept.
+
 The game opens on the title screen (start, difficulty, settings, achievements, quit). Losing
 window focus pauses the game. Settings and the hi-score per difficulty are saved to
 `~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to
 `achievements.cfg` in the same folder (readable text files; delete them to reset).
+
+### Choosing the monitor
+
+On a multi-monitor desktop the game opens where the desktop puts it (on KDE, the monitor under
+the mouse). To pick one, set `NEON_DISPLAY` to a monitor number (the game logs the list at
+start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_invaders` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
+also goes to that monitor.
 
 ## Achievements
 

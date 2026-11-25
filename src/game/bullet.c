@@ -51,7 +51,8 @@ void bullet_pool_update(BulletPool *pool, float dt)
         b->prev_pos = b->pos;
         b->pos = vec2_add(b->pos, vec2_scale(b->vel, dt));
 
-        if (b->pos.y < -margin || b->pos.y > (float)GAME_HEIGHT + margin) {
+        if (b->pos.y < -margin || b->pos.y > (float)GAME_HEIGHT + margin ||
+            b->pos.x < -margin || b->pos.x > (float)GAME_WIDTH + margin) {   /* aimed shots can leave sideways */
             b->alive = false;    /* "freeing" a pooled object is just this */
         }
     }
@@ -65,6 +66,14 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
         if (!b->alive) continue;
 
         Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
-        renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
+        if (b->vel.x == 0.0f) {
+            renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
+        } else {
+            /* An angled shot (Gunner): a 28-unit streak along its direction.
+             * Dividing the velocity by its length gives a "unit vector"
+             * (length 1) pointing the same way. */
+            Vec2 dir = vec2_scale(b->vel, 14.0f / vec2_length(b->vel));
+            renderer_line(r, vec2_sub(p, dir), vec2_add(p, dir), 4.0f, color);
+        }
     }
 }

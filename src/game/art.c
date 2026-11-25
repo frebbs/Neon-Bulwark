@@ -15,6 +15,12 @@ static const char *const ART_PATHS[ART_COUNT] = {
     [ART_RAY]    = "assets/sprites/ray.png",
     [ART_HEX]    = "assets/sprites/hex.png",
     [ART_SHARD]  = "assets/sprites/shard.png",
+    [ART_DIVER]     = "assets/sprites/diver.png",
+    [ART_SHIELDED]  = "assets/sprites/shielded.png",
+    [ART_SPLITTER]  = "assets/sprites/splitter.png",
+    [ART_SPLITLING] = "assets/sprites/splitling.png",
+    [ART_GUNNER]    = "assets/sprites/gunner.png",
+    [ART_BOSS]      = "assets/sprites/boss.png",
     [ART_NEBULA] = "assets/backgrounds/nebula.png",
 };
 
@@ -40,8 +46,8 @@ void art_release(Art *art, SDL_GPUDevice *gpu)
 
 const Texture *art_get(const Art *art, ArtId id)
 {
-    if (art == NULL) {
-        return NULL;
+    if (art == NULL || id < 0 || id >= ART_COUNT) {
+        return NULL;   /* ART_COUNT is used to mean "no image for this" */
     }
     bool enabled = (id == ART_NEBULA) ? art->background_enabled : art->sprites_enabled;
     const Texture *t = &art->textures[id];   /* address of the array element */

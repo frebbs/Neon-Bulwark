@@ -9,6 +9,15 @@
  * Behaviour: the formation glides sideways. When its outermost living enemy
  * reaches the edge of the screen, it drops down a row and reverses. It speeds
  * up as enemies die and with each wave.
+ *
+ * Since M7 an enemy can also LEAVE its slot. Each enemy has a STATE:
+ *
+ *   IN_FORMATION --launch--> DIVING --(off the bottom)--> RETURNING --> IN_FORMATION
+ *   FREE: a Splitter's fragment, which never had a slot (it lives in one of
+ *         the FORMATION_EXTRA spare slots at the end of the array)
+ *
+ * Enemies out of formation keep their own world position (pos/prev_pos) and
+ * velocity; enemies in formation are still origin + local.
  * ============================================================================= */
 #pragma once
 
@@ -19,59 +28,130 @@
 #include "game/art.h"
 
 typedef enum EnemyType {
-    ENEMY_RAY,     /* bottom rows, 10 points: green wing that flaps        */
-    ENEMY_HEX,     /* middle rows, 20 points: amber hexagon with antennae  */
-    ENEMY_SHARD,   /* top row,     30 points: magenta diamond              */
+    ENEMY_RAY,        /* 10 points: green wing that flaps                         */
+    ENEMY_HEX,        /* 20 points: amber hexagon with antennae                   */
+    ENEMY_SHARD,      /* 30 points: magenta diamond                               */
+    ENEMY_DIVER,      /* 25 points (x2 while diving): blue dart that swoops down  */
+    ENEMY_SHIELDED,   /* 40 points: violet core in a shield ring, takes 3 hits    */
+    ENEMY_SPLITTER,   /* 30 points: red bow-tie that breaks into two Splitlings   */
+    ENEMY_SPLITLING,  /* 15 points: a Splitter's fast little fragment             */
+    ENEMY_GUNNER,     /* 35 points: yellow turret, fires aimed shots or a spread  */
     ENEMY_TYPE_COUNT
 } EnemyType;
 
+typedef enum EnemyState {
+    ENEMY_IN_FORMATION,   /* in its slot: position = origin + local */
+    ENEMY_DIVING,         /* swooping at the player */
+    ENEMY_RETURNING,      /* came back in from the top, flying to its slot */
+    ENEMY_FREE,           /* no slot (Splitlings): drifts down until shot or grounded */
+} EnemyState;
+
 typedef struct Enemy {
-    Vec2      local;        /* offset from the formation origin */
-    EnemyType type;
-    bool      alive;
+    Vec2       local;       /* offset from the formation origin (its slot) */
+    EnemyType  type;
+    EnemyState state;
+    bool       alive;
+    int        hp;          /* hits still needed (1 for most types) */
+    float      hit_flash;   /* > 0: just took a hit, drawn white for a moment */
+
+    /* Used when NOT in formation: */
+    Vec2       pos;         /* world position this tick */
+    Vec2       prev_pos;    /* last tick (for interpolation) */
+    Vec2       vel;         /* units per second */
+    float      target_x;    /* DIVING: the x it swoops towards */
+    int        bombs;       /* DIVING Diver: bombs it may still drop this dive (set by the World) */
+    float      bomb_timer;  /* DIVING Diver: seconds until it may drop the next one */
 } Enemy;
 
 enum {
-    FORMATION_COLS = 10,
-    FORMATION_ROWS = 5,
-    FORMATION_MAX  = FORMATION_COLS * FORMATION_ROWS,
+    FORMATION_COLS     = 10,
+    FORMATION_ROWS     = 5,
+    FORMATION_MAX      = FORMATION_COLS * FORMATION_ROWS,   /* slots in the grid */
+    FORMATION_EXTRA    = 24,                                /* spare slots for Splitlings */
+    FORMATION_CAPACITY = FORMATION_MAX + FORMATION_EXTRA,   /* the whole array */
 };
 
-/* Collision size of one enemy. */
+/* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
 #define ENEMY_HIT_W 60.0f
 #define ENEMY_HIT_H 44.0f
 
 typedef struct Formation {
-    Enemy enemies[FORMATION_MAX];   /* index = row * FORMATION_COLS + col */
-    int   alive_count;
+    /* index = row * FORMATION_COLS + col for the grid; FORMATION_MAX and up
+     * are the spare slots. */
+    Enemy enemies[FORMATION_CAPACITY];
+    int   alive_count;      /* ALL living enemies, Splitlings included (0 = wave cleared) */
     Vec2  origin;
     Vec2  prev_origin;
     float direction;        /* +1 moving right, -1 moving left */
     float drop_remaining;   /* units still to descend before moving sideways again */
     float base_speed;       /* sideways speed for this wave, before the "fewer enemies" boost */
     float anim_time;
+    float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
 } Formation;
 
 /* Fills the formation with a fresh grid for wave number 'wave' (1, 2, 3...). */
 void formation_spawn(Formation *f, int wave);
 
-/* 'moving' false = the formation stays put (intro, player death) but still animates. */
+/* 'moving' false = the grid stays put (intro, player death) but still
+ * animates; divers then fly back to their slots. Enemies out of formation
+ * always move. */
 void formation_update(Formation *f, float dt, bool moving);
 
 /* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f. */
 Vec2 formation_enemy_pos(const Formation *f, const Enemy *e);
 
+/* One hit on 'e'. Returns true if that destroyed it (hp reached 0); false
+ * means it only lost shield (and flashes). */
+bool formation_hit(Formation *f, Enemy *e);
+
 /* Marks an enemy destroyed. (The explosion is a particle effect, spawned by the World.) */
 void formation_kill(Formation *f, Enemy *e);
 
-/* Picks an enemy to shoot: the lowest living enemy in a random column, so
- * enemies never shoot through their friends. Returns NULL if none are alive. */
+/* Sends a flying enemy back to its slot: it reappears just above the top of
+ * the screen and flies home (RETURNING), exactly as when a dive leaves the
+ * bottom of the screen. Used when a Diver crashes, so crashing never thins
+ * out the wave. Only for grid enemies (Splitlings have no slot). */
+void formation_send_home(Formation *f, Enemy *e);
+
+/* Picks an enemy to shoot: the lowest enemy IN FORMATION in a random column,
+ * so enemies never shoot through their friends. NULL if there is none. */
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
 
-/* The y coordinate of the bottom edge of the lowest living enemy. */
+/* Sends a random Diver that's in formation on a dive towards 'target_x'.
+ * Returns it, or NULL if no Diver is available. */
+Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x);
+
+/* How many enemies are diving or returning right now. */
+int  formation_diving_count(const Formation *f);
+
+/* Breaks a destroyed Splitter at 'pos' into two Splitlings, in spare slots.
+ * Writes pointers to the new enemies into 'out' (room for 2) and returns
+ * how many were made (fewer if the spare slots ran out). */
+int  formation_split(Formation *f, Vec2 pos, Enemy *out[2]);
+
+/* The y coordinate of the bottom edge of the lowest enemy IN FORMATION
+ * (very negative if there is none). Divers don't count: they come back. */
 float formation_lowest_y(const Formation *f);
 
-int   enemy_score(EnemyType type);
+/* Which layout of enemy types a wave uses, top row first (a table in code
+ * until the wave generator of M8). Writes FORMATION_ROWS types into 'rows'. */
+void formation_wave_rows(int wave, EnemyType rows[FORMATION_ROWS]);
+
+/* Every BOSS_WAVE_EVERY-th wave (4, 8, 12...) is a boss fight with no
+ * formation. The layout table counts only the formation waves, so wave 5
+ * gets the 4th layout, wave 6 the 5th and so on: nothing is skipped. */
+enum { BOSS_WAVE_EVERY = 4 };
+bool formation_is_boss_wave(int wave);
+
+/* An empty formation (a boss wave): no grid enemies, spare slots free for
+ * the Splitlings the boss releases. */
+void formation_clear(Formation *f);
+
+Vec2  enemy_hit_size(EnemyType type);
+int   enemy_max_hp(EnemyType type);
+/* Points for destroying an enemy in this state (Divers are worth double
+ * while diving). Not yet multiplied by the difficulty. */
+int   enemy_score(EnemyType type, EnemyState state);
 Color enemy_color(EnemyType type);   /* base neon colour, also used for its explosion */
 /* 'art' may be NULL: then every enemy is drawn as its vector outline. */
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha);

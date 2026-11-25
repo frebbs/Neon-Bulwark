@@ -388,6 +388,23 @@ void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color)
     push_vertex(r, c, color);
 }
 
+void renderer_glow(Renderer *r, Vec2 center, float radius, Color color)
+{
+    enum { SEGMENTS = 24 };
+    if (!has_room(r, SEGMENTS * 3)) return;
+    /* The rim has the same colour but alpha 0. Colours are interpolated
+     * across each triangle, so it fades smoothly from centre to edge. */
+    Color rim = color;
+    rim.a = 0.0f;
+    for (int i = 0; i < SEGMENTS; i++) {
+        float a0 = (float)i       * (SDL_PI_F * 2.0f / (float)SEGMENTS);
+        float a1 = (float)(i + 1) * (SDL_PI_F * 2.0f / (float)SEGMENTS);
+        push_vertex(r, center, color);
+        push_vertex(r, vec2(center.x + SDL_cosf(a0) * radius, center.y + SDL_sinf(a0) * radius), rim);
+        push_vertex(r, vec2(center.x + SDL_cosf(a1) * radius, center.y + SDL_sinf(a1) * radius), rim);
+    }
+}
+
 void renderer_rect(Renderer *r, Vec2 center, float w, float h, Color color)
 {
     if (!has_room(r, 6)) return;

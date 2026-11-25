@@ -59,9 +59,28 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_SHOT_MISSED]   = "shot_missed",
     [EVT_ENEMY_FIRED]   = "enemy_fired",
     [EVT_ENEMY_KILLED]  = "enemy_killed",
+    [EVT_ENEMY_DAMAGED] = "enemy_damaged",
+    [EVT_ENEMY_DIVE]    = "enemy_dive",
+    [EVT_ENEMY_SPAWNED] = "enemy_spawned",
+    [EVT_ENEMY_ESCAPED] = "enemy_escaped",
+    [EVT_ENEMY_CRASHED] = "enemy_crashed",
     [EVT_SHOT_CLASH]    = "shot_clash",
+    [EVT_BOMB_SHOT]     = "bomb_shot",
     [EVT_BULLET_FIZZLE] = "bullet_fizzle",
     [EVT_PLAYER_HIT]    = "player_hit",
+    [EVT_BOMB_DROPPED]  = "bomb_dropped",
+    [EVT_BLAST]         = "blast",
+    [EVT_BARRIER_HIT]   = "barrier_hit",
+    [EVT_BARRIER_BROKEN] = "barrier_broken",
+    [EVT_BOSS_APPEARED]  = "boss_appeared",
+    [EVT_BOSS_ARMOR_HIT] = "boss_armor_hit",
+    [EVT_BOSS_DAMAGED]   = "boss_damaged",
+    [EVT_BOSS_TURRET_DESTROYED] = "boss_turret_destroyed",
+    [EVT_BOSS_PHASE]     = "boss_phase",
+    [EVT_BOSS_LASER_WARNING] = "boss_laser_warning",
+    [EVT_BOSS_LASER_FIRED]   = "boss_laser_fired",
+    [EVT_BOSS_EXPLOSION] = "boss_explosion",
+    [EVT_BOSS_DEFEATED]  = "boss_defeated",
     [EVT_SCORE_CHANGED] = "score_changed",
     [EVT_GAME_OVER]     = "game_over",
 };
@@ -74,7 +93,9 @@ const char *event_type_name(EventType type)
 EventType event_type_from_name(const char *name)
 {
     for (int i = 0; i < EVT_COUNT; i++) {
-        if (SDL_strcmp(name, EVENT_NAMES[i]) == 0) {
+        /* An event added to the enum but not to EVENT_NAMES has a NULL name:
+         * skip it instead of handing NULL to strcmp (a crash). */
+        if (EVENT_NAMES[i] != NULL && SDL_strcmp(name, EVENT_NAMES[i]) == 0) {
             return (EventType)i;
         }
     }

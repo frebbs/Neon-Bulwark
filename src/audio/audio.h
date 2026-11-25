@@ -42,6 +42,7 @@ typedef struct Sound {
 typedef struct Voice {
     const Sound *sound;   /* BORROWED: points into Audio.sound_sets[][] */
     int          pos;     /* next sample to play */
+    Uint64       started; /* when it started (Audio.voice_counter): smaller = older */
     float        gain_l, gain_r;
     bool         active;
 } Voice;
@@ -55,6 +56,7 @@ typedef struct Audio {
     Sound            sound_sets[AUDIO_MAX_SFX_SETS][SFX_COUNT];
     int              sfx_set;             /* the set audio_play uses */
     Voice            voices[AUDIO_MAX_VOICES];
+    Uint64           voice_counter;   /* counts sounds started, to know which voice is oldest */
     float            master_volume;
 
     /* Music: tracks loaded with audio_load_music, one of them looping.

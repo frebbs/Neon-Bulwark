@@ -12,6 +12,7 @@
 #include "render/texture.h"
 
 #include <string.h>   /* memset, memcpy */
+#include "core/paths.h"
 
 /* stb_image is a "single-header library": the header contains both the
  * declarations AND the code. Exactly ONE .c file in the program defines
@@ -137,10 +138,11 @@ bool texture_load(Texture *out, SDL_GPUDevice *gpu, const char *path)
 {
     memset(out, 0, sizeof *out);
 
-    /* Build "<folder of the executable>/<path>". SDL_GetBasePath returns a
-     * string SDL owns (we must NOT free it), ending in a '/'. */
+    /* Build "<folder of the executable>/<path>" (see core/paths.h). */
     char full_path[1024];
-    SDL_snprintf(full_path, sizeof full_path, "%s%s", SDL_GetBasePath(), path);
+    if (!asset_path(full_path, sizeof full_path, path)) {
+        return false;
+    }
 
     /* Read the whole file into memory. SDL_LoadFile allocates the buffer;
      * we OWN it and must SDL_free it. */

@@ -4,27 +4,17 @@
 
 #include "render/shader.h"
 
-#include <stdio.h>   /* snprintf */
+#include "core/paths.h"
 
 SDL_GPUShader *shader_load(SDL_GPUDevice *gpu, const char *filename, SDL_GPUShaderStage stage,
                            Uint32 num_samplers, Uint32 num_uniform_buffers)
 {
-    /* SDL_GetBasePath() returns the executable's folder, ending in '/'. SDL
-     * owns that string, so we must NOT free it. (Loading from next to the
-     * executable is TD-005 in TECH_DEBT.md.) */
-    const char *base = SDL_GetBasePath();
-    if (base == NULL) {
-        base = "./";
-    }
-
-    /* Build the full path into a fixed-size buffer on the stack.
-     * snprintf never writes more than 'sizeof path' bytes (including the
-     * terminating '\0'), so it can't overflow the buffer. It returns the
-     * length it WANTED to write. If that's >= the buffer size, the path was
-     * cut short, and we treat that as an error. */
+    /* Build "<folder of the executable>/shaders/<filename>" in two steps,
+     * each into a fixed-size buffer on the stack (see core/paths.h). */
+    char relative[256];
+    int len = SDL_snprintf(relative, sizeof relative, "shaders/%s", filename);
     char path[1024];
-    int len = snprintf(path, sizeof path, "%sshaders/%s", base, filename);
-    if (len < 0 || (size_t)len >= sizeof path) {
+    if (len < 0 || (size_t)len >= sizeof relative || !asset_path(path, sizeof path, relative)) {
         SDL_Log("Shader path too long: %s", filename);
         return NULL;
     }

@@ -171,8 +171,10 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
      * callback, so it can never see a Voice we're half-way through writing. */
     SDL_LockAudioStream(a->stream);
 
-    /* Find a free voice, remembering the one that has played the longest
-     * in case all are busy ("voice stealing"). */
+    /* Find a free voice, remembering the one that STARTED earliest in case
+     * all are busy ("voice stealing"). Comparing start numbers, not play
+     * positions: a long sound started later can be further along than a
+     * short one started earlier. */
     Voice *chosen = NULL;
     Voice *oldest = &a->voices[0];
     for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
@@ -181,7 +183,7 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
             chosen = voice;
             break;
         }
-        if (voice->pos > oldest->pos) {
+        if (voice->started < oldest->started) {
             oldest = voice;
         }
     }
@@ -190,6 +192,7 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
     }
     chosen->sound  = sound;
     chosen->pos    = 0;
+    chosen->started = ++a->voice_counter;
     chosen->gain_l = gain_l;
     chosen->gain_r = gain_r;
     chosen->active = true;

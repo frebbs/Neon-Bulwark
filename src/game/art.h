@@ -22,6 +22,12 @@ typedef enum ArtId {
     ART_RAY,
     ART_HEX,
     ART_SHARD,
+    ART_DIVER,       /* M7 enemies */
+    ART_SHIELDED,
+    ART_SPLITTER,
+    ART_SPLITLING,
+    ART_GUNNER,
+    ART_BOSS,        /* the Core Warden's hull (turrets and core are drawn on top) */
     ART_NEBULA,      /* full-screen background layer under the starfield */
     ART_COUNT
 } ArtId;

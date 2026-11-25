@@ -22,6 +22,7 @@
 #include "core/config.h"
 #include "audio/sound_events.h"
 #include "systems/kvfile.h"
+#include "core/paths.h"
 
 /* 'static' on a function means it's PRIVATE to this .c file. Other files
  * can't call it, and the name can't clash with a function elsewhere. Make
@@ -32,11 +33,49 @@ static void app_render(App *app, float alpha);
 static void app_update_fps(App *app, Uint64 now_ns);
 
 /* Music loops, loaded into the mixer's music slots (slot = MusicId).
- * dark_136.ogg is kept in assets/ for later (TECH_DEBT TD-018). */
+ * dark_136.ogg plays on boss waves (states/play.c picks the track). */
 static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120.ogg",
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
+    [MUSIC_BOSS] = "assets/music/dark_136.ogg",
 };
+
+/* Which monitor to open on. Normally 0 ("let the desktop decide", which on
+ * KDE means the monitor under the mouse). Setting the environment variable
+ * NEON_DISPLAY picks one instead, either by number (1 = the first monitor
+ * SDL lists) or by part of its name (on Wayland that's the monitor's model
+ * and serial number, e.g. "ABC1234567"). Useful for test runs that
+ * shouldn't pop up on the screen you're working on. All monitors are logged
+ * so you can see the names and numbers. */
+static SDL_DisplayID pick_display(void)
+{
+    int count = 0;
+    /* SDL_GetDisplays returns a NEW array that WE own: free it with SDL_free. */
+    SDL_DisplayID *displays = SDL_GetDisplays(&count);
+    if (displays == NULL) {
+        return 0;
+    }
+    const char *want = SDL_getenv("NEON_DISPLAY");   /* borrowed: owned by the environment */
+    SDL_DisplayID chosen = 0;
+    for (int i = 0; i < count; i++) {
+        const char *name = SDL_GetDisplayName(displays[i]);
+        SDL_Rect bounds = {0};
+        SDL_GetDisplayBounds(displays[i], &bounds);
+        SDL_Log("Display %d: %s (%dx%d at %d,%d)", i + 1, name ? name : "?", bounds.w, bounds.h, bounds.x, bounds.y);
+        if (want != NULL && chosen == 0) {
+            bool by_number = SDL_atoi(want) == i + 1;
+            bool by_name   = name != NULL && SDL_strstr(name, want) != NULL;
+            if (by_number || by_name) {
+                chosen = displays[i];
+            }
+        }
+    }
+    SDL_free(displays);
+    if (want != NULL) {
+        SDL_Log(chosen ? "NEON_DISPLAY=%s: using it" : "NEON_DISPLAY=%s: no such display, ignored", want);
+    }
+    return chosen;
+}
 
 bool app_init(App *app, const char *title)
 {
@@ -56,9 +95,22 @@ bool app_init(App *app, const char *title)
     }
 
     /* Open a window at half the logical size, so it fits on any desktop.
-     * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens. */
-    app->window = SDL_CreateWindow(title, GAME_WIDTH / 2, GAME_HEIGHT / 2,
-                                   SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+     * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens.
+     * The window is created from a property set (SDL's "named arguments") so
+     * it can be placed on a chosen monitor: see pick_display(). */
+    app->display = pick_display();
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, GAME_WIDTH / 2);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, GAME_HEIGHT / 2);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+    if (app->display != 0) {
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+    }
+    app->window = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);   /* the window copied what it needed */
     if (app->window == NULL) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
         app_shutdown(app);   /* safe: shutdown checks each pointer for NULL */
@@ -109,8 +161,9 @@ bool app_init(App *app, const char *title)
      * the data file there are simply no achievements. */
     {
         char defs_path[1024];
-        SDL_snprintf(defs_path, sizeof defs_path, "%sdata/achievements.txt", SDL_GetBasePath());
-        achievements_load_defs(&app->achievements, defs_path);
+        if (asset_path(defs_path, sizeof defs_path, "data/achievements.txt")) {
+            achievements_load_defs(&app->achievements, defs_path);
+        }
         if (kv_pref_path("achievements.cfg", app->achievements_path, sizeof app->achievements_path)) {
             achievements_read_progress(&app->achievements, app->achievements_path);
         } else {
@@ -294,6 +347,12 @@ void app_apply_settings(App *app)
 
     /* Only touch the window when the setting actually changed. */
     if (s->fullscreen != app->fullscreen_applied) {
+        if (s->fullscreen && app->display != 0) {
+            /* Make sure fullscreen happens on the chosen monitor: move the
+             * window there first (a no-op if it's already there). */
+            SDL_SetWindowPosition(app->window, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display),
+                                  SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
+        }
         if (SDL_SetWindowFullscreen(app->window, s->fullscreen)) {
             app->fullscreen_applied = s->fullscreen;
         } else {
@@ -314,7 +373,10 @@ void app_start_game(App *app)
     Difficulty d = (Difficulty)app->save.settings.difficulty;
     /* A new seed every game, from the clock. A fixed seed would replay the
      * same game (the tests rely on that). */
-    world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d);
+    /* With the F9 dev cheat on, the World is created already cheated, so the
+     * "game started" events dispatched below are marked cheated too. */
+    world_init_with_cheats(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d,
+                           app->dev_infinite_lives);
     app->world.hi_score = app->save.hi_scores[d];
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
@@ -330,7 +392,9 @@ static void save_achievements(App *app)
 void app_record_progress(App *app)
 {
     Difficulty d = app->world.difficulty;
-    if (app->world.hi_score > app->save.hi_scores[d]) {
+    /* A run that used a dev cheat at ANY point never saves a hi-score, even
+     * one reached before the cheat was switched on: the whole run is void. */
+    if (!app->world.cheated && app->world.hi_score > app->save.hi_scores[d]) {
         app->save.hi_scores[d] = app->world.hi_score;
         app_save(app);
     }

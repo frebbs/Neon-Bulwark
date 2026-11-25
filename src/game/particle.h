@@ -26,6 +26,7 @@ typedef enum ParticleKind {
     PARTICLE_DOT,     /* a small square that shrinks                     */
     PARTICLE_SHARD,   /* a spinning line segment (debris)                */
     PARTICLE_RING,    /* an expanding circle outline (shock wave)        */
+    PARTICLE_FLASH,   /* a round glow, bright centre, soft edge (blasts) */
 } ParticleKind;
 
 typedef struct Particle {

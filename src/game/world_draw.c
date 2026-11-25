@@ -1,0 +1,163 @@
+/* =============================================================================
+ * game/world_draw.c: drawing the World
+ *
+ * Everything here takes a 'const World *': drawing can READ the game but
+ * never change it (the compiler refuses any write through a const pointer).
+ * That keeps rendering and rules apart: world.c changes the World once per
+ * tick, this file shows it as often as the screen refreshes, and nothing a
+ * frame draws can ever alter what happens in the game.
+ * ============================================================================= */
+
+#include "game/world.h"
+
+#include "core/config.h"
+#include "game/hud.h"
+#include "render/neon.h"
+
+#define SHAKE_MAX_OFFSET    18.0f    /* logical units, at full trauma */
+#define NEBULA_BRIGHTNESS   0.65f    /* the nebula image is multiplied by this */
+
+/* Shots are HDR (above 1.0): the brightest things on screen. */
+static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
+static const Color ENEMY_SHOT   = { 2.4f, 1.2f, 0.4f, 1.0f };
+static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
+
+/* A tiny integer hash: turns 0, 1, 2... into well-scrambled numbers. We use it
+ * to place background stars "randomly" but identically every frame, with
+ * nothing stored. Unsigned maths wraps around on overflow, which is well
+ * defined in C (signed overflow is not). */
+static Uint32 hash_u32(Uint32 x)
+{
+    x ^= x >> 16;  x *= 0x7feb352dU;
+    x ^= x >> 15;  x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+static void draw_starfield(Renderer *r, Uint64 tick)
+{
+    enum { STAR_COUNT = 160 };
+    for (Uint32 i = 0; i < STAR_COUNT; i++) {
+        Uint32 h = hash_u32(i + 1);
+        float x = (float)(h % GAME_WIDTH);
+        float y = (float)((h / GAME_WIDTH) % GAME_HEIGHT);
+        float size = 1.5f + (float)(h % 3);
+        /* Slow twinkle: each star has its own phase. */
+        float twinkle = 0.55f + 0.45f * SDL_sinf((float)tick * 0.03f + (float)(h % 628) * 0.01f);
+        Color c = { 0.7f, 0.75f, 1.0f, 0.35f + 0.5f * twinkle };
+        renderer_rect(r, vec2(x, y), size, size, c);
+    }
+}
+
+/* The screen-shake offset for this frame. Two sine waves per axis at
+ * unrelated frequencies give a jittery, non-repeating wobble; using the
+ * tick counter (not a random number) keeps it smooth between frames and
+ * means drawing never changes any game state. */
+static Vec2 shake_offset(const World *w, float alpha)
+{
+    float amount = w->trauma * w->trauma * SHAKE_MAX_OFFSET * w->shake_strength;
+    if (amount <= 0.0f) {
+        return vec2(0.0f, 0.0f);
+    }
+    float t = ((float)w->tick + alpha) * GAME_TICK_DT;
+    float x = SDL_sinf(t * 47.0f) + 0.5f * SDL_sinf(t * 93.0f + 1.3f);
+    float y = SDL_sinf(t * 53.0f + 2.1f) + 0.5f * SDL_sinf(t * 101.0f + 0.7f);
+    return vec2(x * amount / 1.5f, y * amount / 1.5f);
+}
+
+/* Space colour and nebula: the far background, never shaken. */
+static void draw_space(Renderer *r, const Art *art)
+{
+    /* Background of the play area (the letterbox bars outside it stay
+     * black). It's drawn unshaken, so its edges never show. */
+    const Color space = { 0.02f, 0.01f, 0.06f, 1.0f };
+    renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                  (float)GAME_WIDTH, (float)GAME_HEIGHT, space);
+
+    /* Generated nebula layer, also unshaken (it's "far away"). It's dimmed
+     * so it stays a backdrop and doesn't trigger the bloom. */
+    const Texture *nebula = art_get(art, ART_NEBULA);
+    if (nebula != NULL) {
+        const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, 1.0f };
+        renderer_sprite(r, nebula, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                        (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
+    }
+}
+
+void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
+{
+    draw_space(r, art);
+    draw_starfield(r, tick);
+}
+
+/* A warning on the ground under every falling bomb and Splitling, as wide
+ * as the blast it will make, brightening as it gets closer. What you see
+ * is exactly the danger zone, which keeps the blasts fair. */
+static void draw_danger_marks(const World *w, Renderer *r)
+{
+    const float warn_height = 450.0f;   /* start warning this far above the ground */
+    const float radius = difficulty_profile(w->difficulty)->blast_radius;
+    for (int i = 0; i < BOMB_MAX + FORMATION_EXTRA; i++) {
+        float x, y;
+        if (i < BOMB_MAX) {
+            const Bomb *b = &w->hazards.bombs[i];
+            if (!b->alive) continue;
+            x = b->pos.x;  y = b->pos.y;
+        } else {
+            const Enemy *e = &w->formation.enemies[FORMATION_MAX + (i - BOMB_MAX)];
+            if (!e->alive || e->type != ENEMY_SPLITLING) continue;
+            x = e->pos.x;  y = e->pos.y;
+        }
+        float closeness = 1.0f - (WORLD_GROUND_Y - y) / warn_height;   /* 0 far .. 1 landing */
+        if (closeness <= 0.0f) continue;
+        Color c = DANGER_MARK;
+        c.a = 0.25f + 0.75f * clampf(closeness, 0.0f, 1.0f);
+        /* A bar just below the ground line, with an upward tick at each end
+         * marking the edge of the blast. */
+        const float y0 = WORLD_GROUND_Y + 10.0f;
+        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
+        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
+        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+    }
+}
+
+void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
+{
+    /* During hit-stop nothing moves, so draw exactly at the current
+     * positions (interpolating would make frozen objects wobble). */
+    if (w->hitstop_ticks > 0) {
+        alpha = 1.0f;
+    }
+
+    draw_space(r, art);
+
+    /* Everything in the game world shakes... */
+    renderer_set_offset(r, shake_offset(w, alpha));
+
+    draw_starfield(r, w->tick);
+
+    /* Neon "ground" line under the player. */
+    const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
+    neon_line(r, vec2(0.0f, WORLD_GROUND_Y), vec2((float)GAME_WIDTH, WORLD_GROUND_Y), 3.0f, ground);
+
+    barriers_draw(&w->barriers, r, w->tick);
+    draw_danger_marks(w, r);
+    formation_draw(&w->formation, r, art, alpha);
+    boss_draw(&w->boss, r, art_get(art, ART_BOSS), alpha, WORLD_GROUND_Y);
+    hazards_draw(&w->hazards, r, alpha, w->tick);
+
+    bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
+    bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
+
+    /* The ship is hidden while dead; its explosion is made of particles. */
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
+        player_draw(&w->player, r, art, alpha);
+    }
+
+    /* Particles on top of everything except the HUD. */
+    particles_draw(&w->particles, r, alpha);
+
+    /* ...but the HUD stays still, so the score is always readable. */
+    renderer_set_offset(r, vec2(0.0f, 0.0f));
+    hud_draw(w, r, art);
+}

@@ -10,7 +10,8 @@
 #   count           how many matching events unlock it (default 1)
 #   scope           lifetime (default: adds up over all games) or game
 #   filters         min_wave, min_score, min_difficulty (easy/normal/hard/insane),
-#                   max_lives, flawless = 1 (no life lost in the wave),
+#                   max_lives, flawless = 1 (no life lost in the wave; works with
+#                   wave_cleared and boss_defeated),
 #                   perfect = 1 (no shot missed in the wave)
 #
 # Order here = order on the achievements screen.
@@ -102,8 +103,32 @@ event          = wave_cleared
 min_wave       = 3
 min_difficulty = insane
 
+[warden_down]
+name  = WARDEN DOWN
+desc  = DEFEAT A CORE WARDEN
+event = boss_defeated
+
+[warden_unbroken]
+name     = UNBROKEN
+desc     = DEFEAT A CORE WARDEN WITHOUT LOSING A LIFE
+event    = boss_defeated
+flawless = 1
+
+[warden_hunter]
+name  = WARDEN HUNTER
+desc  = DEFEAT 3 CORE WARDENS IN ONE GAME
+event = boss_defeated
+count = 3
+scope = game
+
+[iron_nerve]
+name           = IRON NERVE
+desc           = DEFEAT A CORE WARDEN ON INSANE
+event          = boss_defeated
+min_difficulty = insane
+
 [marathon]
 name  = MARATHON
-desc  = PLAY 25 GAMES
+desc  = FINISH 25 GAMES
 event = game_over
 count = 25

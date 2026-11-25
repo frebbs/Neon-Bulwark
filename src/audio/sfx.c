@@ -97,6 +97,81 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_TRIANGLE, .freq_start = 392, .freq_end = 392, .duration = 0.72f,
           .attack = 0.003f, .decay_power = 0.7f, .volume = 0.22f,
           .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.26f } } },
+    /* Shield hit: a short metallic "ting" (high triangle, slight upward
+     * bend) with a click of noise on top. */
+    [SFX_SHIELD_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 1500, .freq_end = 1800, .duration = 0.14f,
+          .attack = 0.001f, .decay_power = 2.2f, .volume = 0.28f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 5000, .duration = 0.03f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.8f, .filter_end = 0.6f } } },
+    /* Dive: a falling whistle, like something swooping down. */
+    [SFX_DIVE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 1400, .freq_end = 380, .duration = 0.55f,
+          .attack = 0.02f, .decay_power = 0.9f, .volume = 0.16f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    /* Bomb drop: a short, soft downward "bloop". */
+    [SFX_BOMB_DROP] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 700, .freq_end = 320, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.12f, .duty = 0.25f,
+          .filter_start = 0.4f, .filter_end = 0.3f } } },
+    /* Ground blast: a deep thump (falling sine) under a rumble of noise
+     * whose filter closes as it fades, so it sounds heavy and far-reaching. */
+    [SFX_BLAST] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 140, .freq_end = 40, .duration = 0.5f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.5f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 1500, .freq_end = 200, .duration = 0.45f,
+          .attack = 0.002f, .decay_power = 1.4f, .volume = 0.3f,
+          .filter_start = 0.6f, .filter_end = 0.15f } } },
+    /* Barrier hit: a tiny electric "tsk", quiet because it happens a lot. */
+    [SFX_BARRIER_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 1800, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 1.5f, .volume = 0.08f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.4f },
+        { .wave = WAVE_NOISE, .freq_start = 7000, .freq_end = 4000, .duration = 0.04f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
+          .filter_start = 0.6f, .filter_end = 0.5f } } },
+    /* Barrier break: a crackle of noise falling away, with a dropping tone,
+     * like a glass tube shattering. */
+    [SFX_BARRIER_BREAK] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 4000, .freq_end = 600, .duration = 0.22f,
+          .attack = 0.001f, .decay_power = 1.3f, .volume = 0.18f,
+          .filter_start = 0.7f, .filter_end = 0.2f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 600, .freq_end = 200, .duration = 0.2f,
+          .attack = 0.001f, .decay_power = 1.2f, .volume = 0.14f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } },
+    /* Boss alarm: four falling notes (steps = 4, each x0.75 of the last) of
+     * a square wave over a triangle an octave down: a warning klaxon. */
+    [SFX_BOSS_ALARM] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 660, .freq_end = 660, .duration = 0.9f,
+          .attack = 0.005f, .decay_power = 0.4f, .volume = 0.16f, .duty = 0.5f,
+          .filter_start = 0.4f, .filter_end = 0.35f, .steps = 4, .step_ratio = 0.75f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 330, .freq_end = 330, .duration = 0.9f,
+          .attack = 0.005f, .decay_power = 0.5f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 0.75f } } },
+    /* Boss hit: a low metallic thud. */
+    [SFX_BOSS_HIT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 260, .freq_end = 140, .duration = 0.12f,
+          .attack = 0.001f, .decay_power = 1.6f, .volume = 0.32f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.5f, .filter_end = 0.3f } } },
+    /* Laser charge: a rising whine over the warning time. */
+    [SFX_LASER_CHARGE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 200, .freq_end = 1400, .duration = 0.9f,
+          .attack = 0.6f, .decay_power = 0.3f, .volume = 0.12f,
+          .filter_start = 0.2f, .filter_end = 0.6f } } },
+    /* Laser fire: a buzzing low saw with noise, held for the beam. */
+    [SFX_LASER_FIRE] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 110, .freq_end = 90, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.6f, .volume = 0.28f,
+          .filter_start = 0.6f, .filter_end = 0.3f },
+        { .wave = WAVE_NOISE, .freq_start = 5000, .freq_end = 2000, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.8f, .volume = 0.14f,
+          .filter_start = 0.5f, .filter_end = 0.25f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -216,6 +291,16 @@ const char *sfx_name(SfxId id)
         [SFX_MENU_MOVE]      = "menu_move",
         [SFX_MENU_SELECT]    = "menu_select",
         [SFX_ACHIEVEMENT]    = "achievement",
+        [SFX_SHIELD_HIT]     = "shield_hit",
+        [SFX_DIVE]           = "dive",
+        [SFX_BOMB_DROP]      = "bomb_drop",
+        [SFX_BLAST]          = "blast",
+        [SFX_BARRIER_HIT]    = "barrier_hit",
+        [SFX_BARRIER_BREAK]  = "barrier_break",
+        [SFX_BOSS_ALARM]     = "boss_alarm",
+        [SFX_BOSS_HIT]       = "boss_hit",
+        [SFX_LASER_CHARGE]   = "laser_charge",
+        [SFX_LASER_FIRE]     = "laser_fire",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

@@ -50,6 +50,8 @@ typedef struct App {
     SaveData       save;
     char           save_path[1024];
     bool           fullscreen_applied;   /* the fullscreen state the window is in */
+    SDL_DisplayID  display;              /* monitor chosen with NEON_DISPLAY, 0 = the desktop's choice */
+    bool           dev_infinite_lives;   /* F9 dev cheat (Debug builds only); survives new games */
 
     /* The event bus: after every tick the World's events go to these
      * listeners (sounds, achievements). It holds BORROWED pointers to
@@ -92,6 +94,7 @@ void app_shutdown(App *app);
 typedef enum MusicId {
     MUSIC_MENU,   /* title and menus: dark_120 */
     MUSIC_GAME,   /* gameplay: dark_128 */
+    MUSIC_BOSS,   /* boss waves: dark_136 (the spare loop kept for this) */
     MUSIC_COUNT
 } MusicId;
 

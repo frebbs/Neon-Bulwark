@@ -51,6 +51,7 @@ add_library(neon_core STATIC
         src/render/neon.c
         src/render/font.c
         src/game/world.c
+        src/game/world_draw.c
         src/game/player.c
         src/game/bullet.c
         src/game/particle.c
@@ -58,6 +59,10 @@ add_library(neon_core STATIC
         src/game/hud.c
         src/game/art.c
         src/game/difficulty.c
+        src/game/hazard.c
+        src/game/barrier.c
+        src/game/boss.c
+        src/core/paths.c
         src/systems/kvfile.c
         src/systems/save.c
         src/systems/achievements.c
@@ -201,6 +206,18 @@ if(NEON_SANITIZE)
                 $<$<CONFIG:Debug>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
         target_link_options(${target} PRIVATE
                 $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+    endforeach()
+endif()
+
+# --- Dev cheats ---------------------------------------------------------------
+# Debug builds get developer cheat keys (F9 infinite lives, F10 skip wave) for
+# testing later waves. Release builds never contain them: the key bindings and
+# the code that reacts to them are inside #ifdef NEON_DEV_CHEATS. The cheat
+# RULES themselves (world_cheat_*) are always compiled so the tests can use them.
+option(NEON_DEV_CHEATS "Enable developer cheat keys in Debug builds" ON)
+if(NEON_DEV_CHEATS)
+    foreach(target ${NEON_TARGETS})
+        target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:NEON_DEV_CHEATS=1>)
     endforeach()
 endif()
 
