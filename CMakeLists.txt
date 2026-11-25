@@ -56,6 +56,14 @@ add_library(neon_core STATIC
         src/game/formation.c
         src/game/hud.c
         src/game/art.c
+        src/game/difficulty.c
+        src/systems/save.c
+        src/ui/menu.c
+        src/states/state.c
+        src/states/title.c
+        src/states/play.c
+        src/states/pause.c
+        src/states/settings.c
         src/audio/sfx.c
         src/audio/audio.c
         src/audio/music.c
@@ -87,8 +95,12 @@ add_executable(test_audio tests/test_audio.c src/core/sanitizer_suppressions.c)
 target_link_libraries(test_audio PRIVATE neon_core)
 add_test(NAME audio COMMAND test_audio)
 
+add_executable(test_systems tests/test_systems.c src/core/sanitizer_suppressions.c)
+target_link_libraries(test_systems PRIVATE neon_core)
+add_test(NAME systems COMMAND test_systems)
+
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world test_audio)
+set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled

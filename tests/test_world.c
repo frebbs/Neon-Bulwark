@@ -15,6 +15,9 @@
 
 static int g_failures = 0;
 
+/* Starting lives on Normal, the difficulty most tests use. */
+#define NORMAL_LIVES (difficulty_profile(DIFFICULTY_NORMAL)->lives)
+
 /* A macro rather than a function, so it can print the condition's source
  * text (#cond turns the expression into a string) and the line it's on. */
 #define CHECK(cond)                                                        \
@@ -53,10 +56,10 @@ static void test_full_session(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 12345);
+    world_init(&w, 12345, DIFFICULTY_NORMAL);
 
     CHECK(w.phase == PHASE_WAVE_INTRO);
-    CHECK(w.lives == PLAYER_START_LIVES);
+    CHECK(w.lives == NORMAL_LIVES);
     CHECK(w.formation.alive_count == FORMATION_MAX);
 
     bool saw_playing = false, saw_dead = false, saw_game_over = false, saw_restart = false;
@@ -73,14 +76,14 @@ static void test_full_session(void)
         if (prev == PHASE_GAME_OVER && w.phase == PHASE_WAVE_INTRO) {
             saw_restart = true;
             CHECK(w.score == 0);
-            CHECK(w.lives == PLAYER_START_LIVES);
+            CHECK(w.lives == NORMAL_LIVES);
             CHECK(w.wave == 1);
             CHECK(w.hi_score >= max_score);   /* hi-score survives restarts */
         }
         prev = w.phase;
 
         /* Invariants that must hold on every tick. */
-        CHECK(w.lives >= 0 && w.lives <= PLAYER_START_LIVES);
+        CHECK(w.lives >= 0 && w.lives <= NORMAL_LIVES);
         CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_MAX);
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
@@ -113,8 +116,8 @@ static void test_determinism(void)
     Input ia, ib;
     memset(&ia, 0, sizeof ia);
     memset(&ib, 0, sizeof ib);
-    world_init(&a, 777);
-    world_init(&b, 777);
+    world_init(&a, 777, DIFFICULTY_NORMAL);
+    world_init(&b, 777, DIFFICULTY_NORMAL);
 
     for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 120; t++) {
         bot_input(&ia, t);
@@ -191,7 +194,7 @@ static void test_fire_needs_presses(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 1);
+    world_init(&w, 1, DIFFICULTY_NORMAL);
 
     /* Skip the wave intro (firing isn't allowed during it). */
     while (w.phase == PHASE_WAVE_INTRO) {
@@ -219,7 +222,7 @@ static void test_juice(void)
     World w;
     Input in;
     memset(&in, 0, sizeof in);
-    world_init(&w, 99);
+    world_init(&w, 99, DIFFICULTY_NORMAL);
     CHECK(w.cue_count == 1 && w.cues[0].id == SFX_WAVE_START);   /* wave 1 announced */
 
     /* Hit-stop freezes the game: the tick counter must not move. */
@@ -243,6 +246,40 @@ static void test_juice(void)
     CHECK(w.trauma == 0.0f);
 }
 
+/* Difficulty profiles: harder levels are harder in every respect, and a
+ * session on each level runs without breaking any invariant. */
+static void test_difficulty(void)
+{
+    for (int d = 1; d < DIFFICULTY_COUNT; d++) {
+        const DifficultyProfile *easier = difficulty_profile((Difficulty)(d - 1));
+        const DifficultyProfile *harder = difficulty_profile((Difficulty)d);
+        CHECK(harder->enemy_speed        > easier->enemy_speed);
+        CHECK(harder->enemy_fire_rate    > easier->enemy_fire_rate);
+        CHECK(harder->enemy_bullet_speed > easier->enemy_bullet_speed);
+        CHECK(harder->lives             <= easier->lives);
+        CHECK(harder->score_multiplier   > easier->score_multiplier);
+    }
+    /* Out-of-range values fall back to Normal instead of reading past the table. */
+    CHECK(difficulty_profile((Difficulty)99) == difficulty_profile(DIFFICULTY_NORMAL));
+
+    for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+        const DifficultyProfile *p = difficulty_profile((Difficulty)d);
+        World w;
+        Input in;
+        memset(&in, 0, sizeof in);
+        world_init(&w, 4242, (Difficulty)d);
+        CHECK(w.lives == p->lives);
+        CHECK(w.difficulty == (Difficulty)d);
+        for (Uint64 t = 0; t < (Uint64)GAME_TICK_RATE * 120; t++) {   /* 2 minutes */
+            bot_input(&in, t);
+            world_update(&w, &in, GAME_TICK_DT);
+            CHECK(w.lives >= 0 && w.lives <= p->lives);
+            CHECK(w.hi_score >= w.score);
+        }
+        printf("  %-6s: wave %d, score %d\n", p->name, w.wave, w.score);
+    }
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -252,6 +289,7 @@ int main(void)
     test_determinism();
     test_fire_needs_presses();
     test_juice();
+    test_difficulty();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

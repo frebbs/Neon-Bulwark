@@ -24,6 +24,8 @@ typedef enum SfxId {
     SFX_GROUND_FIZZLE,    /* enemy shot hits the ground line */
     SFX_WAVE_START,
     SFX_WAVE_CLEAR,
+    SFX_MENU_MOVE,        /* menu selection moved / value changed */
+    SFX_MENU_SELECT,      /* menu item confirmed */
     SFX_COUNT
 } SfxId;
 

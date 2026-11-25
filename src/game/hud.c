@@ -50,7 +50,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         /* Blink the prompt: visible for the first half of each second. */
         float t = w->phase_time;
         if (t > 1.2f && (t - (float)(int)t) < 0.6f) {
-            font_draw_text(r, "PRESS FIRE TO PLAY AGAIN", vec2(center_x, 640.0f), 28.0f,
+            font_draw_text(r, "FIRE: PLAY AGAIN   ESC: TITLE", vec2(center_x, 640.0f), 28.0f,
                            FONT_ALIGN_CENTER, LABEL);
         }
     }

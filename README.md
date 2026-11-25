@@ -19,21 +19,21 @@ run configuration appears automatically.
 Debug builds include AddressSanitizer and UBSan, which report memory errors with the
 file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 
-## Controls (so far)
+## Controls
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
 | Move | ← → or A D | D-pad / left stick |
 | Fire (one shot per press, max 3 on screen) | Space or Z | A (bottom face button) / right shoulder |
-| Restart (after game over) | Space or Z | A |
-| Quit | Esc | Start |
-| Toggle bloom (developer) | F2 | |
-| Toggle CRT effect (developer) | F3 | |
-| Sprites / vector graphics (developer) | F4 | |
-| Toggle nebula background (developer) | F5 | |
-| Next music loop (developer) | F6 | |
-| Next sound-effect set (developer) | F7 | |
-| Play sound effect 1-8 (developer) | 1-8 | |
+| Pause (in game) | Esc | Start |
+| Menus: choose / change a value | ↑ ↓ / ← → (or W S / A D) | D-pad / left stick |
+| Menus: confirm | Enter, Space or Z | A |
+| Menus: back | Esc or Backspace | B / Start |
+| After game over | Space: play again, Esc: title | A / Start |
+
+The game opens on the title screen (start, difficulty, settings, quit). Losing window focus
+pauses the game. Settings and the hi-score per difficulty are saved to
+`~/.local/share/neoninvaders/neon-invaders/save.cfg` (a readable text file; delete it to reset).
 
 ## Tests
 

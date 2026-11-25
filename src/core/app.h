@@ -18,6 +18,9 @@
 #include "render/renderer.h"
 #include "game/world.h"
 #include "game/art.h"
+#include "systems/save.h"
+#include "states/state.h"
+#include "ui/menu.h"
 #include "audio/audio.h"
 
 /* A 'struct' groups related variables into one type.
@@ -36,9 +39,23 @@ typedef struct App {
     Input          input;
     World          world;
     Art            art;      /* generated sprites/background (GPU textures) */
-    int            music_track;  /* which loaded music slot is playing (F6 cycles) */
     Audio          audio;    /* sound mixer; silent if no audio device */
     bool           running;  /* the main loop keeps going while this is true */
+
+    /* Settings and hi-scores, loaded at start-up and written when they
+     * change. save_path is empty if SDL has no pref path (nothing is saved). */
+    SaveData       save;
+    char           save_path[1024];
+    bool           fullscreen_applied;   /* the fullscreen state the window is in */
+
+    /* Screens. Each menu belongs to one state but lives here, so a state
+     * keeps its selection when it's covered and uncovered again. */
+    StateStack     states;
+    Menu           title_menu;
+    Menu           pause_menu;
+    Menu           settings_menu;
+    float          ui_time;   /* seconds since start, for menu animations */
+    Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
 
     /* Frame-rate counter, shown in the window title. */
     Uint64 fps_timer_ns;
@@ -56,3 +73,33 @@ typedef struct App {
 bool app_init(App *app, const char *title);
 void app_run(App *app);
 void app_shutdown(App *app);
+
+/* ---- Services for the screens in states/ ----------------------------- */
+
+typedef enum MusicId {
+    MUSIC_MENU,   /* title and menus: dark_120 */
+    MUSIC_GAME,   /* gameplay: dark_128 */
+    MUSIC_COUNT
+} MusicId;
+
+/* Pushes app->save.settings into the renderer, art, audio, world and
+ * window. Call after changing a setting. */
+void app_apply_settings(App *app);
+
+/* Writes app->save to disk (does nothing without a save path). */
+void app_save(App *app);
+
+/* Starts a new game on the difficulty in the settings. */
+void app_start_game(App *app);
+
+/* If the current game beat the saved hi-score for its difficulty, stores
+ * and saves it. Safe to call repeatedly. */
+void app_record_hiscore(App *app);
+
+/* Plays a user-interface sound in the centre. */
+void app_ui_sound(App *app, SfxId id);
+
+/* Switches music (does nothing if that track is already playing). */
+void app_play_music(App *app, MusicId id);
+
+void app_quit(App *app);

@@ -79,6 +79,15 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.5f,
           .attack = 0.003f, .decay_power = 0.6f, .volume = 0.22f, .duty = 0.5f,
           .filter_start = 0.5f, .filter_end = 0.5f, .steps = 4, .step_ratio = 1.26f } } },
+    /* UI: a short, soft blip for moving and a two-note rise for confirming. */
+    [SFX_MENU_MOVE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 880, .freq_end = 880, .duration = 0.045f,
+          .attack = 0.002f, .decay_power = 1.0f, .volume = 0.12f, .duty = 0.25f,
+          .filter_start = 0.4f, .filter_end = 0.4f } } },
+    [SFX_MENU_SELECT] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 660, .freq_end = 660, .duration = 0.14f,
+          .attack = 0.002f, .decay_power = 0.8f, .volume = 0.16f, .duty = 0.5f,
+          .filter_start = 0.45f, .filter_end = 0.45f, .steps = 2, .step_ratio = 1.5f } } },
 };
 
 /* A tiny "xorshift" random number generator for the noise waveform. A fixed
@@ -195,6 +204,8 @@ const char *sfx_name(SfxId id)
         [SFX_GROUND_FIZZLE]  = "ground_fizzle",
         [SFX_WAVE_START]     = "wave_start",
         [SFX_WAVE_CLEAR]     = "wave_clear",
+        [SFX_MENU_MOVE]      = "menu_move",
+        [SFX_MENU_SELECT]    = "menu_select",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

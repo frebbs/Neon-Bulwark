@@ -29,12 +29,11 @@ static void app_update(App *app, float dt);
 static void app_render(App *app, float alpha);
 static void app_update_fps(App *app, Uint64 now_ns);
 
-/* Music loops, loaded into the mixer's music slots 0, 1, 2. */
-enum { APP_MUSIC_COUNT = 3 };
-static const char *const APP_MUSIC_PATHS[APP_MUSIC_COUNT] = {
-    "assets/music/dark_120.ogg",
-    "assets/music/dark_128.ogg",
-    "assets/music/dark_136.ogg",
+/* Music loops, loaded into the mixer's music slots (slot = MusicId).
+ * dark_136.ogg is kept in assets/ for later (TECH_DEBT TD-018). */
+static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
+    [MUSIC_MENU] = "assets/music/dark_120.ogg",
+    [MUSIC_GAME] = "assets/music/dark_128.ogg",
 };
 
 bool app_init(App *app, const char *title)
@@ -95,32 +94,39 @@ bool app_init(App *app, const char *title)
         return false;
     }
 
-    app->music_track = 1;   /* start with dark_128 */
+    /* Settings and hi-scores. A missing or damaged file just means defaults. */
+    if (save_default_path(app->save_path, sizeof app->save_path)) {
+        save_read_file(&app->save, app->save_path);
+    } else {
+        app->save_path[0] = '\0';
+        save_defaults(&app->save);
+    }
 
     /* Images are optional too: any that fail to load are drawn as vectors. */
     art_load(&app->art, app->gpu);
 
     /* Sound is optional: without a device the game just stays silent. */
     if (audio_init(&app->audio)) {
-        /* Music candidates (F6 cycles them while we pick one). Any that
-         * fail to load are skipped. */
-        for (int i = 0; i < APP_MUSIC_COUNT; i++) {
+        /* Any music that fails to load is skipped (silence instead). */
+        for (int i = 0; i < MUSIC_COUNT; i++) {
             audio_load_music(&app->audio, i, APP_MUSIC_PATHS[i]);
         }
-        audio_play_music(&app->audio, app->music_track);
 
         /* Sound effects use the retro synth (set 0, the default): the
          * generated Stable Audio candidates were compared in M4 and the
          * synth won. To try generated sounds again, put WAVs in
          * assets/sfx/<dir>/ and call audio_load_sfx_set(&app->audio, 1, "<dir>")
-         * here; F7 then switches sets and keys 1-8 audition the sounds. */
+         * here and call audio_set_sfx_set(&app->audio, 1). */
     }
 
     input_init(&app->input);
-    /* Seed the game from the clock for now; a fixed seed would replay the same game. */
-    world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter());
+    /* A world exists from the start (so nothing ever reads an
+     * uninitialised one); app_start_game makes a fresh one per game. */
+    world_init(&app->world, SDL_GetTicksNS(), (Difficulty)app->save.settings.difficulty);
 
+    app_apply_settings(app);
     app->running = true;
+    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
     return true;
 }
 
@@ -166,6 +172,12 @@ void app_shutdown(App *app)
     /* Release things in the REVERSE order of creation. Every 'create'
      * needs a matching 'destroy'. Forgetting one is a leak, and ASan will
      * tell you about it when the program exits. */
+    /* Keep settings and any new hi-score. (A failed init has no save path
+     * yet, so nothing is written then.) */
+    if (app->running || app->states.count > 0) {
+        app_record_hiscore(app);
+        app_save(app);
+    }
     input_shutdown(&app->input);
     audio_shutdown(&app->audio);   /* stops the audio thread before SDL_Quit */
 
@@ -205,48 +217,9 @@ static void app_handle_events(App *app)
         if (event.type == SDL_EVENT_QUIT) {   /* window closed, or Ctrl+C in a terminal */
             app->running = false;
         }
-        /* F2 toggles bloom: a developer switch for comparing the look.
-         * 'repeat' is true for the auto-repeat events a held key sends. */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F2) {
-            app->renderer.postfx.bloom_enabled = !app->renderer.postfx.bloom_enabled;
-            SDL_Log("Bloom %s", app->renderer.postfx.bloom_enabled ? "on" : "off");
-        }
-        /* F3 toggles the CRT look (scanlines, colour fringing, vignette). */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F3) {
-            app->renderer.postfx.crt_enabled = !app->renderer.postfx.crt_enabled;
-            SDL_Log("CRT %s", app->renderer.postfx.crt_enabled ? "on" : "off");
-        }
-        /* F7 cycles the sound set: 0 = retro synth, 1.. = loaded sample sets. */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F7) {
-            int set = (app->audio.sfx_set + 1) % AUDIO_MAX_SFX_SETS;
-            audio_set_sfx_set(&app->audio, set);
-            SDL_Log("Sound set %d%s (sounds a set doesn't have play from the synth)", set,
-                    set == AUDIO_SFX_SET_RETRO ? " (retro synth)" : "");
-        }
-        /* Keys 1-8 play each sound once (to audition a set without having
-         * to make it happen in the game). SDLK_1 .. SDLK_8 are consecutive
-         * numbers, so 'key - SDLK_1' is 0 for '1', 1 for '2', ... */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
-            event.key.key >= SDLK_1 && event.key.key < SDLK_1 + SFX_COUNT) {
-            SfxId id = (SfxId)(event.key.key - SDLK_1);
-            audio_play(&app->audio, id, 1.0f, 0.0f);
-            SDL_Log("Sound %d: %s", (int)id + 1, sfx_name(id));
-        }
-        /* F6 switches to the next music track (comparing candidates). */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F6) {
-            app->music_track = (app->music_track + 1) % APP_MUSIC_COUNT;
-            audio_play_music(&app->audio, app->music_track);
-            SDL_Log("Music: %s", APP_MUSIC_PATHS[app->music_track]);
-        }
-        /* F4 switches between generated sprites and the vector shapes,
-         * F5 toggles the nebula background (to compare the looks). */
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F4) {
-            app->art.sprites_enabled = !app->art.sprites_enabled;
-            SDL_Log("Sprites %s", app->art.sprites_enabled ? "on" : "off (vectors)");
-        }
-        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F5) {
-            app->art.background_enabled = !app->art.background_enabled;
-            SDL_Log("Nebula background %s", app->art.background_enabled ? "on" : "off");
+        /* Switching to another window mid-game pauses it. */
+        if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST && state_top(&app->states) == STATE_PLAY) {
+            state_push(app, STATE_PAUSE);
         }
         input_handle_event(&app->input, &event);
     }
@@ -254,18 +227,9 @@ static void app_handle_events(App *app)
 
 static void app_update(App *app, float dt)
 {
-    /* No pause menu yet, so the menu action quits (see TECH_DEBT.md TD-003). */
-    if (input_pressed(&app->input, ACTION_MENU)) {
-        app->running = false;
-        return;
-    }
-    world_update(&app->world, &app->input, dt);
-
-    /* Play the sounds the game rules asked for during this tick. */
-    for (int i = 0; i < app->world.cue_count; i++) {
-        const SoundCue *c = &app->world.cues[i];
-        audio_play(&app->audio, c->id, c->volume, c->pan);
-    }
+    app->ui_time += dt;
+    app->ui_ticks++;
+    state_update(app, dt);   /* the top screen: title, play, pause or settings */
 }
 
 static void app_render(App *app, float alpha)
@@ -273,8 +237,81 @@ static void app_render(App *app, float alpha)
     if (!renderer_begin_frame(&app->renderer)) {
         return;
     }
-    world_draw(&app->world, &app->renderer, &app->art, alpha);
+    state_draw(app, alpha);
     renderer_end_frame(&app->renderer);
+}
+
+/* ---------------------------------------------------------------------------
+ * Services for the states
+ * --------------------------------------------------------------------------- */
+
+void app_apply_settings(App *app)
+{
+    const Settings *s = &app->save.settings;
+
+    app->art.sprites_enabled               = s->sprites;
+    app->art.background_enabled            = s->background;
+    app->renderer.postfx.bloom_enabled     = s->bloom;
+    app->renderer.postfx.crt_enabled       = s->crt;
+    app->world.shake_strength = (float)s->shake / (float)SAVE_SHAKE_STEPS;
+
+    /* Volume steps -> mixer gains. The maximum master gain (0.75) and music
+     * gain (0.6) keep the defaults (8 and 5) at the levels tuned in M3/M4. */
+    float master = (float)s->master_volume / (float)SAVE_VOLUME_STEPS * 0.75f;
+    float music  = (float)s->music_volume  / (float)SAVE_VOLUME_STEPS * 0.6f;
+    audio_set_volumes(&app->audio, master, music);
+
+    /* Only touch the window when the setting actually changed. */
+    if (s->fullscreen != app->fullscreen_applied) {
+        if (SDL_SetWindowFullscreen(app->window, s->fullscreen)) {
+            app->fullscreen_applied = s->fullscreen;
+        } else {
+            SDL_Log("SDL_SetWindowFullscreen failed: %s", SDL_GetError());
+        }
+    }
+}
+
+void app_save(App *app)
+{
+    if (app->save_path[0] != '\0') {
+        save_write_file(&app->save, app->save_path);
+    }
+}
+
+void app_start_game(App *app)
+{
+    Difficulty d = (Difficulty)app->save.settings.difficulty;
+    /* A new seed every game, from the clock. A fixed seed would replay the
+     * same game (the tests rely on that). */
+    world_init(&app->world, SDL_GetTicksNS() ^ (Uint64)SDL_GetPerformanceCounter(), d);
+    app->world.hi_score = app->save.hi_scores[d];
+    app_apply_settings(app);   /* world_init reset shake_strength */
+}
+
+void app_record_hiscore(App *app)
+{
+    Difficulty d = app->world.difficulty;
+    if (app->world.hi_score > app->save.hi_scores[d]) {
+        app->save.hi_scores[d] = app->world.hi_score;
+        app_save(app);
+    }
+}
+
+void app_ui_sound(App *app, SfxId id)
+{
+    audio_play(&app->audio, id, 1.0f, 0.0f);
+}
+
+void app_play_music(App *app, MusicId id)
+{
+    if (app->audio.music_current != (int)id) {
+        audio_play_music(&app->audio, (int)id);
+    }
+}
+
+void app_quit(App *app)
+{
+    app->running = false;
 }
 
 /* Once a second, put the measured frame rate in the window title. */

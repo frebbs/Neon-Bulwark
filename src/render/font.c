@@ -22,6 +22,9 @@
  * 'const char *const' reads right to left: a CONST pointer to CONST chars.
  * Neither the table entries nor the strings they point to can be changed. */
 static const char *const GLYPHS[128] = {
+    ['<'] = "4103 0345",
+    ['>'] = "0143 4305",
+    ['/'] = "0640",
     ['A'] = "0602 0220 2042 4246 0343",
     ['B'] = "0006 0030 3041 4142 4233 0333 3344 4445 4536 3606",
     ['C'] = "4000 0006 0646",

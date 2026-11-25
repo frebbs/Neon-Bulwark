@@ -18,7 +18,12 @@ typedef enum Action {
     ACTION_MOVE_LEFT,
     ACTION_MOVE_RIGHT,
     ACTION_FIRE,
-    ACTION_MENU,        /* Esc / Start. For now it quits; a pause menu comes later. */
+    ACTION_MENU,        /* Esc / Start: pause in game, back in menus */
+    /* Menu navigation. FIRE also confirms in menus, so Space works there too. */
+    ACTION_UP,
+    ACTION_DOWN,
+    ACTION_CONFIRM,     /* Enter / Space / Z, pad A (south) */
+    ACTION_BACK,        /* Esc / Backspace, pad B (east) */
     ACTION_COUNT
 } Action;
 
@@ -34,6 +39,7 @@ typedef struct Input {
      * it, so the event handler "latches" it here until the next tick uses it. */
     bool  latched[ACTION_COUNT];
     float move_x;                  /* -1 = full left, +1 = full right        */
+    float move_y;                  /* -1 = full up,   +1 = full down (menus) */
 
     /* Open gamepads. An empty slot is NULL. SDL owns the gamepad objects; we
      * hold pointers to them and must close each one we opened. */

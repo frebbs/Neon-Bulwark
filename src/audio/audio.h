@@ -90,6 +90,10 @@ void audio_set_sfx_set(Audio *a, int set);
  * only (it allocates). Returns false if the file is missing or invalid. */
 bool audio_load_music(Audio *a, int slot, const char *path);
 
+/* Sets the master and music volumes (0..1 each, already scaled by the
+ * caller). Takes the stream lock, because the audio thread reads them. */
+void audio_set_volumes(Audio *a, float master, float music);
+
 /* Starts looping the music in 'slot' from the beginning; -1 stops music.
  * Does nothing if the slot has no music loaded. */
 void audio_play_music(Audio *a, int slot);

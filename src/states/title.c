@@ -1,0 +1,128 @@
+/* =============================================================================
+ * states/title.c: the title screen (start, difficulty, settings, quit)
+
+ * Shown at start-up and after leaving a game. It plays the menu music and
+ * shows the saved hi-score for the selected difficulty.
+ * ============================================================================= */
+
+#include "states/state.h"
+
+#include <stdio.h>   /* snprintf */
+#include "core/app.h"
+#include "core/config.h"
+#include "render/font.h"
+#include "render/neon.h"
+
+enum { ITEM_START, ITEM_DIFFICULTY, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
+
+static const Color TITLE_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
+static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
+static const Color HINT_COLOR  = { 0.3f, 0.6f, 0.8f, 0.7f };
+
+static void title_enter(App *app)
+{
+    /* Keep the previous selection (a Menu starts zeroed = START). */
+    menu_init(&app->title_menu, ITEM_COUNT, app->title_menu.selected);
+    app_play_music(app, MUSIC_MENU);
+}
+
+/* Steps the difficulty by 'delta' (+1 or -1), wrapping around. */
+static void change_difficulty(App *app, int delta)
+{
+    int d = app->save.settings.difficulty + delta;
+    app->save.settings.difficulty = (d + DIFFICULTY_COUNT) % DIFFICULTY_COUNT;
+    app_ui_sound(app, SFX_MENU_MOVE);
+}
+
+static void title_update(App *app, float dt)
+{
+    Menu *m = &app->title_menu;
+    switch (menu_update(m, &app->input, dt)) {
+    case MENU_EVENT_MOVED:
+        app_ui_sound(app, SFX_MENU_MOVE);
+        break;
+    case MENU_EVENT_LEFT:
+        if (m->selected == ITEM_DIFFICULTY) change_difficulty(app, -1);
+        break;
+    case MENU_EVENT_RIGHT:
+        if (m->selected == ITEM_DIFFICULTY) change_difficulty(app, +1);
+        break;
+    case MENU_EVENT_CONFIRM:
+        switch (m->selected) {
+        case ITEM_START:
+            app_ui_sound(app, SFX_MENU_SELECT);
+            app_save(app);   /* remember the chosen difficulty */
+            app_start_game(app);
+            state_reset(app, STATE_PLAY);
+            return;
+        case ITEM_DIFFICULTY:
+            change_difficulty(app, +1);
+            break;
+        case ITEM_SETTINGS:
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_SETTINGS);
+            return;
+        case ITEM_QUIT:
+            app_quit(app);
+            return;
+        }
+        break;
+    case MENU_EVENT_BACK:
+        /* Back jumps to QUIT; back again (or confirm) quits. */
+        if (m->selected == ITEM_QUIT) {
+            app_quit(app);
+        } else {
+            m->selected = ITEM_QUIT;
+            app_ui_sound(app, SFX_MENU_MOVE);
+        }
+        break;
+    case MENU_EVENT_NONE:
+        break;
+    }
+}
+
+static void title_draw(App *app, float alpha)
+{
+    (void)alpha;   /* nothing on the title screen is interpolated */
+    Renderer *r = &app->renderer;
+    const float cx = (float)GAME_WIDTH * 0.5f;
+
+    world_draw_backdrop(r, &app->art, app->ui_ticks);
+
+    font_draw_text(r, "NEON INVADERS", vec2(cx, 150.0f), 130.0f, FONT_ALIGN_CENTER,
+                   color_scale(TITLE_COLOR, 1.3f));
+    float w = font_text_width("NEON INVADERS", 130.0f) * 0.5f;
+    neon_line(r, vec2(cx - w, 320.0f), vec2(cx + w, 320.0f), 3.0f, TITLE_COLOR);
+    font_draw_text(r, "HOLD THE LINE", vec2(cx, 345.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+
+    const Difficulty d = (Difficulty)app->save.settings.difficulty;
+    char diff_text[32];
+    snprintf(diff_text, sizeof diff_text, "< %s >", difficulty_profile(d)->name);
+
+    /* One view per item, in ITEM_ order. NULL value = a plain centred item. */
+    const MenuItemView items[ITEM_COUNT] = {
+        [ITEM_START]      = { .label = "START GAME" },
+        [ITEM_DIFFICULTY] = { .label = "DIFFICULTY", .value = diff_text },
+        [ITEM_SETTINGS]   = { .label = "SETTINGS" },
+        [ITEM_QUIT]       = { .label = "QUIT" },
+    };
+    menu_draw(&app->title_menu, r, items, 480.0f, 860.0f, app->ui_time);
+
+    char hi_text[48];
+    snprintf(hi_text, sizeof hi_text, "HI SCORE %s  %07d", difficulty_profile(d)->name,
+             app->save.hi_scores[d]);
+    font_draw_text(r, hi_text, vec2(cx, 830.0f), 30.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+
+    font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
+                   FONT_ALIGN_CENTER, HINT_COLOR);
+}
+
+/* The state's definition: its name, and pointers to its three functions.
+ * Writing a function's name without () gives its address. */
+const StateDef STATE_DEF_TITLE = {
+    .name    = "title",
+    .overlay = false,
+    .enter   = title_enter,
+    .update  = title_update,
+    .draw    = title_draw,
+};

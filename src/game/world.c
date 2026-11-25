@@ -11,7 +11,6 @@
 
 #define WAVE_INTRO_TIME     1.8f
 #define PLAYER_DEAD_TIME    1.6f
-#define RESPAWN_INVULN_TIME 2.0f
 #define GAME_OVER_INPUT_DELAY 1.2f   /* ignore FIRE briefly so a held button doesn't skip the screen */
 #define WAVE_CLEAR_BONUS    100      /* x wave number */
 
@@ -67,12 +66,19 @@ static void set_phase(World *w, WorldPhase phase)
     w->phase_time = 0.0f;
 }
 
+/* The difficulty profile for this session (a pointer into a static table). */
+static const DifficultyProfile *profile(const World *w)
+{
+    return difficulty_profile(w->difficulty);
+}
+
 static void start_wave(World *w)
 {
     w->wave++;
     bullet_pool_clear(&w->player_bullets);
     bullet_pool_clear(&w->enemy_bullets);
     formation_spawn(&w->formation, w->wave);
+    w->formation.base_speed *= profile(w)->enemy_speed;
     w->enemy_fire_timer = 1.0f;
     cue_sound(w, SFX_WAVE_START, (float)GAME_WIDTH * 0.5f, 0.8f);
     set_phase(w, PHASE_WAVE_INTRO);
@@ -81,23 +87,27 @@ static void start_wave(World *w)
 static void start_new_game(World *w)
 {
     w->score = 0;
-    w->lives = PLAYER_START_LIVES;
+    w->lives = profile(w)->lives;
     w->wave  = 0;            /* start_wave() bumps this to 1 */
     player_init(&w->player);
     start_wave(w);
 }
 
+/* Adds points, scaled by the difficulty (Easy halves them, Insane doubles).
+ * '+ 0.5f' before the int cast rounds to the nearest whole point. */
 static void add_score(World *w, int points)
 {
-    w->score += points;
+    w->score += (int)((float)points * profile(w)->score_multiplier + 0.5f);
     if (w->score > w->hi_score) {
         w->hi_score = w->score;
     }
 }
 
-void world_init(World *w, Uint64 seed)
+void world_init(World *w, Uint64 seed, Difficulty difficulty)
 {
     memset(w, 0, sizeof *w);
+    /* Store a valid value even if 'difficulty' was out of range. */
+    w->difficulty = (difficulty >= 0 && difficulty < DIFFICULTY_COUNT) ? difficulty : DIFFICULTY_NORMAL;
     w->shake_strength = 1.0f;
     rng_seed(&w->rng, seed, 1);
     particles_init(&w->particles, seed);
@@ -115,11 +125,13 @@ static void update_enemy_fire(World *w, float dt)
         return;
     }
 
-    /* Later waves fire more often and allow more bullets on screen. */
-    float wave_factor = 1.0f + 0.15f * (float)(w->wave - 1);
+    /* Later waves (and harder difficulties) fire more often and allow more
+     * bullets on screen. */
+    const DifficultyProfile *d = profile(w);
+    float wave_factor = (1.0f + 0.15f * (float)(w->wave - 1)) * d->enemy_fire_rate;
     w->enemy_fire_timer = rng_float_range(&w->rng, 0.35f, 1.3f) / wave_factor;
 
-    int max_bullets = SDL_min(2 + w->wave, 8);
+    int max_bullets = SDL_max(SDL_min(2 + w->wave, 8) + d->extra_enemy_bullets, 1);
     if (bullet_pool_count(&w->enemy_bullets) >= max_bullets) {
         return;
     }
@@ -129,7 +141,7 @@ static void update_enemy_fire(World *w, float dt)
         return;
     }
     Vec2  from  = formation_enemy_pos(&w->formation, shooter);
-    float speed = SDL_min(520.0f + 25.0f * (float)(w->wave - 1), 800.0f);
+    float speed = SDL_min(520.0f + 25.0f * (float)(w->wave - 1), 800.0f) * d->enemy_bullet_speed;
     Vec2 muzzle = vec2(from.x, from.y + 24.0f);
     if (bullet_spawn(&w->enemy_bullets, muzzle, vec2(0.0f, speed)) != NULL) {
         particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);   /* small downward puff */
@@ -314,7 +326,7 @@ void world_update(World *w, const Input *input, float dt)
                 player_init(&w->player);
                 w->player.pos.x = x;                 /* respawn where you died */
                 w->player.prev_pos = w->player.pos;
-                w->player.invuln_timer = RESPAWN_INVULN_TIME;
+                w->player.invuln_timer = profile(w)->respawn_invuln;
                 set_phase(w, PHASE_PLAYING);
             } else {
                 set_phase(w, PHASE_GAME_OVER);
@@ -378,14 +390,9 @@ static Vec2 shake_offset(const World *w, float alpha)
     return vec2(x * amount / 1.5f, y * amount / 1.5f);
 }
 
-void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
+/* Space colour and nebula: the far background, never shaken. */
+static void draw_space(Renderer *r, const Art *art)
 {
-    /* During hit-stop nothing moves, so draw exactly at the current
-     * positions (interpolating would make frozen objects wobble). */
-    if (w->hitstop_ticks > 0) {
-        alpha = 1.0f;
-    }
-
     /* Background of the play area (the letterbox bars outside it stay
      * black). It's drawn unshaken, so its edges never show. */
     const Color space = { 0.02f, 0.01f, 0.06f, 1.0f };
@@ -400,6 +407,23 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
         renderer_sprite(r, nebula, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
                         (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
     }
+}
+
+void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
+{
+    draw_space(r, art);
+    draw_starfield(r, tick);
+}
+
+void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
+{
+    /* During hit-stop nothing moves, so draw exactly at the current
+     * positions (interpolating would make frozen objects wobble). */
+    if (w->hitstop_ticks > 0) {
+        alpha = 1.0f;
+    }
+
+    draw_space(r, art);
 
     /* Everything in the game world shakes... */
     renderer_set_offset(r, shake_offset(w, alpha));

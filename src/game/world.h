@@ -29,6 +29,7 @@
 #include "game/formation.h"
 #include "game/particle.h"
 #include "game/art.h"
+#include "game/difficulty.h"
 #include "audio/sfx.h"   /* only the SfxId names: the World never touches the sound device */
 
 typedef enum WorldPhase {
@@ -37,8 +38,6 @@ typedef enum WorldPhase {
     PHASE_PLAYER_DEAD,
     PHASE_GAME_OVER,
 } WorldPhase;
-
-enum { PLAYER_START_LIVES = 3 };
 
 /* A request to play a sound, recorded by the game rules during one tick.
  * The App reads the list after world_update and passes it to the mixer.
@@ -55,6 +54,7 @@ enum { WORLD_MAX_CUES = 16 };
 typedef struct World {
     WorldPhase phase;
     float      phase_time;       /* seconds spent in the current phase */
+    Difficulty difficulty;       /* chosen at world_init; see difficulty.h */
 
     Player     player;
     BulletPool player_bullets;
@@ -64,7 +64,7 @@ typedef struct World {
     ParticleSystem particles;    /* visual effects only, with their own RNG */
 
     int   score;
-    int   hi_score;              /* survives restarts (saved to disk in M5) */
+    int   hi_score;              /* survives restarts; the App loads/saves it per difficulty */
     int   lives;
     int   wave;
     float enemy_fire_timer;      /* seconds until the formation fires again */
@@ -81,8 +81,10 @@ typedef struct World {
     int      cue_count;
 } World;
 
-/* 'seed' drives all randomness. The same seed and same inputs give the same game. */
-void world_init(World *w, Uint64 seed);
+/* 'seed' drives all randomness. The same seed and same inputs give the same
+ * game. 'difficulty' picks the DifficultyProfile used for the whole session.
+ * hi_score starts at 0: the caller sets it (from the save file) if it has one. */
+void world_init(World *w, Uint64 seed, Difficulty difficulty);
 
 /* Advances the game by exactly one fixed tick of 'dt' seconds. */
 void world_update(World *w, const Input *input, float dt);
@@ -91,3 +93,7 @@ void world_update(World *w, const Input *input, float dt);
  * tick and the current one, used to interpolate positions. 'art' holds the
  * sprites and background (BORROWED); NULL draws everything as vectors. */
 void world_draw(const World *w, Renderer *r, const Art *art, float alpha);
+
+/* Draws only the background (space colour, nebula, twinkling stars), with
+ * 'tick' driving the twinkle. Used behind the menus. */
+void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick);

@@ -1,7 +1,7 @@
 # Architecture (as built)
 
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
-Last updated: milestone 4 complete (generated sprites, nebula background, music loops; synth SFX kept).
+Last updated: milestone 5 complete (state stack, title/pause/settings screens, difficulty, save file).
 
 ## Module map
 
@@ -12,7 +12,8 @@ src/
     config.h                GAME_WIDTH/HEIGHT (1920x1080 logical), GAME_TICK_RATE (60)
     math.h                  Vec2 ops, lerp, clamp, aabb_overlap (static inline)
     rng.h/.c                PCG32 seeded RNG (state owned by the caller)
-    app.h/.c                window, GPU device, main loop (fixed timestep), FPS in title
+    app.h/.c                window, GPU device, main loop (fixed timestep), FPS in title; services for the
+                            states (apply/save settings, start a game, record hi-score, music, UI sounds)
     sanitizer_suppressions.c  LeakSanitizer rules (GPU driver noise), ASan builds only
   audio/
     sfx.h/.c                SfxId list + retro synthesiser: generates every sound at start-up from a data table
@@ -20,7 +21,17 @@ src/
     music.h/.c              Ogg Vorbis -> 16-bit stereo in memory (stb_vorbis), loaded at start-up
     wav.h/.c                WAV -> mono float samples (SDL_LoadWAV + SDL_ConvertAudioSamples), for sample sound sets
   input/
-    input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x)
+    input.h/.c              keyboard + gamepad -> Actions (down / pressed / move_x / move_y)
+  states/
+    state.h/.c              state stack: StateDef = name + overlay flag + enter/update/draw function pointers
+    title.c                 title screen: START / DIFFICULTY / SETTINGS / QUIT, hi-score of the chosen difficulty
+    play.c                  runs the World, plays its sound cues; Esc -> pause (or title after game over)
+    pause.c                 overlay: RESUME / SETTINGS / QUIT TO TITLE on a framed panel
+    settings.c              settings screen; changes apply live, saved on leaving
+  ui/
+    menu.h/.c               list menu widget: selection, key repeat, events (moved/confirm/left/right/back), drawing
+  systems/
+    save.h/.c               SaveData (Settings + hi-score per difficulty) <-> "key = value" text file
   render/
     shader.h/.c             shader_load: SPIR-V file -> SDL_GPUShader (shared by renderer + postfx)
     renderer.h/.c           SDL_GPU pipeline, one batch of shapes AND sprites (draw runs per texture), letterboxing
@@ -35,6 +46,7 @@ src/
     particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings + effect recipes
     formation.h/.c          enemy grid: movement, shooter selection, enemy drawing
     hud.h/.c                score / hi-score / wave / lives, phase banners
+    difficulty.h/.c         DifficultyProfile table (Easy / Normal / Hard / Insane)
     art.h/.c                asset table: one Texture per ArtId (ship, 3 enemies, nebula); sprites/background toggles
   third_party/
     stb_image.h             PNG decoder (public domain, vendored; compiled once in texture.c)
@@ -56,7 +68,8 @@ assets/
 **Dependency direction** (a module only includes things below it):
 
 ~~~
-main -> core/app -> game/world -> game/hud, game/player, game/formation, game/bullet
+main -> core/app -> states/* -> ui/menu, systems/save
+                 -> game/world -> game/hud, game/player, game/formation, game/bullet
                                     -> render/font -> render/neon -> render/renderer
                  -> input/input                             -> core/math, core/rng, core/config
 ~~~
@@ -69,16 +82,39 @@ Game code depends on `render` and `input` but never on `core/app`. The renderer 
 while running:
     measure frame time (capped at 0.25 s to avoid the "spiral of death")
     accumulator += frame time
-    poll SDL events  -> quit, gamepad connect/disconnect
+    poll SDL events  -> quit, focus lost (pauses play), gamepad connect/disconnect
     while accumulator >= 1/60 s:
         input_update()          sample keys/pads once per tick
-        app_update(dt)          Menu action quits (for now) / world_update()
+        app_update(dt)          state_update(): the TOP state's update (title / play / pause / settings)
         accumulator -= 1/60 s
     alpha = accumulator / tick  (0..1)
-    render(alpha)               world_draw() interpolates prev_pos -> pos
+    render(alpha)               state_draw(): visible states bottom-up (play's world_draw interpolates)
 ~~~
+
+## Screens: the state stack (`states/`)
+
+~~~
+start-up -> [TITLE]
+TITLE  --START-->  reset to [PLAY]            (app_start_game: new World on the chosen difficulty)
+TITLE  --SETTINGS--> push [TITLE, SETTINGS]   (back: pop)
+PLAY   --Esc/Start or focus lost--> push [PLAY, PAUSE]   (back / RESUME: pop; play continues unchanged)
+PAUSE  --SETTINGS--> push [PLAY, PAUSE, SETTINGS]
+PAUSE  --QUIT TO TITLE--> reset to [TITLE]    (hi-score recorded first)
+PLAY (game over) --FIRE--> new game in place (World rule) / --Esc--> reset to [TITLE]
+~~~
+- A `StateDef` holds function pointers (`enter`, `update`, `draw`) and an `overlay` flag. `DEFS[StateId]` maps ids to definitions; the stack stores ids (max 8).
+- Only the top state updates, so states below are frozen. Drawing starts at the lowest state that is visible (walking down through overlays) and goes up. Only PAUSE is an overlay; SETTINGS draws its own backdrop, because neon underneath shines through any dimming.
+- `state_push` / `state_reset` call the new state's `enter` (menu setup, music); `state_pop` does not re-enter the state below. A state calls these from its update and returns straight away.
+- Menus (`ui/menu.c`) know only a count and a selection; each state turns `MenuEvent`s into actions and passes `MenuItemView`s (label, value text or a bar) to `menu_draw`. Holding a direction repeats after 0.35 s every 0.09 s. UI sounds: `SFX_MENU_MOVE`, `SFX_MENU_SELECT` (synth).
+- Music: TITLE/SETTINGS keep `MUSIC_MENU` (dark_120), PLAY switches to `MUSIC_GAME` (dark_128); pause keeps the game music.
+
+## Settings and save file (`systems/save.c`)
+- `SaveData` = `Settings` (difficulty, sprites, background, bloom, crt, fullscreen, shake 0-4, master/music volume 0-10) + `hi_scores[DIFFICULTY_COUNT]`.
+- File: `SDL_GetPrefPath("neoninvaders", "neon-invaders")` + `save.cfg`, "key = value" lines. Parsing uses a key table with `offsetof` into `Settings`; unknown keys and bad values are ignored, numbers clamped. Writing goes to `save.cfg.tmp`, then `SDL_RenamePath` (atomic replace).
+- Loaded in `app_init`; written when leaving settings, when starting a game (difficulty), on a new hi-score, and in `app_shutdown`.
+- `app_apply_settings` pushes settings into the systems: `art.sprites_enabled / background_enabled`, `postfx.bloom_enabled / crt_enabled`, `world.shake_strength = shake/4`, `audio_set_volumes(master/10 x 0.75, music/10 x 0.6)` (under the stream lock), `SDL_SetWindowFullscreen` only when it changed.
 Present mode is vsync, so `SDL_WaitAndAcquireGPUSwapchainTexture` paces the loop to the display.
-The World is seeded from the clock in `app_init`. The same seed + the same inputs give an identical game (tested).
+Each game's World is seeded from the clock in `app_start_game`. The same seed + the same inputs give an identical game (tested).
 
 ## Game rules (`game/world.c`)
 
@@ -89,11 +125,12 @@ WAVE_INTRO (1.8 s, move only) -> PLAYING
 PLAYING: player hit -> PLAYER_DEAD (1.6 s) -> PLAYING (2 s invulnerable) or GAME_OVER (no lives)
 PLAYING: formation reaches the player's row -> GAME_OVER
 PLAYING: all enemies dead -> +100 x wave bonus -> WAVE_INTRO (next wave)
-GAME_OVER: after 1.2 s, FIRE pressed -> new game (hi-score kept)
+GAME_OVER: after 1.2 s, FIRE pressed -> new game (hi-score kept); Esc is handled by the play state (back to the title)
 ~~~
 
 Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bullets vs enemy bullets & enemies -> wave-clear / invasion / enemy bullets vs player.
 
+- **Difficulty:** `World.difficulty` picks a `DifficultyProfile`: formation speed x `enemy_speed`, fire interval / `enemy_fire_rate`, bullet cap + `extra_enemy_bullets` (min 1), enemy bullet speed x `enemy_bullet_speed`, starting `lives`, `respawn_invuln`, and every score (kills, clashes, wave bonus) x `score_multiplier` (rounded). `hi_score` is per difficulty: the App sets it from the save after `world_init`.
 - **Formation:** 10x5 grid (Shard top 30 pts, Hex x2 20 pts, Ray x2 10 pts). Enemies store a *local* offset from one *origin*. It glides sideways; at the edge it drops 36 units (smoothly) and reverses. Speed = base(wave) x (1 + 2.5 x fraction killed).
 - **Enemy fire:** random interval (0.35-1.3 s, divided by the wave factor), bullet cap `min(2 + wave, 8)`. The shooter is the lowest living enemy in a random column.
 - **Collisions:** AABB (`aabb_overlap`), brute force (64 bullets x 50 enemies max).
@@ -111,6 +148,7 @@ Per PLAYING tick: player -> formation -> enemy fire -> bullets move -> player bu
 |---|---|---|---|
 | `App` | stack of `main()` | main | `app_init` / `app_shutdown` |
 | `SDL_Window`, `SDL_GPUDevice` | SDL (heap) | App | `app_init` / `app_shutdown` |
+| `SaveData`, `StateStack`, the three `Menu`s | embedded in App | App | `app_init` (save loaded) / written in `app_shutdown` |
 | `Renderer`, `Input`, `World`, `Audio`, `Art` | embedded in App | App | `*_init` / `*_shutdown` (`art_load` / `art_release`) |
 | Art textures (ship, ray, hex, shard, nebula) | GPU | Art | `art_load` (after `renderer_init`) / `art_release` (before `renderer_shutdown`). A failed load leaves that slot empty -> vector fallback |
 | Sampler, 1x1 white texture | GPU | Renderer | `renderer_init` / `renderer_shutdown` |
@@ -154,27 +192,27 @@ scene --down(threshold+Karis)--> bloom[0] --down--> bloom[1] ... bloom[N-1]   (e
 bloom[N-1] --up(tent, additive blend)--> bloom[N-2] ... --> bloom[0]
 composite: aces((scene + bloom[0] * strength) * exposure) -> swapchain, letterbox viewport, bars cleared black
 ~~~
-Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. **F2** toggles bloom, **F3** the CRT look (developer switches in `app_handle_events`). CRT (in `composite.frag`): chromatic aberration growing towards the edges, scanlines every 3 output pixels (count passed as a uniform), vignette.
+Defaults: threshold 0.6 (soft knee), strength 0.8, exposure 1.0. Bloom ("glow") and the CRT look are switched in the settings screen. CRT (in `composite.frag`): chromatic aberration growing towards the edges, scanlines every 3 output pixels (count passed as a uniform), vignette.
 - `renderer_set_offset` adds an offset to every vertex pushed afterwards (screen shake); `renderer_begin_frame` resets it.
 - `neon_line` draws one line at `NEON_INTENSITY` (2.0) x its colour; bloom provides the glow. `neon_poly` draws closed outlines from a point array + count.
 - `font_draw_text` draws strings from stroke data (`"x1y1x2y2"` digit strings per glyph), aligned left, centre or right.
 
 Draw order in `world_draw`: background colour, nebula (if loaded/enabled, 0.65 brightness, unshaken), starfield, ground line, formation, bullets, player (hidden while dead), particles, HUD.
 
-**Sprites (`game/art.c`):** `art_get(art, id)` returns the texture, or NULL when `art` is NULL (headless tests), the layer is switched off (F4 sprites, F5 nebula) or the file didn't load; callers then draw the vector shape. Enemies keep their vector-era motion in code: Rays squash/stretch (flap), Hexes pulse in brightness, Shards rock ±7°. Sprite widths: Ray 88, Hex 74, Shard 78, ship 90 (height from the image aspect; the ship's is squashed to 82%). Glow tint 1.3 (enemies) / 1.4 (ship). Hitboxes are unchanged. Sprite PNGs are neon on black: `tools/process_sprite.py` takes alpha from brightness.
+**Sprites (`game/art.c`):** `art_get(art, id)` returns the texture, or NULL when `art` is NULL (headless tests), the layer is switched off (settings: GRAPHICS = VECTOR, BACKGROUND = OFF) or the file didn't load; callers then draw the vector shape. Enemies keep their vector-era motion in code: Rays squash/stretch (flap), Hexes pulse in brightness, Shards rock ±7°. Sprite widths: Ray 88, Hex 74, Shard 78, ship 90 (height from the image aspect; the ship's is squashed to 82%). Glow tint 1.3 (enemies) / 1.4 (ship). Hitboxes are unchanged. Sprite PNGs are neon on black: `tools/process_sprite.py` takes alpha from brightness.
 Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`, fragment samplers `set = 2`, fragment uniforms `set = 3`. Uniform blocks are padded to 16 bytes (std140) and mirrored by C structs in `postfx.c`.
 
 ## Audio (`audio/`)
 
 - **Synth (`sfx.c`):** each sound is 1-2 layers from the `SFX_DEFS` table: oscillator (square/saw/triangle/sine/sample-and-hold noise) with an exponential pitch slide or stepped arpeggio -> one-pole low-pass (sweepable) -> attack + `(1-t)^power` decay. Generated once in `audio_init` (heap buffers, 48 kHz mono float); deterministic.
 - **Mixer (`audio.c`):** `SDL_OpenAudioDeviceStream` (F32 stereo 48 kHz) with a get-callback on SDL's audio thread. The callback mixes active voices into `mix_buffer` (inside `Audio`, no malloc) in 1024-frame chunks, applies master volume (0.6) and a cubic soft clip, and pushes it with `SDL_PutAudioStreamData`. SDL holds the stream lock during the callback; `audio_play` takes the same lock (`SDL_LockAudioStream`) while claiming a voice, stealing the longest-playing one if all 24 are busy. Panning is equal-power, limited to 60%.
-- **Sound sets:** `sound_sets[set][SfxId]`; set 0 is the synth (default), sets 1-3 can hold WAV samples (`audio_load_sfx_set`, `assets/sfx/<dir>/<sfx_name>.wav`, x0.5 gain). `audio_play` uses `sfx_set` and falls back to set 0 for sounds a set lacks. F7 cycles sets; keys 1-8 play each sound (dev).
-- **Music:** `audio_load_music` decodes an .ogg (must be 48 kHz) into a `Music` slot at start-up; `audio_play_music` sets `music_current`/`music_pos` under the stream lock. The callback adds the current track (`music_volume` 0.3, background level) before master volume and soft clip, wrapping to frame 0 at the end. The loops are cut on bar lines with a 1-beat crossfade (`tools/make_loop.py`), so the wrap is seamless. The game plays `dark_128.ogg`; F6 cycles the 3 loaded loops.
+- **Sound sets:** `sound_sets[set][SfxId]`; set 0 is the synth (default), sets 1-3 can hold WAV samples (`audio_load_sfx_set`, `assets/sfx/<dir>/<sfx_name>.wav`, x0.5 gain). `audio_play` uses `sfx_set` and falls back to set 0 for sounds a set lacks. No dev key switches sets any more (M5); `audio_set_sfx_set` does.
+- **Music:** `audio_load_music` decodes an .ogg (must be 48 kHz) into a `Music` slot at start-up; `audio_play_music` sets `music_current`/`music_pos` under the stream lock. The callback adds the current track (`music_volume`, from the MUSIC setting: 5/10 -> 0.3 by default) before master volume and soft clip, wrapping to frame 0 at the end. The loops are cut on bar lines with a 1-beat crossfade (`tools/make_loop.py`), so the wrap is seamless. Two loops are loaded: `dark_120` (menus) and `dark_128` (game).
 - No audio device -> `audio_init` logs and returns false; `audio_play` / music calls do nothing on a NULL stream (and no music memory is spent).
 
 ## Input (`input/input.c`)
 
-- Actions: `MOVE_LEFT`, `MOVE_RIGHT`, `FIRE`, `MENU`. Bindings are static tables (2 keys + 2 pad buttons per action).
+- Actions: `MOVE_LEFT`, `MOVE_RIGHT`, `FIRE`, `MENU` (Esc / Start), and for menus `UP`, `DOWN` (arrows, W/S, d-pad), `CONFIRM` (Enter, pad A), `BACK` (Esc, Backspace, pad B). Esc is bound to both MENU and BACK. `move_y` mirrors `move_x` (keys, d-pad, left stick Y). Bindings are static tables (2 keys + 2 pad buttons per action).
 - `input_handle_event` **latches** non-repeat KEY_DOWN and GAMEPAD_BUTTON_DOWN events into `latched[]`, so a tap shorter than one tick is never lost.
 - `input_update` runs once per tick: `down[]` (polled or latched), `was_down[]`, `pressed[]` (newly down or latched), then clears latches. `move_x` is -1..1 (the strongest of keys, d-pad and left stick, with a 20% deadzone).
 - Gamepads are opened on `SDL_EVENT_GAMEPAD_ADDED` (SDL also sends this for pads connected at start-up). The gamepad path is **untested on hardware**.
@@ -186,6 +224,9 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 - Asset fallback (manual check): with `build/assets` moved away, every image logs "not loaded" and the game draws vectors.
 - Juice test: hit-stop freezes the tick counter for exactly its ticks; trauma decays to 0; wave 1 cues `SFX_WAVE_START`. The session test checks trauma and cue counts stay in range and that sounds were cued.
 - `tests/test_world.c` drives `world_update` with a scripted bot (tapping fire): invariants every tick, all phases reached, restart resets correctly, hi-score kept, same seed = same result, pool exhaustion and recycling, and fire rules (holding = 1 shot, max 3 in flight).
+- `tests/test_systems.c` (ctest `systems`): save format round trip, tolerance (garbage, unknown keys, CRLF, clamping, missing final newline), buffer too small, a real write + read of a temp file next to the binary; menu wrap-around, key-repeat timing, confirm/back/left/right events.
+- Difficulty (in `test_world`): every level is harder than the one before in every multiplier; out-of-range ids fall back to Normal; 2 simulated minutes on each level keep the invariants.
+- Manual check of a clean exit: start the game in the background and stop it with **SIGTERM** (`pkill -TERM`), not SIGINT: a background job started from a script ignores SIGINT, so SDL never installs its Ctrl+C handler.
 - Run: `ctest --test-dir build --output-on-failure`. Runs under ASan/UBSan in Debug.
 
 ## Build

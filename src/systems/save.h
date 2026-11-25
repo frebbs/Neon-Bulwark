@@ -1,0 +1,72 @@
+/* =============================================================================
+ * systems/save.h: settings and hi-scores, kept in a small text file
+ *
+ * Everything the game remembers between runs lives in one SaveData struct,
+ * stored in SDL's "pref path" (on Linux ~/.local/share/neoninvaders/
+ * neon-invaders/save.cfg) as plain "key = value" lines:
+ *
+ *     difficulty = 1
+ *     sprites = 1
+ *     music_volume = 5
+ *     hiscore_normal = 12340
+ *
+ * A text format is easy to read and fix by hand, and tolerant: unknown keys
+ * are ignored, missing keys keep their default, and out-of-range numbers are
+ * clamped. A damaged file therefore never stops the game from starting.
+ *
+ * Parsing and formatting work on strings in memory (save_parse,
+ * save_format), so the tests can check them without touching the disk.
+ * ============================================================================= */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>   /* size_t */
+#include "game/difficulty.h"
+
+/* Player-adjustable settings. Plain ints and bools: the App turns them
+ * into renderer/audio/world values (see app_apply_settings). */
+typedef struct Settings {
+    int  difficulty;      /* a Difficulty value */
+    bool sprites;         /* true: generated sprites, false: vector graphics */
+    bool background;      /* nebula background on/off */
+    bool bloom;
+    bool crt;
+    bool fullscreen;
+    int  shake;           /* screen shake, 0..SAVE_SHAKE_STEPS (0 = off)  */
+    int  master_volume;   /* 0..SAVE_VOLUME_STEPS */
+    int  music_volume;    /* 0..SAVE_VOLUME_STEPS */
+} Settings;
+
+enum {
+    SAVE_SHAKE_STEPS  = 4,    /* shake in quarters: 0, 25, 50, 75, 100 % */
+    SAVE_VOLUME_STEPS = 10,
+};
+
+typedef struct SaveData {
+    Settings settings;
+    int      hi_scores[DIFFICULTY_COUNT];   /* best score per difficulty */
+} SaveData;
+
+/* Fills 'data' with the default settings and zero hi-scores. */
+void save_defaults(SaveData *data);
+
+/* Reads "key = value" lines from 'text' (a normal 0-terminated string) into
+ * 'data'. Keys not in the text keep the value 'data' already had, so call
+ * save_defaults first. */
+void save_parse(SaveData *data, const char *text);
+
+/* Writes 'data' as "key = value" lines into 'buffer' ('size' bytes).
+ * Returns the text length, or 0 if the buffer was too small. */
+size_t save_format(const SaveData *data, char *buffer, size_t size);
+
+/* The save file's full path, written into 'out' ('size' bytes).
+ * Returns false if SDL can't provide a pref path. */
+bool save_default_path(char *out, size_t size);
+
+/* Loads 'path' into 'data' (defaults first). A missing file is not an
+ * error (first run): it returns false and 'data' holds the defaults. */
+bool save_read_file(SaveData *data, const char *path);
+
+/* Writes 'data' to 'path' SAFELY: to "<path>.tmp" first, then renames it
+ * over the old file, so a crash mid-write can't leave a half-written save. */
+bool save_write_file(const SaveData *data, const char *path);

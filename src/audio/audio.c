@@ -251,3 +251,16 @@ void audio_set_sfx_set(Audio *a, int set)
         a->sfx_set = set;
     }
 }
+
+void audio_set_volumes(Audio *a, float master, float music)
+{
+    if (a->stream == NULL) {
+        a->master_volume = master;   /* no audio thread: nothing to lock */
+        a->music_volume  = music;
+        return;
+    }
+    SDL_LockAudioStream(a->stream);
+    a->master_volume = master;
+    a->music_volume  = music;
+    SDL_UnlockAudioStream(a->stream);
+}

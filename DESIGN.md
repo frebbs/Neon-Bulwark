@@ -163,7 +163,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 | 2 ✅ | **Core loop** | Formation, collisions, lives, score, waves, game over, restart. |
 | 3 ✅ | **Renderer and juice** | SDL_GPU batcher, bloom, particles, shake, hit-stop, first SFX. |
 | 4 ✅ | **Assets pass 1** | First ComfyUI sprites, background and music loop in game. |
-| 5 | **Structure** | State stack, menus, difficulty select, settings, save files. |
+| 5 ✅ | **Structure** | State stack, menus, difficulty select, settings, save files. |
 | 6 | **Achievements** | Event bus, achievement data, toasts, achievements screen. |
 | 7 | **Variety** | More enemy types, destructible cover, first boss. |
 | 8 | **Procedural waves** | Seeded generator, daily challenge, high scores per mode. |
@@ -181,6 +181,9 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Graphics: generated neon sprites (ship, enemies) and a nebula background are the default look; the hand-made vector shapes stay as a selectable "vector" graphics option (M5 settings). Sprites are generated neon-on-black, so alpha comes from brightness (no cut-out model) (M4).
 - Music: ACE-Step 1.5 loops, "retro with a modern twist" (chiptune lead/arpeggios over synthwave production) but **dark and tense**, not happy; background volume. Gameplay track: `dark_128` (128 bpm, E minor); `dark_120` / `dark_136` kept for later. Ogg Vorbis decoded with stb_vorbis (M4).
 - Sound effects: the retro synth, chosen over generated Stable Audio Open samples (M4). The mixer keeps sound sets + a WAV loader so a sample set can be tried again later.
+- Screens (M5): a state stack with title, play, pause and settings. The title has START / DIFFICULTY / SETTINGS / QUIT; Esc / Start pauses; losing window focus pauses; after game over FIRE plays again and Esc returns to the title. Menu music is `dark_120`, game music `dark_128`.
+- Difficulty (M5): Easy / Normal / Hard / Insane as a `DifficultyProfile` table (enemy speed, fire rate, bullet speed, extra bullets, lives 5/3/3/2, respawn invulnerability, score x0.5/1/1.5/2). Chosen on the title screen. No continues yet.
+- Save (M5): one "key = value" text file in the SDL pref path with the settings and a hi-score per difficulty; tolerant parsing (unknown keys ignored, values clamped), written via a temp file + rename.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions
