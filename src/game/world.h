@@ -105,6 +105,7 @@ typedef struct World {
     float      combo_timer;      /* seconds left to make the next kill before the chain breaks */
     int        medal_chain;      /* medals caught in a row (a missed one resets it) */
     int        next_life_score;  /* the score that earns the next extra life */
+    bool       wave_shield_owed; /* START SHIELDED owed after a landing restart, paid on respawn */
 
     /* Upgrades (M9 stage 4): what this run owns, and the pick on offer. */
     Upgrades   upgrades;
