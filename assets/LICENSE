@@ -1,0 +1,26 @@
+Neon Bulwark: art and music
+Copyright (c) 2026 Aaron Diable
+
+The images in assets/sprites/ and assets/backgrounds/ and the music in
+assets/music/ are licensed under the Creative Commons
+Attribution-NonCommercial 4.0 International licence (CC BY-NC 4.0).
+
+  Summary: https://creativecommons.org/licenses/by-nc/4.0/
+  Full legal code: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+You may share and adapt them for NON-COMMERCIAL purposes, as long as you give
+credit, for example:
+
+  "Neon Bulwark" art/music by Aaron Diable, licensed under CC BY-NC 4.0
+
+Not covered by this file (they are code, under the MIT licence in ../LICENSE):
+assets/shaders/. The licence texts and provenance notes in assets/licenses/ and
+assets/SOURCES.md are documentation.
+
+About how these assets were made: they were generated with AI models (Z-Image-
+Turbo for images, ACE-Step 1.5 for music; the calm music layers were split from
+the loops with Demucs htdemucs), then selected, processed and edited by the
+author; see assets/SOURCES.md for every prompt, seed and processing step,
+and assets/licenses/ for the models' licences. In some countries purely
+machine-generated material is not protected by copyright; this licence applies
+to the extent that rights exist.
