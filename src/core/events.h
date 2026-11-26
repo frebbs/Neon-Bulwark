@@ -98,6 +98,7 @@ typedef enum EventType {
     EVT_SHIP_OVERHEATED,    /* the solar flare caught the ship in the open: its gun is jammed for a while */
     EVT_WAVE_EVENT_ENDED,   /* a wave event is over and the ship lived through it; value = its WaveEventType */
     EVT_BONUS_HIT,          /* a bonus-stage flyer was shot down; value = the type it looks like (not a kill) */
+    EVT_WALLS_UPGRADED,     /* walls/feature: this wave's walls are a better tier; value = the WallTier */
     EVT_COUNT
 } EventType;
 

@@ -77,6 +77,7 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_METEOR_DESTROYED]   = { true, SFX_ENEMY_EXPLODE, 0.8f },
     [EVT_SHIP_OVERHEATED]    = { true, SFX_POWER_DOWN, 1.0f },
     [EVT_BONUS_HIT]          = { true, SFX_ENEMY_EXPLODE, 1.0f },
+    [EVT_WALLS_UPGRADED]     = { true, SFX_POWERUP,       0.8f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)

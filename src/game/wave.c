@@ -197,6 +197,13 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         } else {
             ps->current->entry = style;
         }
+    } else if (strcmp(key, "walls") == 0) {
+        WallTier tier = wall_tier_from_key(value);
+        if (tier == WALL_TIER_COUNT) {
+            SDL_Log("Waves: unknown walls '%s' (grid, reinforced, phase or aegis)", value);
+        } else {
+            ps->current->walls = tier;
+        }
     } else if (strcmp(key, "modifiers") == 0) {
         /* A comma-separated list: "fast, barrage". strstr finds a key
          * anywhere in the text: simple, and fine for a handful of words

@@ -1,5 +1,11 @@
 /* =============================================================================
- * game/barrier.c: neon barriers (see barrier.h)
+ * game/barrier.c: neon barriers and their tiers (see barrier.h)
+ *
+ * The walls are small cells on a regular grid. Two things make that cheap:
+ *  - a box that can't reach the walls' height band is rejected at once;
+ *  - for the rest, the box's edges are turned into a range of columns and
+ *    rows ("which cells could it touch?") by dividing by the grid step, so
+ *    a shot tests a handful of cells instead of all of them.
  * ============================================================================= */
 
 #include "game/barrier.h"
@@ -10,75 +16,233 @@
 
 #define FLASH_TIME 0.12f
 
-/* The wall's outline: '#' = segment, '.' = empty. The gap in the middle of
- * the bottom row is only the look of an arch: the full row above it still
- * blocks shots, so there's no firing port through the wall.
- * Each string is one row, top first; static const, so it lives in read-only
- * memory and costs nothing per wall. */
-static const char *const SHAPE[BARRIER_ROWS] = {
-    ".#####.",
-    "#######",
-    "##...##",
+/* ---------------------------------------------------------------------------
+ * Shapes
+ *
+ * '#' = a cell, '.' = empty. Each row is a string, top row first; all rows
+ * of one shape have the same length (its width in cells, <= 20). They are
+ * static const, so they live in read-only memory and cost nothing per wall.
+ * --------------------------------------------------------------------------- */
+
+typedef enum WallShape { SHAPE_ARCH, SHAPE_CHEVRON, SHAPE_BUNKER, SHAPE_DOME, SHAPE_FORTRESS, SHAPE_COUNT } WallShape;
+
+/* const char *const: the pointers can't be changed and neither can the
+ * characters they point at. */
+static const char *const SHAPES[SHAPE_COUNT][BARRIER_ROWS] = {
+    [SHAPE_ARCH] = {        /* the classic arch (14 wide) */
+        "...########...",
+        ".############.",
+        "##############",
+        "##############",
+        "####......####",
+        "###........###",
+    },
+    [SHAPE_CHEVRON] = {     /* a point facing the invaders: shots glance off the slopes (14) */
+        "......##......",
+        "....######....",
+        "..##########..",
+        "##############",
+        "#####....#####",
+        "###........###",
+    },
+    [SHAPE_BUNKER] = {      /* three pillars with firing slits between them (14) */
+        ".###.####.###.",
+        "####.####.####",
+        "####.####.####",
+        "####.####.####",
+        "####.####.####",
+        "####......####",
+    },
+    [SHAPE_DOME] = {        /* a small dome, for five walls (10) */
+        "...####...",
+        ".########.",
+        "##########",
+        "##########",
+        "###....###",
+        "##......##",
+    },
+    [SHAPE_FORTRESS] = {    /* a wide fortress with battlements, for three walls (20) */
+        "..####..####..####..",
+        "####################",
+        "####################",
+        "####################",
+        "#######......#######",
+        "######........######",
+    },
 };
 
-void barriers_reset(Barriers *b, float y, int hp)
+/* ---------------------------------------------------------------------------
+ * Tiers
+ * --------------------------------------------------------------------------- */
+
+/* A designated initialiser per tier ([WALL_GRID] = {...}), so the table
+ * can't get out of step with the enum. Index 0 (WALL_AUTO) stays zeroed. */
+static const WallTierInfo TIERS[WALL_TIER_COUNT] = {
+    [WALL_GRID] = {
+        .name = "GRID", .key = "grid", .first_wave = 1, .walls = 4,
+        .hp_bonus = 0, .blast_scale = 1.0f, .march_scale = 1.0f,
+        .color = { 0.2f, 1.0f, 0.65f, 1.0f }, .hurt = { 1.0f, 0.25f, 0.6f, 1.0f },
+    },
+    [WALL_REINFORCED] = {
+        .name = "REINFORCED", .key = "reinforced", .first_wave = 6, .walls = 4,
+        .hp_bonus = 1, .blast_scale = 0.75f, .march_scale = 1.0f,
+        .color = { 1.0f, 0.3f, 0.85f, 1.0f }, .hurt = { 0.9f, 0.15f, 0.2f, 1.0f },
+    },
+    [WALL_PHASE] = {
+        .name = "PHASE", .key = "phase", .first_wave = 12, .walls = 5,
+        .hp_bonus = 1, .blast_scale = 0.75f, .march_scale = 1.0f, .one_way = true,
+        .color = { 0.6f, 0.45f, 1.0f, 1.0f }, .hurt = { 0.3f, 0.2f, 0.7f, 1.0f },
+    },
+    [WALL_AEGIS] = {
+        .name = "AEGIS", .key = "aegis", .first_wave = 18, .walls = 3,
+        .hp_bonus = 2, .blast_scale = 0.6f, .march_scale = 0.6f, .one_way = true, .blocks_lasers = true,
+        .color = { 1.0f, 0.82f, 0.4f, 1.0f }, .hurt = { 1.0f, 0.4f, 0.1f, 1.0f },
+    },
+};
+
+/* Which shape each wall of a tier gets, left to right. */
+static const WallShape TIER_SHAPES[WALL_TIER_COUNT][BARRIER_MAX_WALLS] = {
+    [WALL_GRID]       = { SHAPE_ARCH, SHAPE_ARCH, SHAPE_ARCH, SHAPE_ARCH },
+    [WALL_REINFORCED] = { SHAPE_CHEVRON, SHAPE_BUNKER, SHAPE_BUNKER, SHAPE_CHEVRON },
+    [WALL_PHASE]      = { SHAPE_DOME, SHAPE_DOME, SHAPE_DOME, SHAPE_DOME, SHAPE_DOME },
+    [WALL_AEGIS]      = { SHAPE_FORTRESS, SHAPE_FORTRESS, SHAPE_FORTRESS },
+};
+
+const WallTierInfo *wall_tier_info(WallTier tier)
+{
+    if (tier <= WALL_AUTO || tier >= WALL_TIER_COUNT) tier = WALL_GRID;
+    return &TIERS[tier];
+}
+
+WallTier wall_tier_for_wave(int wave)
+{
+    WallTier best = WALL_GRID;
+    for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
+        if (wave >= TIERS[t].first_wave) best = (WallTier)t;
+    }
+    return best;
+}
+
+WallTier wall_tier_from_key(const char *key)
+{
+    for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
+        if (SDL_strcasecmp(key, TIERS[t].key) == 0) return (WallTier)t;
+    }
+    return WALL_TIER_COUNT;
+}
+
+const WallTierInfo *barriers_info(const Barriers *b)
+{
+    return wall_tier_info(b->tier);
+}
+
+/* ---------------------------------------------------------------------------
+ * Building
+ * --------------------------------------------------------------------------- */
+
+void barriers_reset(Barriers *b, float y, int hp, WallTier tier)
 {
     memset(b, 0, sizeof *b);
-    b->max_hp = hp;
-    const float step_x = BARRIER_SEG_W + BARRIER_GAP;
-    const float step_y = BARRIER_SEG_H + BARRIER_GAP;
-    const float half_height = (float)(BARRIER_ROWS - 1) * 0.5f * step_y + BARRIER_SEG_H * 0.5f;
+    const WallTierInfo *info = wall_tier_info(tier);
+    b->tier       = (tier > WALL_AUTO && tier < WALL_TIER_COUNT) ? tier : WALL_GRID;
+    b->max_hp     = SDL_max(hp, 1) + info->hp_bonus;
+    b->wall_count = info->walls;
+    b->origin_y   = y - (float)(BARRIER_ROWS - 1) * 0.5f * BARRIER_STEP_Y;
+    const float half_height = (float)(BARRIER_ROWS - 1) * 0.5f * BARRIER_STEP_Y + BARRIER_SEG_H * 0.5f;
     b->top    = y - half_height;
     b->bottom = y + half_height;
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        /* Walls evenly spaced: at 1/5, 2/5, 3/5, 4/5 of the screen width. */
-        float cx = (float)GAME_WIDTH * (float)(w + 1) / (float)(BARRIER_COUNT + 1);
+    for (int w = 0; w < b->wall_count; w++) {
+        const char *const *shape = SHAPES[TIER_SHAPES[b->tier][w]];   /* an array of row strings */
+        int cols = (int)strlen(shape[0]);
+        b->cols[w] = cols;
+        /* Walls evenly spaced: at 1/(n+1), 2/(n+1)... of the screen width. */
+        float cx = (float)GAME_WIDTH * (float)(w + 1) / (float)(b->wall_count + 1);
+        b->origin_x[w] = cx - (float)(cols - 1) * 0.5f * BARRIER_STEP_X;
         for (int row = 0; row < BARRIER_ROWS; row++) {
-            for (int col = 0; col < BARRIER_COLS; col++) {
-                BarrierSegment *s = &b->segments[w][row * BARRIER_COLS + col];
-                s->pos = vec2(cx + ((float)col - (float)(BARRIER_COLS - 1) * 0.5f) * step_x,
-                              y  + ((float)row - (float)(BARRIER_ROWS - 1) * 0.5f) * step_y);
-                s->hp  = (SHAPE[row][col] == '#') ? hp : 0;
+            for (int col = 0; col < cols; col++) {
+                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
+                s->pos = vec2(b->origin_x[w] + (float)col * BARRIER_STEP_X, b->origin_y + (float)row * BARRIER_STEP_Y);
+                s->hp  = (shape[row][col] == '#') ? b->max_hp : 0;
             }
         }
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * Finding cells
+ * --------------------------------------------------------------------------- */
+
 /* Quick test first: most things on screen are nowhere near the walls'
- * height, and this saves checking them against all 84 segments. */
+ * height. An all-zero Barriers has top == bottom == 0 and no walls. */
 static bool outside_band(const Barriers *b, Vec2 center, float height)
 {
-    return center.y + height * 0.5f < b->top || center.y - height * 0.5f > b->bottom;
+    return b->wall_count == 0 || center.y + height * 0.5f < b->top || center.y - height * 0.5f > b->bottom;
 }
 
-BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage)
+/* The columns and rows of wall 'w' that a box from (x0, y0) to (x1, y1)
+ * COULD touch: the index of the nearest cell to each edge, one more either
+ * side for safety, clamped to the grid. Returns false if none can. The
+ * caller still tests each candidate exactly (aabb_overlap). */
+static bool cell_range(const Barriers *b, int w, float x0, float y0, float x1, float y1,
+                       int *c0, int *c1, int *r0, int *r1)
+{
+    *c0 = SDL_max((int)SDL_floorf((x0 - b->origin_x[w]) / BARRIER_STEP_X + 0.5f) - 1, 0);
+    *c1 = SDL_min((int)SDL_floorf((x1 - b->origin_x[w]) / BARRIER_STEP_X + 0.5f) + 1, b->cols[w] - 1);
+    *r0 = SDL_max((int)SDL_floorf((y0 - b->origin_y) / BARRIER_STEP_Y + 0.5f) - 1, 0);
+    *r1 = SDL_min((int)SDL_floorf((y1 - b->origin_y) / BARRIER_STEP_Y + 0.5f) + 1, BARRIER_ROWS - 1);
+    return *c0 <= *c1 && *r0 <= *r1;
+}
+
+/* Remembers a destroyed cell for the World's debris (if there's room). */
+static void note_broken(Barriers *b, const BarrierSegment *s)
+{
+    if (b->broken_count < BARRIER_BROKEN_MAX) b->broken[b->broken_count++] = s->pos;
+}
+
+BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage, bool from_below)
 {
     if (outside_band(b, center, size.y)) return NULL;
     const Vec2 seg_size = vec2(BARRIER_SEG_W, BARRIER_SEG_H);
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
-            BarrierSegment *s = &b->segments[w][i];
-            if (s->hp > 0 && aabb_overlap(center, size, s->pos, seg_size)) {
-                s->hp    = SDL_max(s->hp - damage, 0);
-                s->flash = FLASH_TIME;
-                return s;
+    const float hx = size.x * 0.5f, hy = size.y * 0.5f;
+    BarrierSegment *best = NULL;
+    for (int w = 0; w < b->wall_count; w++) {
+        int c0, c1, r0, r1;
+        if (!cell_range(b, w, center.x - hx, center.y - hy, center.x + hx, center.y + hy, &c0, &c1, &r0, &r1)) continue;
+        for (int row = r0; row <= r1; row++) {
+            for (int col = c0; col <= c1; col++) {
+                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
+                if (s->hp <= 0 || !aabb_overlap(center, size, s->pos, seg_size)) continue;
+                /* Keep the lowest cell for a shot coming from below, the
+                 * highest for anything coming down. */
+                if (best == NULL || (from_below ? s->pos.y > best->pos.y : s->pos.y < best->pos.y)) best = s;
             }
         }
     }
-    return NULL;
+    if (best != NULL && damage > 0) {
+        best->hp    = SDL_max(best->hp - damage, 0);
+        best->flash = FLASH_TIME;
+        if (best->hp == 0) note_broken(b, best);
+    }
+    return best;
 }
 
 int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size)
 {
     if (outside_band(b, center, size.y)) return 0;
     const Vec2 seg_size = vec2(BARRIER_SEG_W, BARRIER_SEG_H);
+    const float hx = size.x * 0.5f, hy = size.y * 0.5f;
     int removed = 0;
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
-            BarrierSegment *s = &b->segments[w][i];
-            if (s->hp > 0 && aabb_overlap(center, size, s->pos, seg_size)) {
-                s->hp = 0;
-                removed++;
+    for (int w = 0; w < b->wall_count; w++) {
+        int c0, c1, r0, r1;
+        if (!cell_range(b, w, center.x - hx, center.y - hy, center.x + hx, center.y + hy, &c0, &c1, &r0, &r1)) continue;
+        for (int row = r0; row <= r1; row++) {
+            for (int col = c0; col <= c1; col++) {
+                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
+                if (s->hp > 0 && aabb_overlap(center, size, s->pos, seg_size)) {
+                    s->hp = 0;
+                    note_broken(b, s);
+                    removed++;
+                }
             }
         }
     }
@@ -87,36 +251,56 @@ int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size)
 
 int barriers_erase_circle(Barriers *b, Vec2 center, float radius)
 {
+    radius *= barriers_info(b)->blast_scale;
     if (outside_band(b, center, radius * 2.0f)) return 0;
     int removed = 0;
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
-            BarrierSegment *s = &b->segments[w][i];
-            if (s->hp > 0 && vec2_length(vec2_sub(s->pos, center)) <= radius) {
-                s->hp = 0;
-                removed++;
+    for (int w = 0; w < b->wall_count; w++) {
+        int c0, c1, r0, r1;
+        if (!cell_range(b, w, center.x - radius, center.y - radius, center.x + radius, center.y + radius,
+                        &c0, &c1, &r0, &r1)) continue;
+        for (int row = r0; row <= r1; row++) {
+            for (int col = c0; col <= c1; col++) {
+                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
+                if (s->hp > 0 && vec2_length(vec2_sub(s->pos, center)) <= radius) {
+                    s->hp = 0;
+                    note_broken(b, s);
+                    removed++;
+                }
             }
         }
     }
     return removed;
 }
 
-bool barriers_cover_x(const Barriers *b, float x)
+float barriers_top_at(const Barriers *b, float x, float half, float none)
 {
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int s = 0; s < BARRIER_SEGMENTS; s++) {
-            const BarrierSegment *seg = &b->segments[w][s];
-            if (seg->hp > 0 && SDL_fabsf(seg->pos.x - x) <= BARRIER_SEG_W * 0.5f + BARRIER_GAP) return true;
+    float top = none;
+    for (int w = 0; w < b->wall_count; w++) {
+        int c0, c1, r0, r1;
+        if (!cell_range(b, w, x - half, b->top, x + half, b->bottom, &c0, &c1, &r0, &r1)) continue;
+        for (int col = c0; col <= c1; col++) {
+            for (int row = 0; row < BARRIER_ROWS; row++) {   /* top row first: the first living one is the highest */
+                const BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
+                if (s->hp <= 0 || SDL_fabsf(s->pos.x - x) > half + BARRIER_SEG_W * 0.5f) continue;
+                top = SDL_min(top, s->pos.y - BARRIER_SEG_H * 0.5f);
+                break;
+            }
         }
     }
-    return false;
+    return top;
+}
+
+bool barriers_cover_x(const Barriers *b, float x)
+{
+    /* Covered if a living cell's column (with the gaps either side) is over x. */
+    return barriers_top_at(b, x, BARRIER_GAP, 1.0e9f) < 1.0e9f;
 }
 
 int barriers_alive_count(const Barriers *b)
 {
     int n = 0;
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
+    for (int w = 0; w < b->wall_count; w++) {
+        for (int i = 0; i < BARRIER_CELLS; i++) {
             n += (b->segments[w][i].hp > 0) ? 1 : 0;
         }
     }
@@ -125,45 +309,135 @@ int barriers_alive_count(const Barriers *b)
 
 void barriers_update(Barriers *b, float dt)
 {
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
+    b->time += dt;
+    for (int w = 0; w < b->wall_count; w++) {
+        for (int i = 0; i < BARRIER_CELLS; i++) {
             BarrierSegment *s = &b->segments[w][i];
             s->flash = SDL_max(s->flash - dt, 0.0f);
         }
     }
 }
 
+/* ---------------------------------------------------------------------------
+ * Drawing
+ * --------------------------------------------------------------------------- */
+
+/* A cheap repeatable "random" number for a cell (0 .. 1023): the same cell
+ * always gets the same cracks and flicker rhythm. Multiplying by large odd
+ * numbers and mixing the bits with xor scatters neighbouring inputs. */
+static unsigned cell_hash(int wall, int index)
+{
+    unsigned h = (unsigned)wall * 2654435761u ^ (unsigned)index * 40503u;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return h & 1023u;
+}
+
+/* Is cell (row, col) of wall w there and alive? Outside the grid = no. */
+static bool alive_at(const Barriers *b, int w, int row, int col)
+{
+    if (row < 0 || row >= BARRIER_ROWS || col < 0 || col >= b->cols[w]) return false;
+    return b->segments[w][row * BARRIER_MAX_COLS + col].hp > 0;
+}
+
+/* How bright each tier's pattern makes the cell at 'p' (around 1). */
+static float tier_pattern(WallTier tier, Vec2 p, int row, float t)
+{
+    switch (tier) {
+    case WALL_REINFORCED:
+        /* A bright armoured top edge and a slow, heavy pulse. */
+        return (row == 0 ? 1.35f : 0.9f) + 0.08f * SDL_sinf(t * 1.6f);
+    case WALL_PHASE: {
+        /* Bands of light rolling sideways through the wall. pow sharpens
+         * the sine's crest into a narrow band. */
+        float wave = 0.5f + 0.5f * SDL_sinf(p.x * 0.02f + p.y * 0.06f - t * 2.6f);
+        return 0.65f + 0.75f * wave * wave * wave * wave;
+    }
+    case WALL_AEGIS: {
+        /* A honeycomb: brighter along the edges of hexagons 24 units
+         * across. A hex grid is two offset rectangular grids; the nearer
+         * centre of the two decides where in its hexagon the cell is. */
+        const float sx = 42.0f, sy = 42.0f * 0.866f * 2.0f;
+        Vec2 a = vec2(SDL_fmodf(p.x + 4000.0f, sx) - sx * 0.5f, SDL_fmodf(p.y + 4000.0f, sy) - sy * 0.5f);
+        Vec2 c = vec2(SDL_fmodf(p.x + 4000.0f + sx * 0.5f, sx) - sx * 0.5f,
+                      SDL_fmodf(p.y + 4000.0f + sy * 0.5f, sy) - sy * 0.5f);
+        float d = SDL_min(vec2_length(a), vec2_length(c)) / (sx * 0.5f);   /* 0 centre .. ~1 edge */
+        return 0.75f + 0.6f * clampf((d - 0.72f) * 4.0f, 0.0f, 1.0f) + 0.06f * SDL_sinf(t * 2.0f);
+    }
+    default:
+        /* The Grid: the original slow shimmer running along the wall. */
+        return 0.85f + 0.15f * SDL_sinf(t * 4.8f + p.x * 0.03f);
+    }
+}
+
 void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick)
 {
-    /* Healthy segments glow green-cyan; as they lose hit points they dim
-     * and shift towards a sickly magenta, so damage is easy to read. */
-    const Color healthy = { 0.2f, 1.0f, 0.65f, 1.0f };
-    const Color hurt    = { 1.0f, 0.25f, 0.6f, 1.0f };
+    if (b->wall_count == 0) return;
+    const WallTierInfo *info = barriers_info(b);
     const float hw = BARRIER_SEG_W * 0.5f, hh = BARRIER_SEG_H * 0.5f;
-    const Vec2 outline[4] = { {-hw, -hh}, {hw, -hh}, {hw, hh}, {-hw, hh} };
+    /* Outline edges sit halfway into the gap, so neighbouring cells'
+     * outlines meet and the wall reads as one shape with a glowing rim
+     * that follows every notch and hole. */
+    const float ex = hw + BARRIER_GAP * 0.5f, ey = hh + BARRIER_GAP * 0.5f;
+    const Color crack = { 0.02f, 0.0f, 0.04f, 0.85f };
 
-    for (int w = 0; w < BARRIER_COUNT; w++) {
-        for (int i = 0; i < BARRIER_SEGMENTS; i++) {
-            const BarrierSegment *s = &b->segments[w][i];
-            if (s->hp <= 0) continue;
-            float health = (float)s->hp / (float)SDL_max(b->max_hp, 1);   /* 1 = fresh */
-            Color c = {
-                lerpf(hurt.r, healthy.r, health),
-                lerpf(hurt.g, healthy.g, health),
-                lerpf(hurt.b, healthy.b, health),
-                0.45f + 0.55f * health,
-            };
-            /* A slow shimmer running along each wall, like an energy field. */
-            float shimmer = 0.85f + 0.15f * SDL_sinf((float)tick * 0.08f + s->pos.x * 0.03f);
-            c = color_scale(c, shimmer);
-            if (s->flash > 0.0f) {
-                /* Hit: a white blink (a softer one with reduce flashing). */
-                c = r->style.reduce_flashing ? color_scale(c, 1.3f) : (Color){ 2.0f, 2.0f, 2.0f, 1.0f };
+    for (int w = 0; w < b->wall_count; w++) {
+        for (int row = 0; row < BARRIER_ROWS; row++) {
+            for (int col = 0; col < b->cols[w]; col++) {
+                const int index = row * BARRIER_MAX_COLS + col;
+                const BarrierSegment *s = &b->segments[w][index];
+                if (s->hp <= 0) continue;
+                const unsigned h = cell_hash(w, index);
+                float health = (float)s->hp / (float)SDL_max(b->max_hp, 1);   /* 1 = fresh */
+
+                /* Colour: from the tier's colour towards its "hurt" colour,
+                 * dimmer as it weakens, times the tier's pattern. */
+                Color c = {
+                    lerpf(info->hurt.r, info->color.r, health),
+                    lerpf(info->hurt.g, info->color.g, health),
+                    lerpf(info->hurt.b, info->color.b, health),
+                    0.5f + 0.5f * health,
+                };
+                c = color_scale(c, tier_pattern(b->tier, s->pos, row, b->time));
+
+                /* Nearly gone (last hit point of several): it flickers, on
+                 * its own rhythm. Reduce flashing: just dimmer. */
+                if (s->hp == 1 && b->max_hp > 1) {
+                    bool off = ((tick / 3u + h) % 7u) == 0u || ((tick / 2u + h * 3u) % 11u) == 0u;
+                    c = color_scale(c, r->style.reduce_flashing ? 0.7f : (off ? 0.3f : 0.85f));
+                }
+                if (s->flash > 0.0f) {
+                    /* Hit: a white blink (a softer one with reduce flashing). */
+                    c = r->style.reduce_flashing ? color_scale(c, 1.3f) : (Color){ 2.0f, 2.0f, 2.0f, 1.0f };
+                }
+
+                /* The fill covers the gaps too (a whole grid step), so a
+                 * wall reads as one solid block rather than graph paper;
+                 * the cells only show where damage has carved them out. */
+                Color fill = c;
+                fill.a *= 0.4f;   /* see-through inside, so the rim carries the glow */
+                renderer_rect(r, s->pos, BARRIER_STEP_X, BARRIER_STEP_Y, fill);
+
+                /* Rim: only the edges that face an empty cell or the outside. */
+                Color rim = color_scale(c, 1.15f);
+                Vec2 p = s->pos;
+                if (!alive_at(b, w, row - 1, col)) neon_line(r, vec2(p.x - ex, p.y - ey), vec2(p.x + ex, p.y - ey), 1.6f, rim);
+                if (!alive_at(b, w, row + 1, col)) neon_line(r, vec2(p.x - ex, p.y + ey), vec2(p.x + ex, p.y + ey), 1.6f, rim);
+                if (!alive_at(b, w, row, col - 1)) neon_line(r, vec2(p.x - ex, p.y - ey), vec2(p.x - ex, p.y + ey), 1.6f, rim);
+                if (!alive_at(b, w, row, col + 1)) neon_line(r, vec2(p.x + ex, p.y - ey), vec2(p.x + ex, p.y + ey), 1.6f, rim);
+
+                /* Cracks: one dark line across a cell that has lost a third
+                 * of its hit points, two past two thirds. The hash picks the
+                 * direction, so the same cell always cracks the same way. */
+                if (health <= 0.67f && b->max_hp > 1) {
+                    float flip = (h & 1u) ? 1.0f : -1.0f;
+                    neon_line(r, vec2(p.x - hw * 0.8f, p.y - hh * 0.7f * flip), vec2(p.x + hw * 0.6f, p.y + hh * 0.8f * flip), 1.0f, crack);
+                    if (health <= 0.34f) {
+                        neon_line(r, vec2(p.x + hw * 0.1f, p.y - hh), vec2(p.x - hw * 0.4f * flip, p.y + hh), 1.0f, crack);
+                    }
+                }
             }
-            neon_poly(r, outline, 4, s->pos, 2.0f, c);
-            Color fill = c;
-            fill.a *= 0.18f;   /* faint inside, so the segment reads as solid */
-            renderer_rect(r, s->pos, BARRIER_SEG_W, BARRIER_SEG_H, fill);
         }
     }
 }

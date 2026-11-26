@@ -368,6 +368,43 @@ static void test_prism_beam_and_walls(void)
     }
 }
 
+/* Walls/feature: the Warden's laser burns through ordinary walls (the
+ * ship under a Grid wall is hit) but stops on an Aegis wall (the ship under
+ * it is safe, and the wall isn't burned away). */
+static void test_warden_laser_and_aegis(void)
+{
+    static World w;
+    static WaveSet set;
+    Input in;
+    memset(&in, 0, sizeof in);
+    for (int aegis = 1; aegis >= 0; aegis--) {
+        start_boss(&w, &set, "warden", DIFFICULTY_NORMAL, 13);
+        barriers_reset(&w.barriers, WORLD_BARRIER_Y, 2, aegis ? WALL_AEGIS : WALL_GRID);
+        w.boss.fire_timer = w.boss.alt_timer = w.boss.bomb_timer = 1000.0f;
+        /* Under the middle of the first wall: x 480 (3 Aegis walls) or 384 (4 Grid walls). */
+        w.player.pos.x = aegis ? 480.0f : 384.0f;
+        w.player.prev_pos = w.player.pos;
+        w.player.invuln_timer = 0.0f;
+        int cells = barriers_alive_count(&w.barriers);
+        bool hit = false;
+        for (int s = 0; s < GAME_TICK_RATE && !hit; s++) {
+            w.boss.laser = LASER_FIRING;
+            w.boss.laser_timer = 2.0f;
+            w.boss.laser_x = w.player.pos.x;
+            tick(&w, &in);
+            hit = saw(&w, EVT_PLAYER_HIT, 3);
+        }
+        if (aegis) {
+            CHECK(!hit);
+            CHECK(w.laser_floor < WORLD_BARRIER_Y);               /* the beam ends on the wall... */
+            CHECK(barriers_alive_count(&w.barriers) == cells);    /* ...without burning it */
+        } else {
+            CHECK(hit);
+            CHECK(barriers_alive_count(&w.barriers) < cells);     /* burned straight through */
+        }
+    }
+}
+
 static void test_drones(void)
 {
     static World w;
@@ -530,6 +567,7 @@ int main(void)
     test_bastion_shield();
     test_missiles_and_mines();
     test_prism_beam_and_walls();
+    test_warden_laser_and_aegis();
     test_drones();
     test_classic_bosses();
     test_full_pool_volleys();

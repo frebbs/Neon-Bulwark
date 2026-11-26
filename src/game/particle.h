@@ -96,4 +96,8 @@ void particles_sparks(ParticleSystem *ps, Vec2 pos, Color color, int count, floa
  * 'life' (seconds each segment lasts) sets the trail's length. */
 void particles_trail(ParticleSystem *ps, Vec2 pos, Vec2 vel, Color color, float life);
 
+/* Walls/feature: a destroyed wall cell breaking up: a few short glowing
+ * chips that tumble and fall, now and then an ember. */
+void particles_debris(ParticleSystem *ps, Vec2 pos, Color color, int count);
+
 int particles_alive(const ParticleSystem *ps);

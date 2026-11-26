@@ -296,6 +296,25 @@ static void spawn_smoke(ParticleSystem *ps, Vec2 pos, Color color, int count, fl
     }
 }
 
+void particles_debris(ParticleSystem *ps, Vec2 pos, Color color, int count)
+{
+    for (int i = 0; i < count; i++) {
+        Particle *p = particle_spawn(ps, PARTICLE_SHARD, pos);
+        if (p == NULL) return;
+        /* Knocked loose: a small sideways push and a little hop, then gravity. */
+        p->vel     = vec2(rng_float_range(&ps->rng, -70.0f, 70.0f), rng_float_range(&ps->rng, -90.0f, 10.0f));
+        p->color   = color_scale(color, 1.6f);
+        p->size    = 2.0f;
+        p->length  = rng_float_range(&ps->rng, 3.0f, 7.0f);
+        p->angle   = rng_float_range(&ps->rng, 0.0f, SDL_PI_F * 2.0f);
+        p->spin    = rng_float_range(&ps->rng, -10.0f, 10.0f);
+        p->life    = rng_float_range(&ps->rng, 0.35f, 0.8f);
+        p->drag    = 0.6f;
+        p->gravity = 520.0f;
+    }
+    if (rng_float01(&ps->rng) < 0.35f) spawn_embers(ps, pos, color, 1, 40.0f, 0.6f);
+}
+
 void particles_damage_puff(ParticleSystem *ps, Vec2 pos)
 {
     const Color fire = { 1.0f, 0.5f, 0.15f, 1.0f };

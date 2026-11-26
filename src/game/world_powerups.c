@@ -202,9 +202,10 @@ static void use_special(World *w, PickupType type)
         break;
     case PICKUP_REPAIR:
         /* Fresh walls, even on a NO COVER wave: the player paid for them. */
-        barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w));
-        for (int i = 0; i < 4; i++) {
-            particles_sparks(&w->particles, vec2((float)GAME_WIDTH * (float)(i + 1) / 5.0f, WORLD_BARRIER_Y),
+        barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w), world_wall_tier(w));
+        for (int i = 0; i < w->barriers.wall_count; i++) {
+            particles_sparks(&w->particles,
+                             vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.wall_count + 1), WORLD_BARRIER_Y),
                              pickup_color(PICKUP_REPAIR), 14, 0.0f);
         }
         break;

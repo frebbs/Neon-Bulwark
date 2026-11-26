@@ -32,8 +32,8 @@ static bool wall_between(const World *w, float x, float y_top, float y_bottom, f
 {
     const Barriers *b = &w->barriers;
     if (y_bottom < b->top || y_top > b->bottom) return false;   /* doesn't cross the walls' band */
-    for (int i = 0; i < BARRIER_COUNT; i++) {
-        for (int s = 0; s < BARRIER_SEGMENTS; s++) {
+    for (int i = 0; i < b->wall_count; i++) {
+        for (int s = 0; s < BARRIER_CELLS; s++) {
             const BarrierSegment *seg = &b->segments[i][s];
             if (seg->hp <= 0) continue;
             if (SDL_fabsf(seg->pos.x - x) < BARRIER_SEG_W * 0.5f + half &&
@@ -51,6 +51,7 @@ static bool wall_between(const World *w, float x, float y_top, float y_bottom, f
  * clip a corner. */
 static bool shot_blocked(const World *w, float x, float radians)
 {
+    if (barriers_info(&w->barriers)->one_way) return false;   /* shots pass up through Phase / Aegis walls */
     const float muzzle_y = w->player.pos.y + PLAYER_MUZZLE_Y;
     float slope = SDL_tanf(radians);   /* sideways units per unit climbed */
     for (int edge = 0; edge < 2; edge++) {

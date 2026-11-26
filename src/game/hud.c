@@ -331,6 +331,18 @@ static void draw_bonus(const struct World *w, Renderer *r, float s, float center
     }
 }
 
+/* Walls/feature: "WALLS UPGRADED: PHASE" under the wave banner, in the
+ * new tier's colour, on the wave that brings a better tier. */
+static void draw_walls_upgraded(const struct World *w, Renderer *r, float s, float center_x, float y)
+{
+    if (w->walls_upgraded == WALL_AUTO) return;
+    const WallTierInfo *info = wall_tier_info(w->walls_upgraded);
+    char text[48];
+    snprintf(text, sizeof text, "WALLS UPGRADED: %s", info->name);
+    float pulse = 1.0f + 0.25f * SDL_sinf(w->phase_time * 8.0f);
+    font_draw_text(r, text, vec2(center_x, y + 20.0f * (s - 1.0f)), 28.0f * s, FONT_ALIGN_CENTER, color_scale(info->color, 1.3f * pulse));
+}
+
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
@@ -416,7 +428,9 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         boss_title(&w->boss, title, sizeof title);
         snprintf(text, sizeof text, "WAVE %d   %s APPROACHING", w->wave, title);
         font_draw_text(r, text, vec2(center_x, 540.0f), 32.0f * s, FONT_ALIGN_CENTER, VALUE);
+        draw_walls_upgraded(w, r, s, center_x, 640.0f);
     } else if (w->phase == PHASE_WAVE_INTRO) {
+        draw_walls_upgraded(w, r, s, center_x, mods[0] != '\0' ? 680.0f : 640.0f);
         snprintf(text, sizeof text, "WAVE %d", w->wave);
         font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, BANNER);
         if (mods[0] != '\0') {

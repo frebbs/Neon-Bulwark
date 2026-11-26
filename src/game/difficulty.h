@@ -27,7 +27,7 @@ typedef struct DifficultyProfile {
     float score_multiplier;    /* harder levels score more (applied to all points) */
     float blast_radius;        /* how far a ground blast (Splitling, bomb) reaches  */
     int   diver_bombs;         /* bombs a Diver may drop on each dive              */
-    int   barrier_hp;          /* hits a fresh barrier segment can take            */
+    int   barrier_hp;          /* hits a fresh wall cell can take (before the wall tier's bonus) */
     float boss_hp;             /* boss health multiplier (core and turrets)        */
     float wavegen_budget;      /* generated waves: how much the budget buys (more = tougher enemy mix) */
     int   pressure_head_start; /* harder levels start this many waves further along the wave curve */
