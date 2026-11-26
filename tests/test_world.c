@@ -903,7 +903,7 @@ static void test_demo_bot(void)
     {
         World v;
         start_game(&v, 5, DIFFICULTY_NORMAL);
-        const BarrierSegment *seg = &v.barriers.segments[0][BARRIER_COLS / 2];
+        const BarrierSegment *seg = &v.barriers.segments[0][2 * BARRIER_MAX_COLS + 7];   /* row 2 (solid), middle */
         CHECK(demo_bot_lane_blocked(&v, seg->pos.x));
         CHECK(!demo_bot_lane_blocked(&v, 10.0f));
         CHECK(demo_bot_shot_value(&v, seg->pos.x) == 0.0f);
@@ -1335,7 +1335,7 @@ static void test_barriers(void)
     memset(&in, 0, sizeof in);
     start_game(&w, 11, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
-    const int fresh = 4 * (5 + 7 + 4);   /* the SHAPE rows in barrier.c, x 4 walls */
+    const int fresh = 4 * (8 + 12 + 14 + 14 + 8 + 6);   /* the ARCH rows in barrier.c, x 4 walls (Grid tier) */
     CHECK(barriers_alive_count(&w.barriers) == fresh);
     CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp);
 
@@ -2718,6 +2718,135 @@ static void test_space(void)
     CHECK(m2.travel > m1.travel && m1.mood == SPACE_CALM);
 }
 
+/* Walls/feature: wall tiers. The tier follows the wave number (or the
+ * wave's own choice), each tier builds its walls and rules, and the World
+ * uses them: one-way walls let the player's shots through but still stop
+ * the invaders', Aegis walls stop the Warden's laser, blast holes shrink,
+ * a better tier is announced, and broken cells turn into debris. */
+static void test_wall_tiers(void)
+{
+    /* The automatic tier by wave number. */
+    CHECK(wall_tier_for_wave(1) == WALL_GRID && wall_tier_for_wave(5) == WALL_GRID);
+    CHECK(wall_tier_for_wave(6) == WALL_REINFORCED && wall_tier_for_wave(11) == WALL_REINFORCED);
+    CHECK(wall_tier_for_wave(12) == WALL_PHASE && wall_tier_for_wave(17) == WALL_PHASE);
+    CHECK(wall_tier_for_wave(18) == WALL_AEGIS && wall_tier_for_wave(60) == WALL_AEGIS);
+    CHECK(wall_tier_from_key("phase") == WALL_PHASE && wall_tier_from_key("bogus") == WALL_TIER_COUNT);
+
+    /* Every tier builds its walls inside the screen, tougher tiers have
+     * tougher cells, and no tier is weaker in any rule than the one before. */
+    static Barriers b;
+    for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
+        const WallTierInfo *info = wall_tier_info((WallTier)t);
+        barriers_reset(&b, WORLD_BARRIER_Y, 2, (WallTier)t);
+        CHECK(b.tier == (WallTier)t && b.wall_count == info->walls && b.wall_count <= BARRIER_MAX_WALLS);
+        CHECK(b.max_hp == 2 + info->hp_bonus);
+        CHECK(barriers_alive_count(&b) > 40 * b.wall_count);
+        for (int w = 0; w < b.wall_count; w++) {
+            float left = b.origin_x[w], right = b.origin_x[w] + (float)(b.cols[w] - 1) * BARRIER_STEP_X;
+            CHECK(left > 0.0f && right < (float)GAME_WIDTH);
+            if (w > 0) CHECK(left > b.origin_x[w - 1] + (float)(b.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);   /* gaps to hide in */
+        }
+        if (t > WALL_GRID) {
+            const WallTierInfo *prev = wall_tier_info((WallTier)(t - 1));
+            CHECK(info->hp_bonus >= prev->hp_bonus && info->blast_scale <= prev->blast_scale);
+            CHECK(info->march_scale <= prev->march_scale && (info->one_way || !prev->one_way));
+        }
+    }
+
+    /* A shot from below damages the LOWEST cell it touches, one from above
+     * the highest (it reached that one first). Column 7 of the Grid's first
+     * wall is solid from row 0 to row 3. */
+    barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_GRID);
+    const BarrierSegment *top = &b.segments[0][0 * BARRIER_MAX_COLS + 7];
+    const BarrierSegment *low = &b.segments[0][3 * BARRIER_MAX_COLS + 7];
+    Vec2 tall = vec2(BULLET_HIT_W, (b.bottom - b.top) * 2.0f);   /* covers the whole column */
+    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, true) == low);
+    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, false) == top);
+    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 1, true) == low && low->hp == 1);
+    CHECK(barriers_hit_box(&b, vec2(10.0f, WORLD_BARRIER_Y), tall, 1, true) == NULL);   /* nothing at the screen edge */
+
+    /* Blast holes: the same bomb takes fewer cells out of Aegis than Grid. */
+    /* Both centred on row 2, column 6, inside rows 1-3 and columns 2-11,
+     * which are solid in both shapes, so only the tier's blast_scale differs. */
+    barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_GRID);
+    int grid_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 14.0f);
+    CHECK(b.broken_count == grid_hole);   /* every broken cell is listed for debris */
+    barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_AEGIS);
+    int aegis_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 14.0f);
+    CHECK(grid_hole > 0 && aegis_hole > 0 && aegis_hole < grid_hole);
+
+    /* Laser floor: on an Aegis wall it's the wall's top, in a gap the ground. */
+    float mid = b.segments[1][2 * BARRIER_MAX_COLS + 10].pos.x;
+    CHECK(barriers_top_at(&b, mid, 10.0f, WORLD_GROUND_Y) <= b.top + 1.0f);
+    CHECK(barriers_top_at(&b, 5.0f, 10.0f, WORLD_GROUND_Y) == WORLD_GROUND_Y);
+
+    /* One-way walls in play: under a Phase wall, the player's shot passes up
+     * through it (no hit, no damage), while an invader's shot is stopped. */
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 21, DIFFICULTY_NORMAL);
+    skip_intro(&w, &in);
+    barriers_reset(&w.barriers, WORLD_BARRIER_Y, 2, WALL_PHASE);
+    w.enemy_fire_timer = 1000.0f;
+    w.dive_timer = 1000.0f;
+    bullet_pool_clear(&w.enemy_bullets);
+    const BarrierSegment *phase_cell = &w.barriers.segments[1][3 * BARRIER_MAX_COLS + 5];
+    CHECK(phase_cell->hp > 0);
+    w.player.pos.x = w.player.prev_pos.x = phase_cell->pos.x;
+    int cells = barriers_alive_count(&w.barriers);
+    bool own_hit = false, passed = false;
+    for (int t = 0; t < GAME_TICK_RATE && !passed; t++) {
+        fake_input(&in, t == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        own_hit = own_hit || saw_event(&w, EVT_BARRIER_HIT, 0);
+        for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+            const Bullet *s = &w.player_bullets.items[i];
+            if (s->alive && s->pos.y < w.barriers.top - 20.0f) passed = true;
+        }
+    }
+    CHECK(passed && !own_hit);
+    CHECK(barriers_alive_count(&w.barriers) == cells);
+    bullet_pool_clear(&w.player_bullets);   /* or our own shot, still climbing in the same lane, meets it */
+    bullet_spawn(&w.enemy_bullets, vec2(phase_cell->pos.x, w.barriers.top - 60.0f), vec2(0.0f, 600.0f));
+    bool blocked = false;
+    for (int t = 0; t < GAME_TICK_RATE && !blocked; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        blocked = saw_event(&w, EVT_BARRIER_HIT, 1);
+    }
+    CHECK(blocked);
+
+    /* Debris: cells broken this tick become particles on the next, and the
+     * list empties. */
+    int particles = particles_alive(&w.particles);
+    int removed = barriers_erase_circle(&w.barriers, phase_cell->pos, 25.0f);
+    CHECK(removed > 0 && w.barriers.broken_count == removed);
+    fake_input(&in, false, 0.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(w.barriers.broken_count == 0);
+    CHECK(particles_alive(&w.particles) > particles);
+
+    /* The tier rises with the waves, and the wave that brings a better one
+     * announces it (once). Classic wave 6 is the first Reinforced wave. */
+    start_game(&w, 22, DIFFICULTY_NORMAL);
+    CHECK(w.barriers.tier == WALL_GRID && w.walls_upgraded == WALL_AUTO);   /* the first walls aren't news */
+    bool announced = false;
+    while (w.wave < 6) {
+        world_cheat_skip_wave(&w);
+        if (w.wave < 6) CHECK(w.walls_upgraded == WALL_AUTO);
+        announced = announced || saw_event(&w, EVT_WALLS_UPGRADED, WALL_REINFORCED);
+    }
+    CHECK(w.barriers.tier == WALL_REINFORCED && w.walls_upgraded == WALL_REINFORCED && announced);
+    world_cheat_skip_wave(&w);
+    CHECK(w.barriers.tier == WALL_REINFORCED && w.walls_upgraded == WALL_AUTO);
+
+    /* A Classic wave can choose its walls. */
+    static WaveSet set;
+    CHECK(wave_set_parse(&set, "[wave 1]\nrow = RRRR\nwalls = aegis\n[wave 2]\nrow = HHHH\n"));
+    CHECK(set.waves[0].walls == WALL_AEGIS && set.waves[1].walls == WALL_AUTO);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -2749,6 +2878,7 @@ int main(void)
     test_cheats();
     test_hazards();
     test_barriers();
+    test_wall_tiers();
     test_boss();
     test_progression();
     test_walls_on_restart();

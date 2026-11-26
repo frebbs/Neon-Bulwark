@@ -183,8 +183,8 @@ static void draw_wave_event_ground(const World *w, Renderer *r)
     if (flare_coming) {
         /* Each living segment casts a column of shade down to the ground. */
         const Color shade = { 0.3f, 0.8f, 1.0f, 0.07f };
-        for (int b = 0; b < BARRIER_COUNT; b++) {
-            for (int s = 0; s < BARRIER_SEGMENTS; s++) {
+        for (int b = 0; b < w->barriers.wall_count; b++) {
+            for (int s = 0; s < BARRIER_CELLS; s++) {
                 const BarrierSegment *seg = &w->barriers.segments[b][s];
                 if (seg->hp <= 0) continue;
                 float top = seg->pos.y + BARRIER_SEG_H * 0.5f;
@@ -285,7 +285,9 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
         [BOSS_WARDEN] = ART_BOSS, [BOSS_HIVE] = ART_BOSS_HIVE, [BOSS_PRISM] = ART_BOSS_PRISM,
         [BOSS_HELIX] = ART_BOSS_HELIX, [BOSS_STINGER] = ART_BOSS_STINGER, [BOSS_BASTION] = ART_BOSS_BASTION,
     };
-    boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
+    /* The Warden's laser ends on an Aegis wall (laser_floor), the Prism's beam at beam_reach. */
+    boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha,
+              w->boss.type == BOSS_WARDEN ? w->laser_floor : WORLD_GROUND_Y, w->beam_reach);
     /* M12: the boss's damage glows where it burns (the smoke is particles). */
     const Texture *dot = art_dot(art);
     Vec2 spots[4];

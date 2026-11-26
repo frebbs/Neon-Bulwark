@@ -115,6 +115,7 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_SHIP_OVERHEATED]    = "ship_overheated",
     [EVT_WAVE_EVENT_ENDED]   = "wave_event_ended",
     [EVT_BONUS_HIT]          = "bonus_hit",
+    [EVT_WALLS_UPGRADED]     = "walls_upgraded",
 };
 
 const char *event_type_name(EventType type)

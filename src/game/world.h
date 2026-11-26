@@ -108,6 +108,9 @@ typedef struct World {
     Barriers   barriers;         /* the neon walls above the player (rebuilt every wave) */
     Boss       boss;             /* the boss on boss waves (state BOSS_NONE otherwise) */
     float      beam_reach;       /* the Prism's sweeping beam: how far it reaches (stops at walls) */
+    float      laser_floor;      /* walls/feature: where the Warden's laser ends (an Aegis wall or the ground) */
+    WallTier   wall_tier_best;   /* the best wall tier built this game (WALL_AUTO before the first wave) */
+    WallTier   walls_upgraded;   /* this wave brought a better tier (the intro banner names it); WALL_AUTO = no */
     Pickups    pickups;          /* falling power-up capsules (M9) */
     Rng        rng;              /* gameplay randomness */
     Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never

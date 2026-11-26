@@ -25,6 +25,8 @@
  *     event = meteors          <- M11, optional: meteors, emp or flare during the wave
  *     entry = sides            <- M11, optional: how the enemies fly in:
  *                                 sides, top, loop, cross (none = already there)
+ *     walls = phase            <- optional: the wall tier (grid, reinforced,
+ *                                 phase, aegis); without it, by wave number
  *   (a row shorter than the wave's widest is centred under it)
  *     [wave 4]
  *     boss = warden            <- a boss wave instead of a formation: warden,
@@ -43,6 +45,7 @@
 #include "game/mode.h"        /* GameMode: which modes use which waves */
 #include "game/boss.h"        /* BossVariant */
 #include "game/wave_event.h"  /* WaveEventType (M11) */
+#include "game/barrier.h"     /* WallTier (walls/feature) */
 
 typedef enum WaveKind {
     WAVE_FORMATION,
@@ -98,6 +101,7 @@ typedef struct WaveDef {
     float     spread;
     EntryStyle entry;         /* M11: how the enemies fly in (ENTRY_NONE = already in place) */
     WaveEventType event;      /* M11: a meteor shower, EMP or solar flare during the wave (WEVENT_NONE: none) */
+    WallTier  walls;          /* the wall tier; WALL_AUTO (0) = by wave number (wall_tier_for_wave) */
     BossType    boss_type;    /* WAVE_BOSS: which boss */
     BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;

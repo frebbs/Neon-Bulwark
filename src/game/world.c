@@ -212,10 +212,17 @@ static void load_wave_def(World *w)
     }
 }
 
+/* Walls/feature: this wave's wall tier: the one the wave asks for, or
+ * the automatic one for its number (better walls as the waves go on). */
+WallTier world_wall_tier(const World *w)
+{
+    return (w->wave_def.walls != WALL_AUTO) ? w->wave_def.walls : wall_tier_for_wave(w->wave);
+}
+
 /* Fresh walls for the current wave (none on a NO COVER wave). */
 static void reset_walls(World *w)
 {
-    barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w));   /* + TOUGHER WALLS */
+    barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w), world_wall_tier(w));   /* + TOUGHER WALLS */
     if (w->wave_def.modifiers & WAVE_MOD_NO_COVER) {
         memset(&w->barriers, 0, sizeof w->barriers);   /* all-zero Barriers = no walls at all */
     }
@@ -235,6 +242,17 @@ static void start_wave(World *w)
         spawn_formation(w);
     }
     reset_walls(w);   /* fresh walls every wave */
+    /* A better tier than any before in this game: say so (banner + sound).
+     * Not for the first walls of a game, and not on a NO COVER wave (no
+     * walls to show); the tier is then announced on the next wave. */
+    w->walls_upgraded = WALL_AUTO;
+    if (w->barriers.wall_count > 0) {
+        if (w->wall_tier_best != WALL_AUTO && w->barriers.tier > w->wall_tier_best) {
+            w->walls_upgraded = w->barriers.tier;
+            emit(w, EVT_WALLS_UPGRADED, (int)w->barriers.tier, CENTER_X);
+        }
+        if (w->barriers.tier > w->wall_tier_best) w->wall_tier_best = w->barriers.tier;
+    }
     setup_wave_event(w);
     powerups_wave_started(w);
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
@@ -690,7 +708,7 @@ static void update_mines_and_missiles(World *w)
             m->lit  = true;
             m->fuse = MINE_FUSE;
         }
-        bool on_wall   = barriers_hit_box(&w->barriers, m->pos, mine_size, 0) != NULL;
+        bool on_wall   = barriers_hit_box(&w->barriers, m->pos, mine_size, 0, false) != NULL;
         bool on_ground = m->pos.y >= WORLD_GROUND_Y - 10.0f;
         if (on_wall || on_ground || (m->lit && m->fuse <= 0.0f)) {
             explode_mine(w, m);
@@ -700,7 +718,7 @@ static void update_mines_and_missiles(World *w)
     for (int i = 0; i < MISSILE_MAX; i++) {
         Missile *m = &w->hazards.missiles[i];
         if (!m->alive) continue;
-        if (barriers_hit_box(&w->barriers, m->pos, missile_size, 0) != NULL) {
+        if (barriers_hit_box(&w->barriers, m->pos, missile_size, 0, false) != NULL) {
             int removed = barriers_erase_circle(&w->barriers, m->pos, MISSILE_BARRIER_RADIUS);
             particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
             emit(w, EVT_BARRIER_BROKEN, removed, m->pos.x);
@@ -722,7 +740,7 @@ static void update_hazards(World *w, float dt)
         Bomb *b = &w->hazards.bombs[i];
         /* A bomb that hits a barrier blows a chunk out of it and is gone:
          * the wall took the hit, so no ground blast. damage 0 = just test. */
-        if (b->alive && barriers_hit_box(&w->barriers, b->pos, vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE), 0) != NULL) {
+        if (b->alive && barriers_hit_box(&w->barriers, b->pos, vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE), 0, false) != NULL) {
             int removed = barriers_erase_circle(&w->barriers, b->pos, BOMB_BARRIER_RADIUS);
             particles_sparks(&w->particles, b->pos, SPARK_PINK, 14, 0.0f);
             particles_sparks(&w->particles, b->pos, SPARK_GREEN, 10, 0.0f);
@@ -854,7 +872,7 @@ static float beam_reach(World *w)   /* not const: barriers_hit_box takes a non-c
     for (float t = 0.0f; t < max_len; t += 8.0f) {
         Vec2 p = vec2_add(o, vec2_scale(d, t));
         if (p.x < 0.0f || p.x > (float)GAME_WIDTH) return t;
-        if (barriers_hit_box(&w->barriers, p, vec2(8.0f, 8.0f), 0) != NULL) return t;
+        if (barriers_hit_box(&w->barriers, p, vec2(8.0f, 8.0f), 0, false) != NULL) return t;
     }
     return max_len;
 }
@@ -939,8 +957,16 @@ static void update_boss(World *w, float dt, bool attack)
 
     w->beam_reach = boss_beam_deadly(&w->boss) ? beam_reach(w) : 0.0f;
 
-    /* The Warden's beam burns straight through the barriers in its column. */
-    if (boss_laser_deadly(&w->boss)) {
+    /* The Warden's beam burns straight through the barriers in its column,
+     * unless they are Aegis walls (walls/feature): those stop it, and the
+     * beam ends on the highest living cell under it. */
+    w->laser_floor = WORLD_GROUND_Y;
+    if (barriers_info(&w->barriers)->blocks_lasers && (w->boss.laser == LASER_WARNING || w->boss.laser == LASER_FIRING)) {
+        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, BOSS_LASER_WIDTH * 0.25f, WORLD_GROUND_Y);
+        if (boss_laser_deadly(&w->boss) && w->laser_floor < WORLD_GROUND_Y && (w->tick % 4u) == 0u) {
+            particles_sparks(&w->particles, vec2(w->boss.laser_x, w->laser_floor), SPARK_ORANGE, 3, -1.0f);
+        }
+    } else if (boss_laser_deadly(&w->boss)) {
         int removed = barriers_erase_box(&w->barriers, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
                                          vec2(BOSS_LASER_WIDTH, 200.0f));
         if (removed > 0) {
@@ -959,7 +985,9 @@ static bool collide_boss_laser(World *w)
         return false;
     }
     if (boss_laser_deadly(&w->boss)) {
-        return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (BOSS_LASER_WIDTH + PLAYER_HIT_W) * 0.5f;
+        /* Below an Aegis wall that stops the beam (laser_floor), the ship is safe. */
+        return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (BOSS_LASER_WIDTH + PLAYER_HIT_W) * 0.5f &&
+               w->player.pos.y - PLAYER_HIT_H * 0.5f < w->laser_floor;
     }
     if (boss_beam_deadly(&w->boss)) {
         /* Project the ship onto the beam's line: 'along' is how far down the
@@ -1065,17 +1093,37 @@ static void crash_enemy(World *w, Enemy *e, Vec2 pos)
     }
 }
 
+/* Walls/feature: every wall cell destroyed since the last tick breaks up
+ * into falling glowing chips in the tier's colour. The Barriers only keep
+ * a list of where (broken[]); turning that into particles is the World's
+ * job, because the particle system lives here. Two chips a cell, fewer
+ * when a lot broke at once (a march or a big blast) to spare the pool. */
+static void wall_debris(World *w)
+{
+    Barriers *b = &w->barriers;
+    const Color color = barriers_info(b)->color;
+    int chips = (b->broken_count > 40) ? 1 : 2;
+    for (int i = 0; i < b->broken_count; i++) {
+        particles_debris(&w->particles, b->broken[i], color, chips);
+    }
+    b->broken_count = 0;
+}
+
 /* Invaders erase the barrier segments they touch. The formation marching
  * down (and a Diver flying back to its slot) simply wipes them out and
  * carries on. A DIVING Diver or a Splitling crashes into the wall instead
  * (crash_enemy), so the walls really do protect the player. */
 static void erase_barriers_under_enemies(World *w)
 {
+    const float march_scale = barriers_info(&w->barriers)->march_scale;   /* Aegis walls hold up better */
     for (int k = 0; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive) continue;
         Vec2 pos = formation_enemy_pos(&w->formation, e);
-        int removed = barriers_erase_box(&w->barriers, pos, enemy_hit_size(e->type));
+        bool flying = (e->state == ENEMY_DIVING || e->state == ENEMY_FREE);
+        Vec2 box = enemy_hit_size(e->type);
+        if (!flying) box = vec2_scale(box, march_scale);
+        int removed = barriers_erase_box(&w->barriers, pos, box);
         if (removed == 0) continue;
         particles_sparks(&w->particles, pos, SPARK_GREEN, 4 * removed, 0.0f);
         emit(w, EVT_BARRIER_BROKEN, removed, pos.x);
@@ -1116,8 +1164,11 @@ static void collide_player_bullets(World *w)
         }
         if (!b->alive) continue;
 
-        /* Barriers stop the player's shots too (one shot, one segment hit). */
-        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1);
+        /* Barriers stop the player's shots too (one shot, one cell hit),
+         * except one-way walls (Phase and Aegis tiers): shots pass up
+         * through those, so cover becomes somewhere to fight from. */
+        const BarrierSegment *seg = barriers_info(&w->barriers)->one_way ? NULL
+                                  : barriers_hit_box(&w->barriers, b->pos, bullet_size, 1, true);
         if (seg != NULL) {
             barrier_hit_effects(w, seg, 0);
             b->alive = false;
@@ -1224,16 +1275,18 @@ static void collide_player_bullets(World *w)
 /* Returns true if the player was hit this tick. */
 static bool collide_enemy_bullets(World *w)
 {
-    if (w->player.invuln_timer > 0.0f) {
-        return false;
-    }
+    /* The walls and the ground stop enemy shots even while the ship is
+     * blinking (invulnerable); only the hit on the ship is skipped then.
+     * (Walls/feature: before, the early return here let shots fly through
+     * the walls for the 2 s after every respawn.) */
+    const bool vulnerable = w->player.invuln_timer <= 0.0f;
     const Vec2 bullet_size = vec2(BULLET_HIT_W, BULLET_HIT_H);
     const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
 
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->enemy_bullets.items[i];
         if (!b->alive) continue;
-        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1);
+        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1, false);
         if (seg != NULL) {                  /* the barrier took it */
             barrier_hit_effects(w, seg, 1);
             b->alive = false;
@@ -1245,7 +1298,7 @@ static bool collide_enemy_bullets(World *w)
             b->alive = false;
             continue;
         }
-        if (aabb_overlap(b->pos, bullet_size, w->player.pos, player_size)) {
+        if (vulnerable && aabb_overlap(b->pos, bullet_size, w->player.pos, player_size)) {
             b->alive = false;
             return true;
         }
@@ -1562,6 +1615,7 @@ void world_update(World *w, const Input *input, float dt)
      * below start moving on the NEXT tick, from exactly where they spawned. */
     particles_update(&w->particles, dt);
     barriers_update(&w->barriers, dt);
+    wall_debris(w);   /* cells broken last tick (or by a reset/bonus) break up */
     w->formation.drone_target_x = w->player.pos.x;   /* drones home in on the ship */
 
     switch (w->phase) {
