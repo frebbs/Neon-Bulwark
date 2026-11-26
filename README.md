@@ -127,7 +127,22 @@ seed, model, processing) is in [assets/SOURCES.md](assets/SOURCES.md). Helper sc
 - `tools/process_sprite.py`: neon-on-black image -> trimmed RGBA sprite (alpha from brightness)
 - `tools/gen_music.py` / `tools/make_loop.py`: ACE-Step 1.5 track -> seamless Ogg loop
 - `tools/gen_sfx.py`: Stable Audio Open sound-effect candidates (not used: the synth won)
+- `tools/make_stems.py`: the calm layer of a music loop (the loop without drums, bass at half),
+  split with Demucs, for the adaptive music
 
 If an asset is missing, the game logs it and falls back (vector shapes, no music).
+
+### How it was made
+The sprites, backgrounds and music were generated with AI models (Z-Image-Turbo, ACE-Step 1.5) and
+then selected, processed and edited by hand; the calm music layers were split from the loops with
+Demucs (`htdemucs`); the sound effects are synthesised in code. The code was
+written with an AI coding assistant under the author's direction and review. Details:
+[assets/SOURCES.md](assets/SOURCES.md), [assets/licenses/](assets/licenses/).
+
+## Licence
+- **Code** (source, tests, tools, shaders, data files): [MIT](LICENSE).
+- **Art and music** (`assets/sprites`, `assets/backgrounds`, `assets/music`):
+  [CC BY-NC 4.0](assets/LICENSE): free to share and adapt for non-commercial use, with credit.
+- **Third-party code** (SDL3, stb): see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 Project docs: [CLAUDE.md](CLAUDE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · HANDOVER.md (private, not in this repo) · [TECH_DEBT.md](TECH_DEBT.md)
