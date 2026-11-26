@@ -77,6 +77,34 @@ sprite style prefix turned "nebula" into neon arcade cabinets.
 **Processing:** `magick <generated.png> -depth 8 -resize 1920x1080 assets/backgrounds/nebula.png`
 (plain Lanczos upscale; it's soft and dim, so RealESRGAN wasn't needed). Drawn at 0.65 brightness.
 
+## Wave backgrounds (M10 stage 1, `assets/backgrounds/bg_01..bg_10.png`)
+
+One background per wave (`art_background`): wave 1 = `nebula.png` (above), then `bg_01` ... `bg_10`, round and
+round. Z-Image-Turbo, artkit project `~/projects/neon_invaders_bg` (style prefix "astrophotography style deep space
+image, dark, subtle"), 1280x720, `/usr/bin/python3 ~/ai/artkit.py gen neon_invaders_bg <key> --prompt "<prompt>" --size 1280x720`.
+A first round (`<theme>_a/_b`, 22 images) mostly came out as the same diagonal Milky Way band; the second round
+(`_s` swirls, `_v` veils, `_r` rings) asked for "no milky way, no galaxy band". Picks step round the colour wheel
+(violet -> blue -> teal -> green -> olive -> amber -> ember -> crimson -> plum -> back), so each wave's background is a
+neighbour of the last (no dark-to-light jumps). Rings were skipped (a bright galaxy dot behind the invaders).
+Candidates were compared in git-ignored `review/m10-bg/`.
+
+**Processing:** `~/ai/ComfyUI/.venv/bin/python -I tools/process_background.py <generated.png> assets/backgrounds/bg_NN.png --ref assets/backgrounds/nebula.png`
+(16-bit read via ImageMagick, mean brightness matched to `nebula.png`, highlights soft-kneed at 0.14 towards 0.30,
+chroma moved half way to the reference's saturation, float Lanczos resize to 1920x1080, dithered to 8 bits).
+
+| File | Key | Seed | Prompt |
+|---|---|---|---|
+| `bg_01.png` | `bg_indigo_s` | 2943150730452341779 | wide view of deep space, faint swirling wispy nebula clouds spread across the frame, no milky way, no galaxy band, in deep indigo and dark blue, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_02.png` | `bg_blueteal_v` | 6580314289197002156 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in deep blue and dark teal, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_03.png` | `bg_teal_v` | 6478162877484987764 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark teal and muted cyan, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_04.png` | `bg_emerald_v` | 7705628650213931979 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark emerald green and teal, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_05.png` | `bg_olive_s` | 199306452116368837 | wide view of deep space, faint swirling wispy nebula clouds spread across the frame, no milky way, no galaxy band, in dark olive green and faint muted gold, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_06.png` | `bg_amber_v` | 8950801083813773308 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark amber and dim rust orange, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_07.png` | `bg_ember_v` | 5798739583698611175 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark ember red and deep rust, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_08.png` | `bg_crimson_v` | 6584528404886497202 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark crimson and deep magenta, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_09.png` | `bg_crimson_s` | 3442936027393412110 | wide view of deep space, faint swirling wispy nebula clouds spread across the frame, no milky way, no galaxy band, in dark crimson and deep magenta, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+| `bg_10.png` | `bg_plum_v` | 7988909816966141785 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark plum purple and deep indigo, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
+
 ## Power-up icons and the carrier (M9 stage 5, `assets/sprites/pu_*.png`, `carrier.png`)
 
 Z-Image-Turbo via `/usr/bin/python3 ~/ai/artkit.py gen neon_invaders <key> --prompt "<prompt>"` (artkit project
@@ -133,6 +161,17 @@ style but sounded too happy, so those loops were dropped. Current tags ("dark" r
 **Processing:** `~/ai/ComfyUI/.venv/bin/python -I tools/make_loop.py <flac> assets/music/dark_<bpm>.ogg --bpm <bpm> --start-bar 8 --bars 16`
 (bars 8-24, 1-beat equal-power crossfade of the following beat into the loop start,
 peak normalised to -3 dBFS, Vorbis q5). Source FLACs: `~/ai/ComfyUI/output/audio/neon_<name>_00001.flac`.
+
+### Calm layers (M10 adaptive music): `dark_120_calm.ogg`, `dark_128_calm.ogg`, `dark_136_calm.ogg`
+
+Made from the shipped loops above (not generated: a second ACE-Step run would be a different tune). **Demucs**
+`htdemucs` (4 stems: drums / bass / other / vocals), CPU, in its own environment `~/ai/demucs-venv` (torch CPU,
+demucs 4.1, soundfile; ComfyUI's environment untouched):
+`~/ai/demucs-venv/bin/python -I tools/make_stems.py assets/music/dark_NNN.ogg assets/music/dark_NNN_calm.ogg`.
+The loop is tiled 3x, resampled 48 -> 44.1 kHz for the model, separated, resampled back and the middle copy kept
+(seamless, exactly the same length). Calm = other + vocals + 0.5 x bass (no drums), peak capped at 0.97, Ogg Vorbis.
+Stems add back up to the original within 2.4 % (120), 4.1 % (128), 10.7 % (136) RMS. All three were compared by ear
+(calm, and calm fading into full) and approved.
 
 ## Sound effects: generated candidates (not shipped)
 

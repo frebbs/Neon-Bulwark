@@ -40,6 +40,7 @@ static void achievements_enter(App *app)
 {
     menu_init(&app->achievements_menu, app->achievements.count, 0);
     app->achievements_scroll = 0;
+    app->show_stats = false;
 }
 
 /* Keeps the selected row inside the visible window. */
@@ -67,9 +68,34 @@ static void achievements_update(App *app, float dt)
         return;
     case MENU_EVENT_LEFT:
     case MENU_EVENT_RIGHT:
+        /* M10: left / right switch between ACHIEVEMENTS and STATS. */
+        app->show_stats = !app->show_stats;
+        app_ui_sound(app, SFX_MENU_MOVE);
+        break;
     case MENU_EVENT_NONE:
         break;
     }
+}
+
+/* The STATS page (M10): every lifetime stat, in two columns. */
+static void draw_stats(App *app)
+{
+    Renderer *r = &app->renderer;
+    const float cx = (float)GAME_WIDTH * 0.5f;
+    font_draw_text(r, "STATS", vec2(cx, 70.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "< ACHIEVEMENTS", vec2(cx, 168.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    const int per_column = (STAT_COUNT + 1) / 2;
+    char value[32];
+    for (int i = 0; i < STAT_COUNT; i++) {
+        int   col = i / per_column, row = i % per_column;
+        float left = (col == 0) ? 170.0f : 1010.0f, right = left + 740.0f;
+        float y = 250.0f + (float)row * 70.0f;
+        stats_value_text(&app->stats, (StatId)i, value, sizeof value);
+        font_draw_text(r, stats_label((StatId)i), vec2(left, y), 26.0f, FONT_ALIGN_LEFT, DESC_ON);
+        font_draw_text(r, value, vec2(right, y), 26.0f, FONT_ALIGN_RIGHT, NAME_ON);
+    }
+    font_draw_text(r, "LEFT / RIGHT: ACHIEVEMENTS   ESC: BACK", vec2(cx, 1030.0f), 22.0f,
+                   FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
 /* A small neon triangle pointing up (dir = -1) or down (dir = +1), shown
@@ -134,10 +160,14 @@ static void achievements_draw(App *app, float alpha)
     const float cx = (float)GAME_WIDTH * 0.5f;
 
     world_draw_backdrop(r, &app->art, app->ui_ticks);
+    if (app->show_stats) {
+        draw_stats(app);
+        return;
+    }
 
     font_draw_text(r, "ACHIEVEMENTS", vec2(cx, 70.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
     char text[48];
-    snprintf(text, sizeof text, "%d / %d UNLOCKED", achievements_unlocked_count(a), a->count);
+    snprintf(text, sizeof text, "%d / %d UNLOCKED   STATS >", achievements_unlocked_count(a), a->count);
     font_draw_text(r, text, vec2(cx, 168.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     if (a->count == 0) {
@@ -157,7 +187,7 @@ static void achievements_draw(App *app, float alpha)
         draw_arrow(r, cx, LIST_TOP + (float)VISIBLE_ROWS * ROW_HEIGHT + 4.0f, 1.0f);
     }
 
-    font_draw_text(r, "UP / DOWN: SCROLL   ESC: BACK", vec2(cx, 1030.0f), 22.0f,
+    font_draw_text(r, "UP / DOWN: SCROLL   LEFT / RIGHT: STATS   ESC: BACK", vec2(cx, 1030.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 

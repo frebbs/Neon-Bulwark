@@ -254,7 +254,8 @@ static void draw_shield(Renderer *r, const Boss *b, Vec2 core, float k, Color c)
 
 static void draw_core(Renderer *r, const Boss *b, Vec2 cp, float radius)
 {
-    Color cc = (b->flash > 0.0f) ? WHITE : CORE_COLORS[SDL_clamp(b->phase, 1, 3)];
+    Color cc = CORE_COLORS[SDL_clamp(b->phase, 1, 3)];
+    if (b->flash > 0.0f) cc = r->style.reduce_flashing ? color_scale(cc, 1.3f) : WHITE;
     float pulse = 1.0f + 0.12f * SDL_sinf(b->time * (3.0f + 2.0f * (float)b->phase));
     enum { CORE_N = 24 };
     Vec2 orb[CORE_N], inner[CORE_N];
@@ -276,14 +277,16 @@ static void draw_warden_laser(const Boss *b, Renderer *r, float top, float groun
     float hw = BOSS_LASER_WIDTH * 0.5f;
     if (b->laser == LASER_WARNING) {
         /* A thin flickering line and a mark on the ground: "it fires HERE". */
-        bool on = ((int)(b->laser_timer * 16.0f) % 2) == 0;
+        bool on = r->style.reduce_flashing || ((int)(b->laser_timer * 16.0f) % 2) == 0;
         Color warn = { 1.0f, 0.15f, 0.2f, on ? 0.9f : 0.4f };
-        neon_line(r, vec2(b->laser_x, top), vec2(b->laser_x, ground_y), 2.0f, warn);
+        if (r->style.colour_aid) warn = color_with_alpha(NEON_AID_DANGER, warn.a);
+        neon_warning_line(r, vec2(b->laser_x, top), vec2(b->laser_x, ground_y), 2.0f, warn);
         neon_line(r, vec2(b->laser_x - hw, ground_y + 10.0f), vec2(b->laser_x + hw, ground_y + 10.0f), 3.0f, warn);
     } else {
         Color edge = { 2.2f, 0.3f, 0.4f, 1.0f };
         Color fill = { 1.6f, 0.4f, 0.5f, 0.55f };
         Color core = { 2.5f, 2.0f, 2.0f, 1.0f };
+        if (r->style.reduce_flashing) core = color_scale(core, 0.55f);   /* no white-hot centre */
         float mid = (top + ground_y) * 0.5f, h = ground_y - top;
         renderer_rect(r, vec2(b->laser_x, mid), BOSS_LASER_WIDTH, h, fill);
         renderer_rect(r, vec2(b->laser_x, mid), BOSS_LASER_WIDTH * 0.3f, h, core);
@@ -300,9 +303,10 @@ static void draw_prism_beam(const Boss *b, Renderer *r, Vec2 origin, float reach
         /* Where the sweep will start, and an arrow-ish tick showing which way it goes. */
         Vec2 d = aim_dir(b->beam_from);
         float len = (ground_y - origin.y) / SDL_max(d.y, 0.2f);
-        bool on = ((int)(b->laser_timer * 16.0f) % 2) == 0;
+        bool on = r->style.reduce_flashing || ((int)(b->laser_timer * 16.0f) % 2) == 0;
         Color warn = { 0.4f, 1.0f, 1.2f, on ? 0.9f : 0.35f };
-        neon_line(r, origin, vec2_add(origin, vec2_scale(d, len)), 2.0f, warn);
+        if (r->style.colour_aid) warn = color_with_alpha(NEON_AID_DANGER, warn.a);
+        neon_warning_line(r, origin, vec2_add(origin, vec2_scale(d, len)), 2.0f, warn);
         Vec2 d2 = aim_dir(b->beam_from + (b->beam_to - b->beam_from) * 0.12f);
         neon_line(r, origin, vec2_add(origin, vec2_scale(d2, len * 0.5f)), 1.5f, faint(warn, 0.6f));
         return;
@@ -311,6 +315,7 @@ static void draw_prism_beam(const Boss *b, Renderer *r, Vec2 origin, float reach
     Vec2 end = vec2_add(origin, vec2_scale(d, reach));
     Color fill = { 0.6f, 1.6f, 1.8f, 0.6f };
     Color core = { 2.0f, 2.5f, 2.5f, 1.0f };
+    if (r->style.reduce_flashing) core = color_scale(core, 0.55f);
     renderer_line(r, origin, end, BOSS_BEAM_WIDTH, fill);
     renderer_line(r, origin, end, BOSS_BEAM_WIDTH * 0.3f, core);
     renderer_glow(r, end, 40.0f, (Color){ 0.6f, 1.6f, 1.8f, 0.7f });   /* where it hits */
@@ -328,7 +333,8 @@ void boss_draw(const Boss *b, Renderer *r, const Texture *hull_sprite, float alp
     Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
 
     /* Dying: the whole ship flickers as it breaks up. */
-    if (b->state == BOSS_DYING && ((int)(b->death_timer * 20.0f) % 2) == 0) {
+    /* (Reduce flashing: no flicker, the explosions around it are enough.) */
+    if (b->state == BOSS_DYING && !r->style.reduce_flashing && ((int)(b->death_timer * 20.0f) % 2) == 0) {
         return;
     }
 
@@ -357,7 +363,8 @@ void boss_draw(const Boss *b, Renderer *r, const Texture *hull_sprite, float alp
 
     for (int i = 0; i < t->part_count; i++) {
         bool alive = b->turret_hp[i] > 0;
-        Color c = !alive ? DEAD_COLOR : (b->turret_flash[i] > 0.0f ? WHITE : t->part_color);
+        Color c = !alive ? DEAD_COLOR : t->part_color;
+        if (alive && b->turret_flash[i] > 0.0f) c = r->style.reduce_flashing ? color_scale(c, 1.3f) : WHITE;
         draw_part(r, t->part_kind, vec2_add(p, t->part_offset[i]), t->scale, b->turret_aim[i], c, alive, b->time);
     }
 

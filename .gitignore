@@ -4,5 +4,7 @@ build/
 *.o
 compile_commands.json
 REVIEW.md
+# Legal review notes (private; not for the repo)
+LEGAL.md
 # Asset candidates waiting to be picked (cleared after approval)
 review/

@@ -78,6 +78,25 @@ void bullet_pool_update(BulletPool *pool, float dt)
     }
 }
 
+void bullet_pool_draw_arrows(const BulletPool *pool, Renderer *r, float alpha, Color color)
+{
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        const Bullet *b = &pool->items[i];
+        if (!b->alive) continue;
+        float speed = vec2_length(b->vel);
+        if (speed <= 0.0f) continue;
+        Vec2 p    = vec2_lerp(b->prev_pos, b->pos, alpha);
+        Vec2 dir  = vec2_scale(b->vel, 1.0f / speed);   /* unit vector along the flight */
+        Vec2 side = vec2(-dir.y, dir.x);                /* at right angles to it */
+        Vec2 tip  = vec2_add(p, vec2_scale(dir, 14.0f));
+        Vec2 back = vec2_sub(tip, vec2_scale(dir, 12.0f));
+        /* The shaft, then two barbs: an arrowhead pointing where it flies. */
+        renderer_line(r, vec2_sub(p, vec2_scale(dir, 14.0f)), tip, 4.0f, color);
+        renderer_line(r, tip, vec2_add(back, vec2_scale(side, 8.0f)), 3.0f, color);
+        renderer_line(r, tip, vec2_sub(back, vec2_scale(side, 8.0f)), 3.0f, color);
+    }
+}
+
 void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color color)
 {
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {

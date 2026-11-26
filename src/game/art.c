@@ -38,6 +38,16 @@ static const char *const ART_PATHS[ART_COUNT] = {
     [ART_PU_MEDAL]  = "assets/sprites/pu_medal.png",
     [ART_CARRIER]   = "assets/sprites/carrier.png",
     [ART_NEBULA] = "assets/backgrounds/nebula.png",
+    [ART_BG_1]  = "assets/backgrounds/bg_01.png",
+    [ART_BG_2]  = "assets/backgrounds/bg_02.png",
+    [ART_BG_3]  = "assets/backgrounds/bg_03.png",
+    [ART_BG_4]  = "assets/backgrounds/bg_04.png",
+    [ART_BG_5]  = "assets/backgrounds/bg_05.png",
+    [ART_BG_6]  = "assets/backgrounds/bg_06.png",
+    [ART_BG_7]  = "assets/backgrounds/bg_07.png",
+    [ART_BG_8]  = "assets/backgrounds/bg_08.png",
+    [ART_BG_9]  = "assets/backgrounds/bg_09.png",
+    [ART_BG_10] = "assets/backgrounds/bg_10.png",
 };
 
 void art_load(Art *art, SDL_GPUDevice *gpu)
@@ -60,12 +70,19 @@ void art_release(Art *art, SDL_GPUDevice *gpu)
     }
 }
 
+ArtId art_background(int wave)
+{
+    int index = (SDL_max(wave, 1) - 1) % ART_BACKGROUND_COUNT;
+    return (ArtId)(ART_NEBULA + index);
+}
+
 const Texture *art_get(const Art *art, ArtId id)
 {
     if (art == NULL || id < 0 || id >= ART_COUNT) {
         return NULL;   /* ART_COUNT is used to mean "no image for this" */
     }
-    bool enabled = (id == ART_NEBULA) ? art->background_enabled : art->sprites_enabled;
+    bool background = (id >= ART_NEBULA && id < ART_NEBULA + ART_BACKGROUND_COUNT);
+    bool enabled = background ? art->background_enabled : art->sprites_enabled;
     const Texture *t = &art->textures[id];   /* address of the array element */
     return (enabled && t->gpu_texture != NULL) ? t : NULL;
 }

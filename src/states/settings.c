@@ -12,8 +12,8 @@
 #include "render/font.h"
 
 enum {
-    ITEM_GRAPHICS, ITEM_BACKGROUND, ITEM_BLOOM, ITEM_CRT, ITEM_SHAKE,
-    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_BACK, ITEM_COUNT
+    ITEM_GRAPHICS, ITEM_BACKGROUND, ITEM_BLOOM, ITEM_CRT,
+    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_ACCESS, ITEM_CONTROLS, ITEM_BACK, ITEM_COUNT
 };
 
 static const Color HEADING    = { 1.0f, 0.25f, 0.8f, 1.0f };
@@ -41,10 +41,6 @@ static void change(App *app, int item, int delta)
     case ITEM_BLOOM:      s->bloom      = !s->bloom;      break;
     case ITEM_CRT:        s->crt        = !s->crt;        break;
     case ITEM_FULLSCREEN: s->fullscreen = !s->fullscreen; break;
-    case ITEM_SHAKE:
-        if (delta == 0) s->shake = (s->shake + 1) % (SAVE_SHAKE_STEPS + 1);
-        else            step(&s->shake, delta, SAVE_SHAKE_STEPS);
-        break;
     case ITEM_MASTER_VOLUME:
         if (delta == 0) s->master_volume = (s->master_volume + 1) % (SAVE_VOLUME_STEPS + 1);
         else            step(&s->master_volume, delta, SAVE_VOLUME_STEPS);
@@ -85,6 +81,16 @@ static void settings_update(App *app, float dt)
             leave(app);
             return;
         }
+        if (m->selected == ITEM_ACCESS) {
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_ACCESS);
+            return;
+        }
+        if (m->selected == ITEM_CONTROLS) {
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_CONTROLS);
+            return;
+        }
         change(app, m->selected, 0);
         break;
     case MENU_EVENT_BACK:
@@ -117,12 +123,15 @@ static void settings_draw(App *app, float alpha)
         [ITEM_BACKGROUND]    = { "BACKGROUND",    on_off(s->background), 0, 0 },
         [ITEM_BLOOM]         = { "GLOW",          on_off(s->bloom), 0, 0 },
         [ITEM_CRT]           = { "CRT EFFECT",    on_off(s->crt), 0, 0 },
-        [ITEM_SHAKE]         = { "SCREEN SHAKE",  NULL, s->shake, SAVE_SHAKE_STEPS },
         [ITEM_MASTER_VOLUME] = { "VOLUME",        NULL, s->master_volume, SAVE_VOLUME_STEPS },
         [ITEM_MUSIC_VOLUME]  = { "MUSIC",         NULL, s->music_volume, SAVE_VOLUME_STEPS },
         [ITEM_FULLSCREEN]    = { "FULLSCREEN",    on_off(s->fullscreen), 0, 0 },
+        [ITEM_ACCESS]        = { "ACCESSIBILITY", NULL, 0, 0 },
+        [ITEM_CONTROLS]      = { "CONTROLS",      NULL, 0, 0 },
         [ITEM_BACK]          = { "BACK",          NULL, 0, 0 },
     };
+    /* 10 rows of 74 units (M10 added ACCESSIBILITY and moved SCREEN SHAKE
+     * there): the last row ends near 960, clear of the hint line. */
     menu_draw(&app->settings_menu, r, items, 260.0f, 900.0f, app->ui_time);
 
     font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,

@@ -9,6 +9,7 @@
  *     sprites = 1
  *     music_volume = 5
  *     hiscore_normal = 12340
+ *     key_fire_1 = 44          (M10: a key binding, as an SDL scancode)
  *
  * A text format is easy to read and fix by hand, and tolerant: unknown keys
  * are ignored, missing keys keep their default, and out-of-range numbers are
@@ -23,6 +24,7 @@
 #include <stddef.h>   /* size_t */
 #include "game/difficulty.h"
 #include "game/mode.h"
+#include "input/input.h"   /* Action, INPUT_KEYS_PER_ACTION: for the key bindings */
 
 /* Player-adjustable settings. Plain ints and bools: the App turns them
  * into renderer/audio/world values (see app_apply_settings). */
@@ -37,12 +39,29 @@ typedef struct Settings {
     int  shake;           /* screen shake, 0..SAVE_SHAKE_STEPS (0 = off)  */
     int  master_volume;   /* 0..SAVE_VOLUME_STEPS */
     int  music_volume;    /* 0..SAVE_VOLUME_STEPS */
+    /* Accessibility (M10 stage 5). */
+    bool reduce_flashing; /* softer flashes, no fast blinking */
+    bool colour_aid;      /* enemy shots and danger marks by shape, not hue */
+    int  game_speed;      /* 0..SAVE_SPEED_STEPS-1: 100 / 85 / 70 % (see save_speed_percent) */
+    bool autofire;        /* FIRE is held for you while playing */
+    bool hud_large;       /* bigger in-game HUD text */
+    /* Keyboard bindings (M10): SDL scancodes, keys[action][slot], 0 = empty.
+     * Only the rebindable actions (input_action_rebindable) are saved. */
+    int  keys[ACTION_COUNT][INPUT_KEYS_PER_ACTION];
+    /* Gamepad bindings (M10): an SDL gamepad button, INPUT_PAD_LT / _RT, or
+     * INPUT_PAD_NONE (-1). Saved as "pad_<name>_<slot> = N". */
+    int  pads[ACTION_COUNT][INPUT_KEYS_PER_ACTION];
 } Settings;
 
 enum {
     SAVE_SHAKE_STEPS  = 4,    /* shake in quarters: 0, 25, 50, 75, 100 % */
     SAVE_VOLUME_STEPS = 10,
+    SAVE_SPEED_STEPS  = 3,    /* game speed: 100, 85, 70 % */
 };
+
+/* The game speed setting 'step' (0..SAVE_SPEED_STEPS-1) as a percentage:
+ * 100, 85 or 70. Out-of-range steps are clamped. */
+int save_speed_percent(int step);
 
 typedef struct SaveData {
     Settings settings;

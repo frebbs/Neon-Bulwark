@@ -58,14 +58,15 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
     const Texture *tex = art_get(art, ART_CARRIER);
     if (tex != NULL) {
         float w = 160.0f, h = w * (float)tex->height / (float)tex->width;
-        float glow = c->flash > 0.0f ? 3.0f : 1.4f + 0.15f * SDL_sinf(c->anim * 6.0f);
+        float hit  = r->style.reduce_flashing ? 1.9f : 3.0f;   /* softer with reduce flashing */
+        float glow = c->flash > 0.0f ? hit : 1.4f + 0.15f * SDL_sinf(c->anim * 6.0f);
         renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ glow, glow, glow, 1.0f });
         return;
     }
 
     const Color gold  = { 1.0f, 0.78f, 0.3f, 1.0f };
     const Color white = { 1.2f, 1.2f, 1.2f, 1.0f };
-    Color hull = c->flash > 0.0f ? white : gold;
+    Color hull = (c->flash > 0.0f && !r->style.reduce_flashing) ? white : gold;
 
     /* An original long hull: a flat hexagon with a raised bridge on top and
      * a glowing cargo bay underneath (where the capsule waits). Points are

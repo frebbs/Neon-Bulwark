@@ -33,6 +33,13 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 
+Keys and gamepad buttons for moving, firing, the special slots and pause can be changed in
+**Settings > Controls** (DEVICE switches between keyboard and gamepad; two per action; one used
+elsewhere moves over; Backspace / the pad's Back empties a slot; the triggers LT / RT can be bound
+too). The menu keys (arrows, Enter, Esc) and the pad's B, Start and Guide always work.
+**Stats:** the achievements screen has a second page (left / right) with lifetime statistics. **How to play** on the
+title screen explains enemies, power-ups, specials, bonuses and bosses.
+
 **Developer cheats (Debug builds only)**, for testing later waves. Release builds don't contain
 them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 
@@ -46,6 +53,14 @@ even points scored before the cheat was switched on. Nothing that happens after 
 switched on counts towards achievements; achievements earned before it are kept.
 
 The game opens on the title screen (start, mode, difficulty, settings, achievements, quit).
+Leave the title alone for 25 seconds and the game plays a **demo** by itself; press any key or
+button to get back.
+
+**Settings > Accessibility:** REDUCE FLASHING (softer hit flashes and explosions, no fast
+blinking), COLOUR AID (enemy shots become yellow arrows, bombs and danger marks get stripes and
+crosses, beam warnings are dashed, so nothing depends on colour alone), GAME SPEED (100 / 85 /
+70 %; a slowed game shows "NO HI SCORE" and its score isn't saved as a hi-score, achievements still
+count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large) and SCREEN SHAKE.
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
@@ -78,6 +93,11 @@ On a multi-monitor desktop the game opens where the desktop puts it (on KDE, the
 the mouse). To pick one, set `NEON_DISPLAY` to a monitor number (the game logs the list at
 start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_invaders` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
 also goes to that monitor.
+
+### Benchmark
+`NEON_BENCH=1 ./build/neon_invaders` runs about 2 minutes fullscreen with vsync off, playing 9
+scenes by itself, prints a frame-time report (lines starting with `BENCH`) and quits. Use a Release
+build for real numbers (`-DCMAKE_BUILD_TYPE=Release`); Debug adds the sanitizers' overhead.
 
 ## Achievements
 

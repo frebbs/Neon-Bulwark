@@ -128,6 +128,12 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
              * square DOT, which showed as a hard white box, worst during the
              * hit-stop freeze when it stayed full size for 8 ticks. */
             float radius = p->size * 0.5f * (1.0f + 0.5f * t);
+            if (r->style.reduce_flashing) {
+                /* Accessibility: a dimmer, smaller glow instead of a
+                 * white-hot burst (the sparks and rings still show the hit). */
+                radius *= 0.7f;
+                c = color_scale(c, 0.3f);
+            }
             renderer_glow(r, pos, radius, c);
             break;
         }

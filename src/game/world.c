@@ -84,7 +84,7 @@ static GameEvent make_event(const World *w, EventType type, int value, float x)
         .lives      = w->lives,
         .score      = w->score,
         .difficulty = (int)w->difficulty,
-        .cheated    = w->cheated,
+        .cheated    = w->cheated || w->demo,   /* a demo's events never count either */
     };
 }
 
@@ -253,6 +253,7 @@ static void start_new_game(World *w)
     powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
+    w->assisted = w->speed_percent < 100;   /* "play again" at a slow speed is assisted from the start */
     player_init(&w->player);
     powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
@@ -265,7 +266,7 @@ static void add_score(World *w, int points)
 {
     int scaled = (int)((float)points * profile(w)->score_multiplier + 0.5f);
     w->score += scaled;
-    if (w->score > w->hi_score && !w->cheated) {   /* cheated scores never become the hi-score */
+    if (w->score > w->hi_score && world_hiscore_counts(w)) {   /* cheated or slowed scores never become the hi-score */
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
@@ -317,7 +318,29 @@ void world_start(World *w, const GameSetup *setup)
      * "game started" and "wave 1" events are emitted, and each event copies
      * w->cheated at that moment. Set afterwards, they'd say "not cheated". */
     w->cheat_infinite_lives = setup->infinite_lives;
+    w->speed_percent = (setup->speed_percent > 0) ? setup->speed_percent : 100;
+    w->demo          = setup->demo;
     start_new_game(w);
+}
+
+void world_set_speed(World *w, int percent)
+{
+    w->speed_percent = SDL_clamp(percent, 1, 100);
+    if (w->speed_percent < 100) {
+        w->assisted = true;   /* sticky until the next new game */
+    }
+}
+
+bool world_hiscore_counts(const World *w)
+{
+    return !w->cheated && !w->assisted && !w->demo;
+}
+
+void world_apply_autofire(const World *w, Input *input)
+{
+    if (w->phase != PHASE_PLAYING) return;
+    input->down[ACTION_FIRE]    = true;
+    input->pressed[ACTION_FIRE] = true;   /* the basic gun fires per PRESS: one every tick it's ready */
 }
 
 /* ---------------------------------------------------------------------------
@@ -1127,6 +1150,40 @@ void world_cheat_skip_wave(World *w)
     if (was_dead) {
         powerups_on_respawn(w);   /* the phase is WAVE_INTRO now: deferred extra life, if any */
     }
+}
+
+/* ---------------------------------------------------------------------------
+ * Adaptive music (M10)
+ * --------------------------------------------------------------------------- */
+
+float world_music_intensity(const World *w)
+{
+    switch (w->phase) {
+    case PHASE_GAME_OVER:   return 0.0f;    /* the calm layer under the banner */
+    case PHASE_UPGRADE:     return 0.15f;   /* a breather while choosing */
+    case PHASE_WAVE_INTRO:  return 0.3f;
+    case PHASE_PLAYER_DEAD: return 0.3f;
+    case PHASE_PLAYING:     break;
+    }
+    /* A boss: from 0.6 in phase 1 to full in phase 3. */
+    if (boss_active(&w->boss)) {
+        return SDL_min(0.4f + 0.2f * (float)w->boss.phase, 1.0f);
+    }
+    /* A formation: the strongest of three dangers... */
+    float low = 0.0f;   /* how far down the invaders are: 0 at the top third, 1 at the ship */
+    if (w->formation.alive_count > 0) {
+        float lowest = formation_lowest_y(&w->formation);
+        low = clampf((lowest - 420.0f) / (w->player.pos.y - 420.0f), 0.0f, 1.0f);
+    }
+    float shots = clampf((float)bullet_pool_count(&w->enemy_bullets) / 10.0f, 0.0f, 1.0f);
+    float left  = 0.0f;   /* the last few enemies of the grid speed up: so does the music */
+    if (w->formation.grid_count > 0) {
+        left = 1.0f - clampf((float)w->formation.alive_count / ((float)w->formation.grid_count * 0.3f), 0.0f, 1.0f);
+    }
+    float danger = SDL_max(low, SDL_max(shots, left));
+    /* ...on top of a base, plus a push on the last life. */
+    float level = 0.35f + 0.65f * danger + (w->lives == 1 ? 0.2f : 0.0f);
+    return clampf(level, 0.0f, 1.0f);
 }
 
 /* ---------------------------------------------------------------------------

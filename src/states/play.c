@@ -56,9 +56,28 @@ static void play_update(App *app, float dt)
     }
 #endif
 
-    world_update(&app->world, &app->input, dt);
+    /* Accessibility (M10 stage 5). The speed setting can change in the pause
+     * menu's settings, so the World hears it every tick (to mark the run). */
+    world_set_speed(&app->world, save_speed_percent(app->save.settings.game_speed));
+    /* Auto-fire works on a COPY of the input, so the real Input (used by the
+     * menus) never sees the fake presses. Copying the struct also copies its
+     * gamepad pointers; that's fine, the copy only borrows them for this tick
+     * and nothing ever closes a gamepad through it. */
+    Input input = app->input;
+    if (app->save.settings.autofire) {
+        world_apply_autofire(&app->world, &input);
+    }
+    world_update(&app->world, &input, dt);
     app_dispatch_events(app);
     play_music_for_world(app);
+    /* Adaptive music (M10): calm when things are quiet, full when the
+     * invaders are low, shots fill the air, the last few enemies rush, on
+     * the last life, or in a boss's later phases. */
+    audio_set_music_intensity(&app->audio, world_music_intensity(&app->world));
+    /* Lifetime stats (M10): time actually spent playing (cheated runs don't count). */
+    if (app->world.phase == PHASE_PLAYING && !app->world.cheated) {
+        stats_add_play_time(&app->stats, dt);
+    }
 }
 
 static void play_draw(App *app, float alpha)

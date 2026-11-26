@@ -31,7 +31,9 @@ static bool saves_equal(const SaveData *a, const SaveData *b)
     if (x->difficulty != y->difficulty || x->mode != y->mode || x->sprites != y->sprites ||
         x->background != y->background || x->bloom != y->bloom || x->crt != y->crt ||
         x->fullscreen != y->fullscreen || x->shake != y->shake ||
-        x->master_volume != y->master_volume || x->music_volume != y->music_volume) {
+        x->master_volume != y->master_volume || x->music_volume != y->music_volume ||
+        x->reduce_flashing != y->reduce_flashing || x->colour_aid != y->colour_aid ||
+        x->game_speed != y->game_speed || x->autofire != y->autofire || x->hud_large != y->hud_large) {
         return false;
     }
     for (int m = 0; m < MODE_COUNT; m++) {
@@ -52,6 +54,11 @@ static void test_save_round_trip(void)
     a.settings.shake         = 1;
     a.settings.music_volume  = 0;
     a.settings.mode          = MODE_ENDLESS;
+    a.settings.reduce_flashing = true;   /* M10 accessibility */
+    a.settings.colour_aid    = true;
+    a.settings.game_speed    = 2;
+    a.settings.autofire      = true;
+    a.settings.hud_large     = true;
     a.hi_scores[MODE_CLASSIC][DIFFICULTY_HARD] = 123456;
     a.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] = 654321;
     a.hi_scores[MODE_DAILY][DIFFICULTY_EASY]   = 42;
@@ -97,6 +104,17 @@ static void test_save_tolerant(void)
     /* A last line without '\n' is still read. */
     save_parse(&d, "crt = 1");
     CHECK(d.settings.crt == true);
+
+    /* Accessibility (M10): off by default, the speed step clamped. */
+    CHECK(!defaults.settings.reduce_flashing && !defaults.settings.colour_aid && !defaults.settings.autofire &&
+          !defaults.settings.hud_large && defaults.settings.game_speed == 0);
+    save_parse(&d, "game_speed = 9\nautofire = 1\n");
+    CHECK(d.settings.game_speed == SAVE_SPEED_STEPS - 1);
+    CHECK(d.settings.autofire);
+    save_parse(&d, "game_speed = -1\n");
+    CHECK(d.settings.game_speed == 0);
+    CHECK(save_speed_percent(0) == 100 && save_speed_percent(1) == 85 && save_speed_percent(2) == 70);
+    CHECK(save_speed_percent(99) == 70 && save_speed_percent(-5) == 100);   /* clamped, never out of the table */
 }
 
 static void test_save_file(void)
@@ -178,15 +196,137 @@ static void test_menu(void)
     /* Left / right report events without moving the selection. */
     menu_input(&in, 0.0f, ACTION_COUNT);
     menu_update(&m, &in, dt);
-    in.move_x = 1.0f;
+    in.menu_x = 1.0f;   /* menus read the fixed menu keys (M10), not the rebindable move keys */
     CHECK(menu_update(&m, &in, dt) == MENU_EVENT_RIGHT);
     CHECK(m.selected == 0);
+}
+
+/* M10 key rebinding: the rules, the save round trip, and a real key event. */
+static void test_key_bindings(void)
+{
+    Input in;
+    input_init(&in);
+    CHECK(in.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE && in.keys[ACTION_USE][1] == SDL_SCANCODE_X);
+
+    /* X moves from USE to FIRE: a key does one thing. */
+    CHECK(input_bind_key(&in, ACTION_FIRE, 1, SDL_SCANCODE_X));
+    CHECK(in.keys[ACTION_FIRE][1] == SDL_SCANCODE_X && in.keys[ACTION_USE][1] == SDL_SCANCODE_UNKNOWN);
+    /* Menu keys can't be bound, and menu actions can't be rebound. */
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 0, SDL_SCANCODE_ESCAPE));
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 0, SDL_SCANCODE_RETURN));
+    CHECK(!input_bind_key(&in, ACTION_UP, 0, SDL_SCANCODE_J));
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 2, SDL_SCANCODE_J));   /* no third slot */
+    CHECK(in.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE);
+    /* Rebinding move never touches the menu keys (arrows stay menu left/right). */
+    CHECK(input_bind_key(&in, ACTION_MOVE_LEFT, 0, SDL_SCANCODE_J));
+    CHECK(in.keys[ACTION_MENU_LEFT][0] == SDL_SCANCODE_LEFT);
+    /* 0 empties a slot. */
+    CHECK(input_bind_key(&in, ACTION_MOVE_LEFT, 1, SDL_SCANCODE_UNKNOWN) && in.keys[ACTION_MOVE_LEFT][1] == 0);
+
+    /* A real key-down event: J now means MOVE LEFT, the old Left arrow doesn't. */
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_KEY_DOWN;
+    ev.key.scancode = SDL_SCANCODE_J;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_MOVE_LEFT] && in.last_key == SDL_SCANCODE_J);
+    CHECK(input_take_key(&in) == SDL_SCANCODE_J && input_take_key(&in) == SDL_SCANCODE_UNKNOWN);
+    SDL_zero(in.latched);
+    ev.key.scancode = SDL_SCANCODE_LEFT;
+    input_handle_event(&in, &ev);
+    CHECK(!in.latched[ACTION_MOVE_LEFT] && in.latched[ACTION_MENU_LEFT]);
+
+    input_reset_keys(&in);
+    CHECK(in.keys[ACTION_MOVE_LEFT][0] == SDL_SCANCODE_LEFT && in.keys[ACTION_USE][1] == SDL_SCANCODE_X);
+
+    /* Saved and loaded: defaults, a change, an empty slot, a bad value. */
+    SaveData a, b;
+    save_defaults(&a);
+    CHECK(a.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE);
+    a.settings.keys[ACTION_FIRE][0] = SDL_SCANCODE_J;
+    a.settings.keys[ACTION_USE][1]  = 0;
+    char text[4096];
+    CHECK(save_format(&a, text, sizeof text) > 0);
+    CHECK(SDL_strstr(text, "key_fire_1 = 13") != NULL);   /* SDL_SCANCODE_J is 13 */
+    save_defaults(&b);
+    save_parse(&b, text);
+    CHECK(b.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_J && b.settings.keys[ACTION_USE][1] == 0);
+    CHECK(b.settings.keys[ACTION_MOVE_RIGHT][0] == SDL_SCANCODE_RIGHT);
+    save_defaults(&b);
+    save_parse(&b, "key_fire_1 = 41\nkey_fire_2 = 99999\nkey_up_1 = 13\n");   /* Esc, nonsense, not rebindable */
+    CHECK(b.settings.keys[ACTION_FIRE][0] == SDL_SCANCODE_SPACE && b.settings.keys[ACTION_FIRE][1] == SDL_SCANCODE_Z);
+    CHECK(b.settings.keys[ACTION_UP][0] == SDL_SCANCODE_UP);
+}
+
+/* M10 gamepad rebinding: the rules, the triggers as buttons, the file. */
+static void test_pad_bindings(void)
+{
+    Input in;
+    input_init(&in);
+    CHECK(in.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH && in.pads[ACTION_FIRE][1] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
+    /* RT for fire; RB moves from fire's slot 2 to USE when bound there. */
+    CHECK(input_bind_button(&in, ACTION_FIRE, 1, INPUT_PAD_RT) && in.pads[ACTION_FIRE][1] == INPUT_PAD_RT);
+    CHECK(input_bind_button(&in, ACTION_USE, 0, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER));
+    CHECK(input_bind_button(&in, ACTION_USE, 1, SDL_GAMEPAD_BUTTON_SOUTH));
+    CHECK(in.pads[ACTION_FIRE][0] == INPUT_PAD_NONE);   /* A was fire's: taken away */
+    /* B, Start and Guide stay with the menus; menu actions can't be rebound. */
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_EAST));
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_START));
+    CHECK(!input_bind_button(&in, ACTION_FIRE, 0, SDL_GAMEPAD_BUTTON_GUIDE));
+    CHECK(!input_bind_button(&in, ACTION_CONFIRM, 0, SDL_GAMEPAD_BUTTON_NORTH));
+    CHECK(SDL_strcmp(input_button_name(INPUT_PAD_RT), "RT") == 0 && SDL_strcmp(input_button_name(INPUT_PAD_NONE), "-") == 0);
+
+    /* A trigger pulled past half way is one fresh press; held, no more. */
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    ev.gaxis.axis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    ev.gaxis.value = 30000;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_FIRE] && input_take_button(&in) == INPUT_PAD_RT);
+    SDL_zero(in.latched);
+    ev.gaxis.value = 31000;                      /* still held */
+    input_handle_event(&in, &ev);
+    CHECK(!in.latched[ACTION_FIRE] && input_take_button(&in) == INPUT_PAD_NONE);
+    ev.gaxis.value = 0;                          /* released... */
+    input_handle_event(&in, &ev);
+    ev.gaxis.value = 30000;                      /* ...and pulled again */
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_FIRE]);
+    /* A plain button event. */
+    SDL_zero(in.latched);
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    ev.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
+    input_handle_event(&in, &ev);
+    CHECK(in.latched[ACTION_USE] && !in.latched[ACTION_FIRE] && in.latched[ACTION_CONFIRM]);   /* A still confirms in menus */
+
+    input_reset_buttons(&in);
+    CHECK(in.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH);
+
+    /* Saved and loaded, -1 = empty, reserved buttons refused. */
+    SaveData a, b;
+    save_defaults(&a);
+    a.settings.pads[ACTION_FIRE][1] = INPUT_PAD_RT;
+    a.settings.pads[ACTION_USE][1]  = INPUT_PAD_NONE;
+    char text[4096];
+    CHECK(save_format(&a, text, sizeof text) > 0);
+    save_defaults(&b);
+    save_parse(&b, text);
+    CHECK(b.settings.pads[ACTION_FIRE][1] == INPUT_PAD_RT && b.settings.pads[ACTION_USE][1] == INPUT_PAD_NONE);
+    save_defaults(&b);
+    char bad[64];
+    SDL_snprintf(bad, sizeof bad, "pad_fire_1 = %d\npad_fire_2 = 999\n", (int)SDL_GAMEPAD_BUTTON_START);
+    save_parse(&b, bad);
+    CHECK(b.settings.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH && b.settings.pads[ACTION_FIRE][1] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
 }
 
 int main(void)
 {
     printf("test_systems\n");
     test_save_round_trip();
+    test_key_bindings();
+    test_pad_bindings();
     test_save_tolerant();
     test_save_file();
     test_menu();

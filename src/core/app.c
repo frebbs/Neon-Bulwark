@@ -30,11 +30,19 @@
  * every helper static unless it's meant to be part of the module's API. */
 static void app_handle_events(App *app);
 static void app_update(App *app, float dt);
-static void app_render(App *app, float alpha);
+static void app_render(App *app, float alpha, double *draw_ms, double *submit_ms);
 static void app_update_fps(App *app, Uint64 now_ns);
 
 /* Music loops, loaded into the mixer's music slots (slot = MusicId).
  * dark_136.ogg plays on boss waves (states/play.c picks the track). */
+/* Each track's calm layer (M10: the same loop without drums, made with
+ * tools/make_stems.py). A missing one just means that track never calms. */
+static const char *const APP_MUSIC_CALM_PATHS[MUSIC_COUNT] = {
+    [MUSIC_MENU] = "assets/music/dark_120_calm.ogg",
+    [MUSIC_GAME] = "assets/music/dark_128_calm.ogg",
+    [MUSIC_BOSS] = "assets/music/dark_136_calm.ogg",
+};
+
 static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120.ogg",
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
@@ -87,6 +95,7 @@ bool app_init(App *app, const char *title)
      * struct), not the size of the pointer itself. This is a classic place to
      * slip up: 'sizeof app' would be just 8 (the size of a pointer). */
     memset(app, 0, sizeof *app);
+    const Uint64 init_start = SDL_GetTicksNS();   /* for the "started in" log line */
 
     /* Bring up only the SDL subsystems we need. SDL functions return true on
      * success and false on failure, with details in SDL_GetError(). */
@@ -165,6 +174,12 @@ bool app_init(App *app, const char *title)
         if (asset_path(defs_path, sizeof defs_path, "data/achievements.txt")) {
             achievements_load_defs(&app->achievements, defs_path);
         }
+        stats_init(&app->stats);
+        if (kv_pref_path("stats.cfg", app->stats_path, sizeof app->stats_path)) {
+            stats_read_file(&app->stats, app->stats_path);   /* missing on the first run: all zero */
+        } else {
+            app->stats_path[0] = '\0';
+        }
         if (kv_pref_path("achievements.cfg", app->achievements_path, sizeof app->achievements_path)) {
             achievements_read_progress(&app->achievements, app->achievements_path);
         } else {
@@ -179,6 +194,7 @@ bool app_init(App *app, const char *title)
     event_bus_init(&app->bus);
     event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
     event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
+    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
 
     /* Images are optional too: any that fail to load are drawn as vectors. */
     art_load(&app->art, app->gpu);
@@ -188,6 +204,7 @@ bool app_init(App *app, const char *title)
         /* Any music that fails to load is skipped (silence instead). */
         for (int i = 0; i < MUSIC_COUNT; i++) {
             audio_load_music(&app->audio, i, APP_MUSIC_PATHS[i]);
+            audio_load_music_calm(&app->audio, i, APP_MUSIC_CALM_PATHS[i]);
         }
 
         /* Sound effects use the retro synth (set 0, the default): the
@@ -217,8 +234,11 @@ bool app_init(App *app, const char *title)
 
     app_apply_settings(app);
     app->running = true;
+    SDL_Log("Started in %.0f ms", (double)(SDL_GetTicksNS() - init_start) / 1e6);
     state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
-    return true;
+    if (bench_requested()) {
+        bench_start(app);   /* NEON_BENCH=1: measure, report, quit (core/bench.c) */
+    }    return true;
 }
 
 void app_run(App *app)
@@ -230,6 +250,7 @@ void app_run(App *app)
     double accumulator = 0.0;
     app->fps_timer_ns  = previous_ns;
 
+    Uint64 last_frame_ns = previous_ns;
     while (app->running) {
         Uint64 now_ns = SDL_GetTicksNS();
         double frame_seconds = (double)(now_ns - previous_ns) / 1e9;
@@ -241,20 +262,44 @@ void app_run(App *app)
         if (frame_seconds > 0.25) {
             frame_seconds = 0.25;
         }
+        /* Game speed (accessibility, M10): during play, real time is fed in
+         * slower (85% or 70%), so fewer ticks run per second. Every tick is
+         * still the same fixed GAME_TICK_DT, so the rules behave exactly as
+         * at full speed; there are just fewer of them each second. Menus and
+         * the pause screen always run at full speed. */
+        if (state_top(&app->states) == STATE_PLAY) {
+            frame_seconds *= (double)save_speed_percent(app->save.settings.game_speed) / 100.0;
+        }
         accumulator += frame_seconds;
 
         app_handle_events(app);
 
+        Uint64 update_start = SDL_GetTicksNS();
+        int ticks = 0;
         while (accumulator >= tick_seconds && app->running) {
             input_update(&app->input);   /* sample input once PER TICK */
             app_update(app, GAME_TICK_DT);
             accumulator -= tick_seconds;
+            ticks++;
         }
+        double update_ms = (double)(SDL_GetTicksNS() - update_start) / 1e6;
 
         /* How far we are into the next tick, from 0.0 to just under 1.0. */
         float alpha = (float)(accumulator / tick_seconds);
-        app_render(app, alpha);
+        double draw_ms = 0.0, submit_ms = 0.0;
+        app_render(app, alpha, &draw_ms, &submit_ms);
         app_update_fps(app, now_ns);
+
+        /* Benchmark mode (NEON_BENCH): what this whole frame cost. The frame
+         * time runs from this frame's start to the previous one's start. */
+        if (app->bench.active) {
+            BenchFrame f = {
+                .frame_ms  = (double)(now_ns - last_frame_ns) / 1e6,
+                .update_ms = update_ms, .draw_ms = draw_ms, .submit_ms = submit_ms, .ticks = ticks,
+            };
+            bench_frame(app, &f);
+        }
+        last_frame_ns = now_ns;
     }
 }
 
@@ -329,14 +374,22 @@ static void app_update(App *app, float dt)
     }
 }
 
-static void app_render(App *app, float alpha)
+/* Draws one frame. 'draw_ms' gets the time spent building the vertex batch,
+ * 'submit_ms' the time in renderer_end_frame (upload, waiting for a
+ * swapchain image, recording the GPU passes): the benchmark reports both. */
+static void app_render(App *app, float alpha, double *draw_ms, double *submit_ms)
 {
+    Uint64 t0 = SDL_GetTicksNS();
     if (!renderer_begin_frame(&app->renderer)) {
         return;
     }
     state_draw(app, alpha);
     toast_draw(&app->toast, &app->renderer, app->ui_time);   /* above every screen */
+    Uint64 t1 = SDL_GetTicksNS();
     renderer_end_frame(&app->renderer);
+    Uint64 t2 = SDL_GetTicksNS();
+    *draw_ms   = (double)(t1 - t0) / 1e6;
+    *submit_ms = (double)(t2 - t1) / 1e6;
 }
 
 /* ---------------------------------------------------------------------------
@@ -347,11 +400,25 @@ void app_apply_settings(App *app)
 {
     const Settings *s = &app->save.settings;
 
+    /* Key bindings (M10): the rebindable actions take the saved keys. */
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (!input_action_rebindable((Action)a)) continue;
+        for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
+            app->input.keys[a][b] = (SDL_Scancode)s->keys[a][b];
+            app->input.pads[a][b] = s->pads[a][b];
+        }
+    }
+
     app->art.sprites_enabled               = s->sprites;
     app->art.background_enabled            = s->background;
     app->renderer.postfx.bloom_enabled     = s->bloom;
     app->renderer.postfx.crt_enabled       = s->crt;
     app->world.shake_strength = (float)s->shake / (float)SAVE_SHAKE_STEPS;
+    app->renderer.style = (RenderStyle){
+        .reduce_flashing = s->reduce_flashing,
+        .colour_aid      = s->colour_aid,
+        .hud_large       = s->hud_large,
+    };
 
     /* Volume steps -> mixer gains. The maximum master gain (0.75) and music
      * gain (0.6) keep the defaults (8 and 5) at the levels tuned in M3/M4. */
@@ -410,11 +477,44 @@ void app_start_game(App *app)
         /* With the F9 dev cheat on, the World is created already cheated, so
          * the "game started" events dispatched below are marked cheated too. */
         .infinite_lives = app->dev_infinite_lives,
+        .speed_percent  = save_speed_percent(app->save.settings.game_speed),
     };
     world_start(&app->world, &setup);
     app->world.hi_score = app->save.hi_scores[app->world.mode][d];
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
+}
+
+void app_start_demo(App *app)
+{
+    /* A few fixed seeds, taken in turn, so each demo plays out differently
+     * (but the same every time it comes round: handy when tuning the bot). */
+    static const Uint64 DEMO_SEEDS[] = { 2027, 41, 777, 1984, 31337 };
+    enum { DEMO_SEED_COUNT = sizeof DEMO_SEEDS / sizeof DEMO_SEEDS[0] };
+    GameSetup setup = {
+        .mode       = MODE_CLASSIC,
+        .difficulty = DIFFICULTY_NORMAL,
+        .seed       = DEMO_SEEDS[app->demo_count % DEMO_SEED_COUNT],
+        .classic    = &app->classic_waves,
+        .demo       = true,
+    };
+    app->demo_count++;
+    /* The bot's own seed changes every demo (from the clock), so even the
+     * same game seed plays out differently each time it comes round. */
+    app_start_demo_with(app, &setup, SDL_GetTicksNS());
+}
+
+void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed)
+{
+    world_start(&app->world, setup);
+    app->world.hi_score = app->save.hi_scores[app->world.mode][app->world.difficulty];   /* shown, never raised */
+    app_apply_settings(app);   /* shake strength etc. (world_start reset them) */
+    app_dispatch_events(app);  /* marked as cheated: only the sounds react */
+    demo_bot_init(&app->demo_bot, bot_seed);
+    /* A zeroed Input: nothing held. Its gamepad pointers are all NULL, so
+     * it owns nothing and never needs input_shutdown. */
+    SDL_memset(&app->demo_input, 0, sizeof app->demo_input);
+    app->demo_time = 0.0f;
 }
 
 static void save_achievements(App *app)
@@ -428,14 +528,18 @@ void app_record_progress(App *app)
 {
     Difficulty d = app->world.difficulty;
     /* A run that used a dev cheat at ANY point never saves a hi-score, even
-     * one reached before the cheat was switched on: the whole run is void. */
+     * one reached before the cheat was switched on: the whole run is void.
+     * The same goes for a run slowed by the game speed setting (M10). */
     int *best = &app->save.hi_scores[app->world.mode][d];   /* a pointer to the saved number */
-    if (!app->world.cheated && app->world.hi_score > *best) {
+    if (world_hiscore_counts(&app->world) && app->world.hi_score > *best) {
         *best = app->world.hi_score;
         app_save(app);
     }
     if (app->achievements.dirty) {
         save_achievements(app);
+    }
+    if (app->stats.dirty && app->stats_path[0] != '\0') {
+        stats_write_file(&app->stats, app->stats_path);
     }
 }
 
@@ -466,6 +570,11 @@ void app_play_music(App *app, MusicId id)
 {
     if (app->audio.music_current != (int)id) {
         audio_play_music(&app->audio, (int)id);
+    }
+    /* The menus always play their track in full; in a game, states/play.c
+     * sets the intensity from the World every tick. */
+    if (id == MUSIC_MENU) {
+        audio_set_music_intensity(&app->audio, 1.0f);
     }
 }
 

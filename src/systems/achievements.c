@@ -116,6 +116,12 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         } else {
             SDL_Log("Achievement '%s': unknown difficulty '%s'", d->id, value);
         }
+    } else if (SDL_strcmp(key, "value") == 0) {
+        set_int(d->id, key, value, &d->value, -1000000, 1000000);
+        d->need_value = true;
+    } else if (SDL_strcmp(key, "min_value") == 0) {
+        set_int(d->id, key, value, &d->min_value, -1000000, 1000000);
+        d->need_min_value = true;
     } else if (SDL_strcmp(key, "flawless") == 0) {
         d->need_flawless = (SDL_strcmp(value, "1") == 0);
     } else if (SDL_strcmp(key, "perfect") == 0) {
@@ -247,7 +253,9 @@ static bool matches(const AchievementDef *d, const GameEvent *e)
         && e->difficulty >= d->min_difficulty
         && (d->max_lives < 0 || e->lives <= d->max_lives)
         && (!d->need_flawless || e->flawless)
-        && (!d->need_perfect || e->perfect);
+        && (!d->need_perfect || e->perfect)
+        && (!d->need_value || e->value == d->value)
+        && (!d->need_min_value || e->value >= d->min_value);
 }
 
 void achievements_on_event(Achievements *a, const GameEvent *e)

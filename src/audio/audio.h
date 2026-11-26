@@ -63,6 +63,14 @@ typedef struct Audio {
      * The audio thread reads music_current/music_pos, so they're only
      * changed while holding the stream lock. */
     Music            music[AUDIO_MAX_MUSIC];   /* OWNED sample buffers */
+    /* M10 adaptive music: each track may have a CALM layer, the same loop
+     * without drums (tools/make_stems.py), played at the same position. The
+     * mix is calm x (1 - intensity) + full x intensity. The game sets the
+     * TARGET; the audio thread glides 'music_intensity' towards it, so a
+     * change never clicks or jumps. */
+    Music            music_calm[AUDIO_MAX_MUSIC];   /* OWNED; empty = no calm layer (always full) */
+    float            music_intensity;          /* 0 calm .. 1 full, what's playing now (audio thread) */
+    float            music_target;             /* where it's heading (set by the game, under the lock) */
     int              music_current;            /* index into music[], -1 = none */
     int              music_pos;                /* next frame to play */
     float            music_volume;
@@ -71,6 +79,11 @@ typedef struct Audio {
      * on the audio thread). */
     float            mix_buffer[AUDIO_MIX_FRAMES * AUDIO_CHANNELS];
 } Audio;
+
+/* The mixer itself: fills 'out' with 'frames' stereo frames of every playing
+ * voice and the music. The audio thread calls it (with the stream locked);
+ * it's public so the tests can run it on a hand-built Audio with no device. */
+void audio_mix(Audio *a, float *out, int frames);
 
 /* Generates all sounds and opens the default playback device. Returns false
  * if there's no audio (not fatal). Call after SDL_Init(SDL_INIT_AUDIO). */
@@ -99,3 +112,17 @@ void audio_set_volumes(Audio *a, float master, float music);
 /* Starts looping the music in 'slot' from the beginning; -1 stops music.
  * Does nothing if the slot has no music loaded. */
 void audio_play_music(Audio *a, int slot);
+
+/* Loads the calm layer for music slot 'slot' (start-up only). It must be
+ * the same length as the full track (frames past the shorter one are cut);
+ * returns false if missing, invalid or a different rate. */
+bool audio_load_music_calm(Audio *a, int slot, const char *path);
+
+/* Sets where the music's intensity should go: 0 = calm layer only, 1 = the
+ * full track. The mixer glides there (AUDIO_INTENSITY_RISE / FALL). */
+void audio_set_music_intensity(Audio *a, float target);
+
+/* Seconds for a full glide from calm to full (rising) and back (falling):
+ * danger arrives quickly, calm returns slowly. */
+#define AUDIO_INTENSITY_RISE 1.5f
+#define AUDIO_INTENSITY_FALL 4.0f

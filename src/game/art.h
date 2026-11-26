@@ -46,9 +46,23 @@ typedef enum ArtId {
     ART_PU_ONEUP,
     ART_PU_MEDAL,
     ART_CARRIER,     /* the bonus carrier's hull, side view */
-    ART_NEBULA,      /* full-screen background layer under the starfield */
+    ART_NEBULA,      /* full-screen background layer under the starfield: the menus' and wave 1's */
+    /* M10: the other wave backgrounds, in their cycle order (art_background). */
+    ART_BG_1, ART_BG_2, ART_BG_3, ART_BG_4, ART_BG_5,
+    ART_BG_6, ART_BG_7, ART_BG_8, ART_BG_9, ART_BG_10,
     ART_COUNT
 } ArtId;
+
+/* How many backgrounds the waves cycle through: ART_NEBULA and ART_BG_1..10.
+ * Their colours step round the colour wheel (violet -> blue -> teal -> green
+ * -> amber -> red -> plum -> back to violet), so each wave's background is a
+ * near neighbour of the last; all are processed to the same brightness
+ * (tools/process_background.py). */
+enum { ART_BACKGROUND_COUNT = ART_BG_10 - ART_NEBULA + 1 };
+
+/* The background for wave 'wave' (1, 2, ...): wave 1 is the nebula the
+ * menus show, then each wave the next one, round and round. */
+ArtId art_background(int wave);
 
 typedef struct Art {
     Texture textures[ART_COUNT];   /* OWNED GPU textures; empty if not loaded */

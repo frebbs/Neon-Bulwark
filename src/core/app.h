@@ -17,6 +17,8 @@
 #include "input/input.h"
 #include "render/renderer.h"
 #include "game/world.h"
+#include "game/demo_bot.h"
+#include "core/bench.h"
 #include "game/art.h"
 #include "systems/save.h"
 #include "states/state.h"
@@ -24,6 +26,7 @@
 #include "audio/audio.h"
 #include "core/events.h"
 #include "systems/achievements.h"
+#include "systems/stats.h"
 #include "ui/toast.h"
 
 /* A 'struct' groups related variables into one type.
@@ -62,6 +65,8 @@ typedef struct App {
     Achievements   achievements;              /* definitions + progress */
     char           achievements_path[1024];   /* progress file; empty = not saved */
     Toast          toast;                     /* "ACHIEVEMENT UNLOCKED" popup */
+    Stats          stats;                     /* M10: lifetime statistics (a bus listener too) */
+    char           stats_path[1024];          /* stats.cfg; empty = not saved */
 
     /* Screens. Each menu belongs to one state but lives here, so a state
      * keeps its selection when it's covered and uncovered again. */
@@ -71,6 +76,21 @@ typedef struct App {
     Menu           settings_menu;
     Menu           achievements_menu;
     int            achievements_scroll;   /* first row shown on the achievements screen */
+    Menu           controls_menu;          /* M10: the controls screen */
+    int            controls_slot;          /* which of the two key slots is selected */
+    bool           controls_listening;     /* waiting for the new key */
+    bool           controls_pad;           /* showing the gamepad bindings (else the keyboard) */
+    int            help_page;              /* M10: the how-to-play page shown */
+    Menu           access_menu;            /* M10: the accessibility screen */
+    /* Attract mode (M10): after TITLE_IDLE_SECONDS on the title with no
+     * input, a bot plays a demo game in app->world. */
+    float          title_idle;             /* seconds the title has had no input */
+    float          demo_time;              /* seconds the current demo has run */
+    int            demo_count;             /* demos shown so far (picks the next one's seed) */
+    DemoBot        demo_bot;
+    Input          demo_input;             /* the bot's "controller" (no gamepads: nothing to close) */
+    Bench          bench;                  /* M10 stage 6: NEON_BENCH=1 benchmark mode */
+    bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
 
@@ -109,6 +129,14 @@ void app_save(App *app);
 
 /* Starts a new game in the mode and on the difficulty in the settings. */
 void app_start_game(App *app);
+
+/* Starts a demo game (attract mode) in app->world, for the bot to play:
+ * Classic on Normal, a different seed each time, nothing saved. */
+void app_start_demo(App *app);
+
+/* The same with a chosen setup and bot seed (the benchmark uses it). The
+ * setup's 'demo' flag should be set, so nothing the run does counts. */
+void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed);
 
 /* Stores a new hi-score for the current difficulty, and writes the
  * achievement progress if it changed. Cheap and safe to call every tick:

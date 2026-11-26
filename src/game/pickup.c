@@ -203,7 +203,8 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
         /* In its last second on the ground it blinks, faster and faster
          * ("about to go"): hidden on alternate 1/12ths of a second. */
         float left = PICKUP_GROUND_TIME - c->ground;
-        if (c->ground > 0.0f && left < 1.0f && ((int)(left * 12.0f) % 2) == 1) {
+        float rate = r->style.reduce_flashing ? 4.0f : 12.0f;   /* slower with reduce flashing */
+        if (c->ground > 0.0f && left < 1.0f && ((int)(left * rate) % 2) == 1) {
             continue;
         }
 

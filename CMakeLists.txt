@@ -52,6 +52,7 @@ add_library(neon_core STATIC
         src/render/font.c
         src/game/world.c
         src/game/world_draw.c
+        src/game/demo_bot.c
         src/game/player.c
         src/game/bullet.c
         src/game/particle.c
@@ -76,6 +77,7 @@ add_library(neon_core STATIC
         src/systems/kvfile.c
         src/systems/save.c
         src/systems/achievements.c
+        src/systems/stats.c
         src/ui/menu.c
         src/ui/toast.c
         src/states/state.c
@@ -84,6 +86,11 @@ add_library(neon_core STATIC
         src/states/pause.c
         src/states/settings.c
         src/states/achievements.c
+        src/states/controls.c
+        src/states/help.c
+        src/states/access.c
+        src/core/bench.c
+        src/states/demo.c
         src/audio/sfx.c
         src/audio/audio.c
         src/audio/music.c

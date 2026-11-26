@@ -36,8 +36,8 @@ static int read_direction(const Input *in)
 {
     if (in->move_y < -STICK_THRESHOLD) return DIR_UP;
     if (in->move_y >  STICK_THRESHOLD) return DIR_DOWN;
-    if (in->move_x < -STICK_THRESHOLD) return DIR_LEFT;
-    if (in->move_x >  STICK_THRESHOLD) return DIR_RIGHT;
+    if (in->menu_x < -STICK_THRESHOLD) return DIR_LEFT;    /* fixed menu keys (M10): never rebound */
+    if (in->menu_x >  STICK_THRESHOLD) return DIR_RIGHT;
     return DIR_NONE;
 }
 

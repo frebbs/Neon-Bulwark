@@ -66,6 +66,8 @@ typedef struct GameSetup {
     const WaveSet *classic;         /* BORROWED: the Classic waves. NULL or empty: Classic
                                      * falls back to generated waves. */
     bool           infinite_lives;  /* the F9 dev cheat is already on */
+    int            speed_percent;   /* M10 accessibility: the game speed setting (0 counts as 100) */
+    bool           demo;            /* M10 attract mode: a bot plays; nothing counts (like a cheat) */
 } GameSetup;
 
 typedef struct World {
@@ -136,6 +138,14 @@ typedef struct World {
     bool   cheat_infinite_lives; /* dying never costs a life; landing restarts the wave */
     bool   cheated;              /* a cheat was used this game: no hi-score, no achievements */
 
+    /* Accessibility (M10 stage 5). The App runs the whole game slower (fewer
+     * ticks per second, see app_run); the World only REMEMBERS it, because a
+     * slowed run doesn't set a hi-score. The rules themselves never change. */
+    int    speed_percent;        /* the speed now: 100, 85 or 70 */
+    bool   assisted;             /* ran below 100% at some point this game: no hi-score */
+    bool   demo;                 /* the title screen's demo (M10): no hi-score, events marked
+                                  * cheated so achievements and stats ignore them */
+
     /* What happened during the LAST world_update (cleared at its start), or
      * during world_init. The App dispatches these to its listeners (sounds,
      * achievements) after every tick: the rules never call them directly. */
@@ -157,8 +167,29 @@ void world_start(World *w, const GameSetup *setup);
 void world_cheat_set_infinite_lives(World *w, bool on);
 void world_cheat_skip_wave(World *w);
 
+/* Accessibility: tells the World the game speed setting (100, 85, 70). Below
+ * 100 the run is marked assisted for the rest of the game (even if the speed
+ * goes back up), like a cheat, but achievements still count. */
+void world_set_speed(World *w, int percent);
+
+/* Whether this run's score may become the saved hi-score: not when cheated,
+ * not when assisted, not in a demo. */
+bool world_hiscore_counts(const World *w);
+
+/* Auto-fire (accessibility): while PLAYING, makes FIRE held and pressed in
+ * 'input' (the caller's copy), so every weapon fires as fast as its cooldown
+ * and shot limit allow. In every other phase FIRE stays as the player left
+ * it, so auto-fire never picks an upgrade or skips the game-over screen. */
+void world_apply_autofire(const World *w, Input *input);
+
 /* Advances the game by exactly one fixed tick of 'dt' seconds. */
 void world_update(World *w, const Input *input, float dt);
+
+/* How intense the music should be right now (M10 adaptive music), 0 calm
+ * .. 1 full. A pure reading of the World: the invaders' height, enemy shots
+ * in the air, few enemies left, the last life, the boss and its phase.
+ * The App hands it to the mixer, which glides there smoothly. */
+float world_music_intensity(const World *w);
 
 /* Draws the world. 'alpha' (0..1) is how far we are between the previous
  * tick and the current one, used to interpolate positions. 'art' holds the

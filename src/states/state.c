@@ -5,6 +5,9 @@
 #include "states/state.h"
 
 #include "core/app.h"
+#include "core/config.h"
+
+#define STATE_FADE_TIME 0.35f   /* seconds a new screen takes to fade in from black */
 
 /* StateId -> its definition. An array of POINTERS to the StateDef structs
  * defined in title.c, play.c, pause.c, settings.c and achievements.c. */
@@ -14,6 +17,10 @@ static const StateDef *const DEFS[STATE_COUNT] = {
     [STATE_PAUSE]    = &STATE_DEF_PAUSE,
     [STATE_SETTINGS] = &STATE_DEF_SETTINGS,
     [STATE_ACHIEVEMENTS] = &STATE_DEF_ACHIEVEMENTS,
+    [STATE_CONTROLS]     = &STATE_DEF_CONTROLS,
+    [STATE_HELP]         = &STATE_DEF_HELP,
+    [STATE_ACCESS]       = &STATE_DEF_ACCESS,
+    [STATE_DEMO]         = &STATE_DEF_DEMO,
 };
 
 StateId state_top(const StateStack *stack)
@@ -29,13 +36,23 @@ void state_push(App *app, StateId id)
         return;
     }
     s->items[s->count++] = id;
+    if (!DEFS[id]->overlay) {
+        s->fade = 1.0f;     /* a new full screen: fade it in */
+    }
     DEFS[id]->enter(app);   /* call through the function pointer */
 }
 
 void state_pop(App *app)
 {
-    if (app->states.count > 0) {
-        app->states.count--;
+    StateStack *s = &app->states;
+    if (s->count > 0) {
+        s->count--;
+        /* Closing a full screen (settings, achievements) reveals what was
+         * under it: fade that in too. Closing an overlay (pause) doesn't:
+         * the game was visible behind it all along. */
+        if (!DEFS[s->items[s->count]]->overlay) {   /* items[count] is the state just removed */
+            s->fade = 1.0f;
+        }
     }
 }
 
@@ -47,6 +64,7 @@ void state_reset(App *app, StateId id)
 
 void state_update(App *app, float dt)
 {
+    app->states.fade = SDL_max(app->states.fade - dt / STATE_FADE_TIME, 0.0f);
     StateId top = state_top(&app->states);
     if (top != STATE_COUNT) {
         DEFS[top]->update(app, dt);
@@ -64,5 +82,12 @@ void state_draw(App *app, float alpha)
     }
     for (int i = SDL_max(first, 0); i < app->states.count; i++) {
         DEFS[app->states.items[i]]->draw(app, alpha);
+    }
+    /* The fade: black over everything, its opacity easing out (squared, so
+     * it lifts quickly at first and settles gently). */
+    float f = app->states.fade;
+    if (f > 0.0f) {
+        renderer_rect(&app->renderer, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
+                      (float)GAME_WIDTH, (float)GAME_HEIGHT, (Color){ 0.0f, 0.0f, 0.0f, f * f });
     }
 }
