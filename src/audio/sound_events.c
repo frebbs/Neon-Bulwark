@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "core/math.h"
 #include "game/pickup.h"   /* WeaponType and PickupType, for sounds that depend on the value */
+#include "game/formation.h"   /* EnemyType (the Kamikaze's own dive sound) */
 
 /* One row per event type that makes a sound. Events not listed (score
  * changes, missed shots...) are silent. The volumes are the ones tuned in
@@ -66,6 +67,7 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_UPGRADE_OFFERED]   = { true, SFX_ACHIEVEMENT, 0.8f },
     [EVT_UPGRADE_SELECTED]  = { true, SFX_MENU_MOVE,   1.0f },
     [EVT_UPGRADE_CHOSEN]    = { true, SFX_POWERUP,     1.0f },
+    [EVT_ENEMY_TELEPORTED]  = { true, SFX_TELEPORT,    0.8f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
@@ -85,6 +87,8 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
         *id = SFX_SMART_BOMB;            /* these two specials have sounds of their own */
     } else if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_SLOWMO) {
         *id = SFX_SLOWMO;
+    } else if (e->type == EVT_ENEMY_DIVE && e->value == ENEMY_KAMIKAZE) {
+        *id = SFX_KAMIKAZE;              /* M11: a Kamikaze screams instead of whistling */
     } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
         *id = SFX_PLAYER_LASER;
     } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_RAPID) {

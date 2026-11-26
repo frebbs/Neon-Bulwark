@@ -152,7 +152,7 @@ float demo_bot_danger(const World *w, float x)
         /* (Enemies flying in at the wave start stay high up: no threat.) */
         if (!e->alive || e->state == ENEMY_IN_FORMATION || e->state == ENEMY_ENTERING) continue;
         if (arrival(e->pos, e->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, 30.0f, t);
-        if (e->type == ENEMY_SPLITLING && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
+        if ((e->type == ENEMY_SPLITLING || e->type == ENEMY_KAMIKAZE) && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
             danger += threat(x, ship_x, hx, blast, t);
         }
     }

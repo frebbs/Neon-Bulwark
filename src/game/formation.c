@@ -36,6 +36,21 @@
 
 #define HIT_FLASH_TIME    0.18f
 
+/* M11 stage 4 types. */
+#define ESCORT_CATCH_UP   900.0f   /* how fast an Escort flies to its place beside its leader */
+#define ESCORT_SIDE        (70.0f * WORLD_SCALE)   /* how far beside the leader it flies...   */
+#define ESCORT_BACK        (26.0f * WORLD_SCALE)   /* ...and how far behind (above) it        */
+#define KAMIKAZE_WINDUP    0.75f   /* seconds it shakes in its slot before it goes          */
+#define KAMIKAZE_START   300.0f    /* speed as it leaves...                                 */
+#define KAMIKAZE_ACCEL  1500.0f    /* ...speeding up by this much per second...             */
+#define KAMIKAZE_MAX     900.0f    /* ...up to this                                         */
+#define KAMIKAZE_AIM_Y  1000.0f    /* it aims at the ship's x at about the ship's height    */
+#define TELEPORT_WARN      0.7f    /* seconds of shimmer (and a ghost at the new slot) before a jump */
+#define TELEPORT_MIN       3.0f    /* seconds between jumps: at least...                    */
+#define TELEPORT_MAX       6.0f    /* ...and at most                                        */
+#define ELITE_SIZE         1.7f    /* an Elite is this much bigger than a normal enemy      */
+#define ELITE_CHARGE       0.5f    /* its core glows for this long before a burst           */
+
 /* Fly-in entrances (M11). */
 #define ENTRY_SPEED       1100.0f  /* average speed along the curve, units per second (normal enemy speed) */
 #define ENTRY_TIME_MIN    0.9f     /* ...but no curve is quicker than this... */
@@ -55,6 +70,10 @@ static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITLING] = { 1.0f, 0.45f, 0.3f, 1.0f },    /* lighter red  */
     [ENEMY_GUNNER]    = { 0.95f, 1.0f, 0.3f, 1.0f },    /* acid yellow  */
     [ENEMY_DRONE]     = { 1.0f, 0.75f, 0.35f, 1.0f },   /* pale amber   */
+    [ENEMY_ESCORT]     = { 0.2f, 1.0f, 0.8f, 1.0f },    /* teal         */
+    [ENEMY_TELEPORTER] = { 1.0f, 0.45f, 1.0f, 1.0f },   /* orchid pink  */
+    [ENEMY_KAMIKAZE]   = { 1.0f, 0.55f, 0.1f, 1.0f },   /* hot orange   */
+    [ENEMY_ELITE]      = { 1.0f, 0.2f, 0.45f, 1.0f },   /* crimson      */
 };
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
 
@@ -87,6 +106,11 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
         spread = SDL_max(spread, 1.0f);
     }
     const float cell_w = CELL_W * spread, cell_h = CELL_H * (1.0f + (spread - 1.0f) * 0.5f);
+    f->cell_w = cell_w;
+    f->cell_h = cell_h;
+    /* The formation's own random numbers (Teleporter jumps), seeded from
+     * the wave itself: the same wave always plays out the same way. */
+    rng_seed(&f->rng, (Uint64)(pressure * 1000.0f) * 2654435761u + 17u, 5u);
 
     for (int row = 0; row < FORMATION_ROWS; row++) {
         for (int col = 0; col < FORMATION_COLS; col++) {
@@ -104,6 +128,8 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
             e->state = ENEMY_IN_FORMATION;
             e->hp    = enemy_max_hp(e->type);
             e->alive = true;
+            if (type == ENEMY_TELEPORTER) e->timer = rng_float_range(&f->rng, TELEPORT_MIN, TELEPORT_MAX);
+            if (type == ENEMY_ELITE)      e->timer = 2.0f + 0.35f * (float)col;   /* the first burst comes a moment after the wave starts */
             f->alive_count++;
         }
     }
@@ -139,12 +165,12 @@ static int enemy_index(const Formation *f, const Enemy *e)
     return (int)(e - f->enemies);
 }
 
-/* The slot of grid enemy 'e' this tick (prev = false) or last tick (true). */
-static Vec2 slot_at(const Formation *f, const Enemy *e, bool prev)
+/* Where grid slot 'index', with offset 'local' from the origin, is this
+ * tick (prev = false) or last tick (true). */
+static Vec2 slot_xy(const Formation *f, int index, Vec2 local, bool prev)
 {
-    int index = enemy_index(f, e);
     Vec2 o = prev ? f->prev_origin : f->origin;
-    if (index < 0 || index >= FORMATION_MAX) return vec2_add(o, e->local);   /* spare slots have no row */
+    if (index < 0 || index >= FORMATION_MAX) return vec2_add(o, local);   /* spare slots have no row */
     int row = index / FORMATION_COLS, col = index % FORMATION_COLS;
     const RowMotion *m = &f->rows[row];
     float x = o.x, y = o.y;
@@ -154,7 +180,21 @@ static Vec2 slot_at(const Formation *f, const Enemy *e, bool prev)
         float t = prev ? f->prev_anim_time : f->anim_time;
         y += WEAVE_AMPLITUDE * SDL_sinf(t * WEAVE_SPEED + (float)col * WEAVE_STEP);
     }
-    return vec2(x + e->local.x, y + e->local.y);
+    return vec2(x + local.x, y + local.y);
+}
+
+/* The slot of grid enemy 'e' this tick (prev = false) or last tick (true). */
+static Vec2 slot_at(const Formation *f, const Enemy *e, bool prev)
+{
+    return slot_xy(f, enemy_index(f, e), e->local, prev);
+}
+
+/* The offset from the origin of the EMPTY grid slot 'index' (a dead enemy's
+ * 'local' can't be trusted: the slot may never have been used). */
+static Vec2 empty_slot_local(const Formation *f, int index)
+{
+    int row = index / FORMATION_COLS, col = index % FORMATION_COLS;   /* whole-number division on purpose */
+    return vec2((float)col * f->cell_w, (float)row * f->cell_h);
 }
 
 /* Finds the left-most and right-most local x of living GRID enemies (their
@@ -354,6 +394,68 @@ void formation_finish_entry(Formation *f)
     f->entering = 0;
 }
 
+/* Off the bottom of the screen: reappear above it and fly home. */
+static void go_home_if_off_bottom(Enemy *e)
+{
+    if (e->pos.y > (float)GAME_HEIGHT + 60.0f) {
+        e->pos.y    = -60.0f;
+        e->prev_pos = e->pos;   /* no interpolation across the jump */
+        e->state    = ENEMY_RETURNING;
+        e->leader   = 0;
+    }
+}
+
+/* A Kamikaze (M11): first it shakes in its slot (the warning), then it
+ * picks where the ship is and flies at it in a straight line, faster and
+ * faster. The World blows it up when it reaches the ground. */
+static void update_kamikaze(Formation *f, Enemy *e, float dt)
+{
+    float s = f->dive_scale;
+    if (e->timer > 0.0f) {
+        e->timer -= dt;
+        Vec2 slot = slot_at(f, e, false);
+        float shake = 4.0f * SDL_sinf(f->anim_time * 60.0f);   /* a fast jitter */
+        e->pos = vec2(slot.x + shake, slot.y);
+        if (e->timer <= 0.0f) {
+            /* Lock on: the direction to the ship, as a unit vector. */
+            Vec2  to  = vec2_sub(vec2(f->drone_target_x, KAMIKAZE_AIM_Y), e->pos);
+            float len = SDL_max(vec2_length(to), 1.0f);
+            e->vel = vec2_scale(to, KAMIKAZE_START * s / len);
+        }
+        return;
+    }
+    float speed = vec2_length(e->vel);
+    if (speed < 1.0f) {   /* never: but a zero vector can't be normalised */
+        e->vel = vec2(0.0f, KAMIKAZE_START * s);
+        speed  = KAMIKAZE_START * s;
+    }
+    float faster = SDL_min(speed + KAMIKAZE_ACCEL * s * dt, KAMIKAZE_MAX * s);
+    e->vel = vec2_scale(e->vel, faster / speed);   /* same direction, new speed */
+    e->pos = vec2_add(e->pos, vec2_scale(e->vel, dt));
+    go_home_if_off_bottom(e);   /* only without a World (tests): the World grounds it first */
+}
+
+/* An Escort (M11) flying beside its leader: it catches up with its place
+ * (the leader's position + its offset) and then sticks to it. Returns false
+ * if the leader is gone (shot, or back home): the Escort then dives on by
+ * itself, at the ship. */
+static bool update_escort(Formation *f, Enemy *e, float dt)
+{
+    const Enemy *lead = &f->enemies[e->leader - 1];   /* 'leader' is 1 + an index: 0 means none */
+    if (!lead->alive || lead->state != ENEMY_DIVING) {
+        e->leader   = 0;
+        e->target_x = f->drone_target_x;
+        return false;
+    }
+    Vec2  want = vec2_add(lead->pos, e->offset);
+    Vec2  to   = vec2_sub(want, e->pos);
+    float dist = vec2_length(to);
+    float step = ESCORT_CATCH_UP * f->dive_scale * dt;
+    e->pos = (dist <= step) ? want : vec2_add(e->pos, vec2_scale(to, step / dist));
+    if (dt > 0.0f) e->vel = vec2_scale(vec2_sub(e->pos, e->prev_pos), 1.0f / dt);   /* for its heading */
+    return true;
+}
+
 /* Moves one enemy that's out of its slot, by its state. */
 static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
 {
@@ -363,8 +465,17 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
     switch (e->state) {
     case ENEMY_DIVING:
         if (!moving) {               /* player died / wave over: go home */
-            e->state = ENEMY_RETURNING;
+            e->state  = ENEMY_RETURNING;
+            e->leader = 0;
+            e->timer  = 0.0f;
             break;
+        }
+        if (e->type == ENEMY_KAMIKAZE) {
+            update_kamikaze(f, e, dt);
+            break;
+        }
+        if (e->type == ENEMY_ESCORT && e->leader > 0) {
+            if (update_escort(f, e, dt)) break;   /* false: its leader is gone, it dives on alone (below) */
         }
         /* A falling arc: gravity pulls it down, steering bends it towards
          * target_x. Velocity changes by acceleration x dt, position by
@@ -373,12 +484,7 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
         e->vel.x += clampf((e->target_x - e->pos.x) * DIVE_STEER, -700.0f, 700.0f) * s * dt;
         e->vel.x  = clampf(e->vel.x, -DIVE_MAX_SIDE * s, DIVE_MAX_SIDE * s);
         e->pos    = vec2_add(e->pos, vec2_scale(e->vel, dt));
-        if (e->pos.y > (float)GAME_HEIGHT + 60.0f) {
-            /* Off the bottom: reappear above the screen and fly home. */
-            e->pos.y    = -60.0f;
-            e->prev_pos = e->pos;   /* no interpolation across the jump */
-            e->state    = ENEMY_RETURNING;
-        }
+        go_home_if_off_bottom(e);
         break;
 
     case ENEMY_RETURNING: {
@@ -421,6 +527,72 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
     }
 }
 
+/* Picks an empty slot for Teleporter 'from' to jump to: inside the rows
+ * and columns the living grid uses (so it never jumps nearer the ground
+ * than the lowest row), not wanted by another Teleporter. Returns 1 + its
+ * index, or 0 if there is no free slot. */
+static int pick_jump_slot(Formation *f, int from)
+{
+    int top = FORMATION_ROWS, bottom = -1, left = FORMATION_COLS, right = -1;
+    bool wanted[FORMATION_MAX] = { false };
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f->enemies[i];
+        if (!e->alive) continue;
+        top    = SDL_min(top, i / FORMATION_COLS);
+        bottom = SDL_max(bottom, i / FORMATION_COLS);
+        left   = SDL_min(left, i % FORMATION_COLS);
+        right  = SDL_max(right, i % FORMATION_COLS);
+        if (e->tele_to > 0) wanted[e->tele_to - 1] = true;
+    }
+    int free_slots[FORMATION_MAX];
+    int n = 0;
+    for (int row = top; row <= bottom; row++) {
+        for (int col = left; col <= right; col++) {
+            int i = row * FORMATION_COLS + col;
+            if (i != from && !f->enemies[i].alive && !wanted[i]) free_slots[n++] = i;
+        }
+    }
+    return n > 0 ? 1 + free_slots[rng_range(&f->rng, 0, n)] : 0;
+}
+
+/* Teleporters (M11): every few seconds each one picks an empty slot,
+ * shimmers there and at home for TELEPORT_WARN seconds, then jumps. The
+ * jump MOVES the enemy to another element of the array (its index is its
+ * slot), so the struct is copied and the old element marked dead.
+ * alive_count doesn't change: it's the same enemy. */
+static void update_teleporters(Formation *f, float dt)
+{
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        Enemy *e = &f->enemies[i];
+        if (!e->alive || e->type != ENEMY_TELEPORTER || e->state != ENEMY_IN_FORMATION) continue;
+        e->timer -= dt;
+        if (e->tele_to == 0 && e->timer <= TELEPORT_WARN) {
+            e->tele_to = pick_jump_slot(f, i);
+            if (e->tele_to == 0) e->timer = TELEPORT_WARN + 1.0f;   /* nowhere to go: try again in a second */
+            continue;
+        }
+        if (e->tele_to == 0 || e->timer > 0.0f) continue;
+
+        int   to   = e->tele_to - 1;
+        Vec2  from = slot_at(f, e, false);
+        Enemy moved = *e;                      /* a copy of the whole struct */
+        moved.local     = empty_slot_local(f, to);
+        moved.tele_to   = 0;
+        moved.timer     = rng_float_range(&f->rng, TELEPORT_MIN, TELEPORT_MAX);
+        moved.hit_flash = 0.0f;
+        f->enemies[to] = moved;                /* ...copied into its new slot */
+        e->alive   = false;                    /* the old slot is empty now */
+        e->tele_to = 0;
+        if (f->jumps < 4) {
+            f->jump_from[f->jumps] = from;
+            f->jump_to[f->jumps]   = slot_at(f, &f->enemies[to], false);
+            f->jumps++;
+        }
+        /* If 'to' is further along than 'i', the loop reaches it again
+         * this tick, but its fresh timer stops it jumping twice. */
+    }
+}
+
 void formation_update(Formation *f, float dt, bool moving)
 {
     f->prev_origin    = f->origin;
@@ -443,9 +615,11 @@ void formation_update(Formation *f, float dt, bool moving)
 
     /* The grid holds still until everyone has flown in, so nobody chases
      * a moving slot. */
+    f->jumps = 0;
     if (!moving || grid_alive == 0 || f->entering > 0) {
         return;
     }
+    update_teleporters(f, dt);
 
     /* Fewer enemies = faster. With 1 left it moves at 2.8x base speed.
      * Measured against the wave's own starting count, so a small shape
@@ -537,25 +711,73 @@ void formation_kill(Formation *f, Enemy *e)
     f->alive_count--;
 }
 
+bool enemy_dives(EnemyType type)
+{
+    return type == ENEMY_DIVER || type == ENEMY_ESCORT || type == ENEMY_KAMIKAZE;
+}
+
+/* Takes grid enemy 'e' out of its slot to fly (it keeps its own position
+ * from now on, starting where its slot is). */
+static void leave_slot(Formation *f, Enemy *e)
+{
+    e->pos      = formation_enemy_pos(f, e);   /* still IN_FORMATION here: its slot */
+    e->prev_pos = slot_at(f, e, true);         /* where it was drawn last tick */
+    e->state    = ENEMY_DIVING;
+}
+
+/* Up to two Escorts in formation nearest to 'lead' (they must be close:
+ * within three slots) join it as wingmen, one each side. */
+static void recruit_escorts(Formation *f, Enemy *lead)
+{
+    Vec2  lead_pos = formation_enemy_pos(f, lead);
+    float sides[2] = { -1.0f, 1.0f };
+    for (int k = 0; k < 2; k++) {
+        Enemy *best = NULL;
+        float  best_d = 3.2f * f->cell_w;
+        for (int i = 0; i < FORMATION_MAX; i++) {
+            Enemy *e = &f->enemies[i];
+            if (!e->alive || e == lead || e->type != ENEMY_ESCORT || e->state != ENEMY_IN_FORMATION) continue;
+            float d = vec2_length(vec2_sub(slot_at(f, e, false), lead_pos));
+            if (d < best_d) { best = e; best_d = d; }
+        }
+        if (best == NULL) return;
+        leave_slot(f, best);
+        best->leader = enemy_index(f, lead) + 1;
+        best->offset = vec2(sides[k] * ESCORT_SIDE, -ESCORT_BACK);
+        best->bombs  = 1;   /* one shot on the way down */
+        best->bomb_timer = 0.4f * (float)k;   /* the two don't fire together */
+    }
+}
+
 Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x)
 {
     /* Collect the candidates' indices first, then pick one at random: every
-     * eligible Diver gets the same chance. */
+     * eligible Diver or Kamikaze gets the same chance. Escorts only lead
+     * when there's nobody else. */
     int candidates[FORMATION_MAX];
     int n = 0;
-    for (int i = 0; i < FORMATION_MAX; i++) {
-        const Enemy *e = &f->enemies[i];
-        if (e->alive && e->type == ENEMY_DIVER && e->state == ENEMY_IN_FORMATION) {
-            candidates[n++] = i;
+    for (int pass = 0; pass < 2 && n == 0; pass++) {
+        for (int i = 0; i < FORMATION_MAX; i++) {
+            const Enemy *e = &f->enemies[i];
+            if (!e->alive || e->state != ENEMY_IN_FORMATION) continue;
+            bool leads = (pass == 0) ? (e->type == ENEMY_DIVER || e->type == ENEMY_KAMIKAZE)
+                                     : (e->type == ENEMY_ESCORT);
+            if (leads) candidates[n++] = i;
         }
     }
     if (n == 0) return NULL;
 
     Enemy *e = &f->enemies[candidates[rng_range(rng, 0, n)]];
-    e->pos      = formation_enemy_pos(f, e);   /* still IN_FORMATION here: its slot */
-    e->prev_pos = slot_at(f, e, true);   /* where it was drawn last tick */
-    e->state    = ENEMY_DIVING;
+    leave_slot(f, e);
     e->target_x = target_x;
+    e->leader   = 0;
+    if (e->type == ENEMY_KAMIKAZE) {
+        e->timer = KAMIKAZE_WINDUP;   /* shakes first; picks its line when it goes */
+        e->vel   = vec2(0.0f, 0.0f);
+        return e;
+    }
+    if (e->type == ENEMY_ESCORT) e->bombs = 1;   /* an Escort leading: still one shot */
+    recruit_escorts(f, e);
     /* Start with a little hop up and outwards, away from the centre, before
      * gravity takes over: the classic "peel off" look. */
     float side  = (e->pos.x < (float)GAME_WIDTH * 0.5f) ? -1.0f : 1.0f;
@@ -565,10 +787,21 @@ Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x)
 
 int formation_diving_count(const Formation *f)
 {
+    /* Wingmen don't count: they come with their leader. */
     int n = 0;
     for (int i = 0; i < FORMATION_MAX; i++) {
         const Enemy *e = &f->enemies[i];
-        if (e->alive && (e->state == ENEMY_DIVING || e->state == ENEMY_RETURNING)) n++;
+        if (e->alive && e->leader == 0 && (e->state == ENEMY_DIVING || e->state == ENEMY_RETURNING)) n++;
+    }
+    return n;
+}
+
+int formation_escort_count(const Formation *f, const Enemy *leader)
+{
+    int want = enemy_index(f, leader) + 1, n = 0;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f->enemies[i];
+        if (e->alive && e->type == ENEMY_ESCORT && e->state == ENEMY_DIVING && e->leader == want) n++;
     }
     return n;
 }
@@ -581,6 +814,8 @@ void formation_send_home(Formation *f, Enemy *e)
     e->vel        = vec2(0.0f, 0.0f);
     e->state      = ENEMY_RETURNING;
     e->bombs      = 0;
+    e->leader     = 0;
+    e->timer      = 0.0f;
     e->hit_flash  = 0.0f;
 }
 
@@ -668,12 +903,15 @@ Vec2 enemy_hit_size(EnemyType type)
 {
     if (type == ENEMY_SPLITLING) return vec2(34.0f * WORLD_SCALE, 28.0f * WORLD_SCALE);
     if (type == ENEMY_DRONE)     return vec2(40.0f * WORLD_SCALE, 30.0f * WORLD_SCALE);
+    if (type == ENEMY_ELITE)     return vec2(ENEMY_HIT_W * ELITE_SIZE, ENEMY_HIT_H * ELITE_SIZE);
     return vec2(ENEMY_HIT_W, ENEMY_HIT_H);
 }
 
 int enemy_max_hp(EnemyType type)
 {
-    return (type == ENEMY_SHIELDED) ? 3 : 1;
+    if (type == ENEMY_SHIELDED) return 3;
+    if (type == ENEMY_ELITE)    return 10;
+    return 1;
 }
 
 /* The points for a type, before any bonus. */
@@ -690,6 +928,10 @@ static int base_score(EnemyType type)
     case ENEMY_SPLITLING: return 15;
     case ENEMY_GUNNER:    return 35;
     case ENEMY_DRONE:     return 20;
+    case ENEMY_ESCORT:     return 30;
+    case ENEMY_TELEPORTER: return 40;
+    case ENEMY_KAMIKAZE:   return 35;
+    case ENEMY_ELITE:      return 300;
     case ENEMY_TYPE_COUNT: break;
     }
     return 0;
@@ -698,9 +940,10 @@ static int base_score(EnemyType type)
 int enemy_score(EnemyType type, EnemyState state)
 {
     int points = base_score(type);
-    /* Double for a Diver caught mid-dive, and (M11) for anything shot while
-     * it is still flying in: a reward for getting stuck in early. */
-    if ((type == ENEMY_DIVER && state == ENEMY_DIVING) || state == ENEMY_ENTERING) points *= 2;
+    /* Double for a Diver, Escort or Kamikaze caught mid-dive, and (M11) for
+     * anything shot while it is still flying in: a reward for getting stuck
+     * in early. */
+    if ((enemy_dives(type) && state == ENEMY_DIVING) || state == ENEMY_ENTERING) points *= 2;
     return points;
 }
 
@@ -877,6 +1120,108 @@ static void draw_drone(Renderer *r, Vec2 p, float t, float angle, Color c)
     renderer_rect(r, p, blink, blink, color_scale(c, 1.5f));
 }
 
+/* Escort (M11): a swept-back chevron with a pod on each wing tip, turned to
+ * where it flies. */
+static void draw_escort(Renderer *r, Vec2 p, float t, float angle, Color c)
+{
+    static const Vec2 SHAPE[] = {
+        { 0.0f, 20.0f }, { 26.0f, -8.0f }, { 22.0f, -16.0f }, { 0.0f, -4.0f },
+        { -22.0f, -16.0f }, { -26.0f, -8.0f },
+    };
+    enum { N = sizeof SHAPE / sizeof SHAPE[0] };
+    Vec2 pts[N];
+    rotate_points(SHAPE, pts, N, angle);
+    neon_poly(r, pts, N, p, 3.0f, c);
+    Vec2 pods[2];
+    rotate_points((const Vec2[]){ { 28.0f, -14.0f }, { -28.0f, -14.0f } }, pods, 2, angle);
+    float blink = 5.0f + 1.5f * SDL_sinf(t * 8.0f);
+    renderer_rect(r, vec2_add(p, pods[0]), blink, blink, c);
+    renderer_rect(r, vec2_add(p, pods[1]), blink, blink, c);
+}
+
+/* Teleporter (M11): three arcs turning round a small diamond. */
+static void draw_teleporter(Renderer *r, Vec2 p, float t, Color c)
+{
+    for (int k = 0; k < 3; k++) {
+        float a0 = t * 2.2f + (float)k * 2.0f * SDL_PI_F / 3.0f;
+        for (int s = 0; s < 4; s++) {   /* each arc in 4 short straight pieces */
+            float u0 = a0 + (float)s * 0.3f, u1 = u0 + 0.3f;
+            neon_line(r, vec2(p.x + 26.0f * SDL_cosf(u0), p.y + 22.0f * SDL_sinf(u0)),
+                         vec2(p.x + 26.0f * SDL_cosf(u1), p.y + 22.0f * SDL_sinf(u1)), 2.5f, c);
+        }
+    }
+    static const Vec2 CORE[] = { { 0.0f, -10.0f }, { 8.0f, 0.0f }, { 0.0f, 10.0f }, { -8.0f, 0.0f } };
+    neon_poly(r, CORE, 4, p, 2.5f, c);
+}
+
+/* Kamikaze (M11): an arrowhead pointing down with a flickering flame at the
+ * back, turned to where it flies. */
+static void draw_kamikaze(Renderer *r, Vec2 p, float t, float angle, Color c)
+{
+    static const Vec2 SHAPE[] = {
+        { 0.0f, 28.0f }, { 18.0f, -6.0f }, { 8.0f, -2.0f }, { 10.0f, -20.0f },
+        { -10.0f, -20.0f }, { -8.0f, -2.0f }, { -18.0f, -6.0f },
+    };
+    enum { N = sizeof SHAPE / sizeof SHAPE[0] };
+    Vec2 pts[N];
+    rotate_points(SHAPE, pts, N, angle);
+    neon_poly(r, pts, N, p, 3.0f, c);
+    float flame = 10.0f + 6.0f * SDL_sinf(t * 31.0f);
+    Vec2 tail[3];
+    rotate_points((const Vec2[]){ { -6.0f, -20.0f }, { 0.0f, -20.0f - flame }, { 6.0f, -20.0f } }, tail, 3, angle);
+    neon_line(r, vec2_add(p, tail[0]), vec2_add(p, tail[1]), 2.5f, color_scale(c, 1.3f));
+    neon_line(r, vec2_add(p, tail[1]), vec2_add(p, tail[2]), 2.5f, color_scale(c, 1.3f));
+}
+
+/* Elite (M11): a big crowned hull with swept wings and a core that glows
+ * brighter as it charges a burst ('charge' 0..1). Drawn ELITE_SIZE times
+ * bigger than the others. */
+static void draw_elite(Renderer *r, Vec2 p, float t, float charge, Color c)
+{
+    static const Vec2 HULL[] = {
+        { 0.0f, 30.0f }, { 22.0f, 14.0f }, { 50.0f, 18.0f }, { 40.0f, -6.0f }, { 26.0f, -4.0f },
+        { 30.0f, -26.0f }, { 14.0f, -16.0f }, { 0.0f, -32.0f }, { -14.0f, -16.0f }, { -30.0f, -26.0f },
+        { -26.0f, -4.0f }, { -40.0f, -6.0f }, { -50.0f, 18.0f }, { -22.0f, 14.0f },
+    };
+    enum { N = sizeof HULL / sizeof HULL[0] };
+    neon_poly(r, HULL, N, p, 3.5f, c);
+    static const Vec2 INNER[] = { { 0.0f, -14.0f }, { 12.0f, 2.0f }, { 0.0f, 16.0f }, { -12.0f, 2.0f } };
+    neon_poly(r, INNER, 4, p, 2.5f, c);
+    float core = 9.0f + 3.0f * SDL_sinf(t * 4.0f) + 10.0f * charge;
+    renderer_rect(r, vec2(p.x, p.y + 2.0f), core, core, color_scale(c, 1.0f + 1.5f * charge));
+}
+
+/* The vector shape of any enemy type. 'angle' turns the ones that face
+ * where they fly; 'hp' shows on the Shielded's ring; 'charge' (0..1) on the
+ * Elite's core. */
+static void draw_shape(Renderer *r, EnemyType type, Vec2 p, float t, float angle, int hp, float charge, Color c)
+{
+    switch (type) {
+    case ENEMY_RAY:        draw_ray(r, p, t, c);                 break;
+    case ENEMY_HEX:        draw_hex(r, p, t, c);                 break;
+    case ENEMY_SHARD:      draw_shard(r, p, t, c);               break;
+    case ENEMY_DIVER:      draw_diver(r, p, t, angle, c);        break;
+    case ENEMY_SHIELDED:   draw_shielded(r, p, t, hp, c);        break;
+    case ENEMY_SPLITTER:   draw_splitter(r, p, t, c);            break;
+    case ENEMY_SPLITLING:  draw_splitling(r, p, t, c);           break;
+    case ENEMY_GUNNER:     draw_gunner(r, p, t, c);              break;
+    case ENEMY_DRONE:      draw_drone(r, p, t, angle, c);        break;
+    case ENEMY_ESCORT:     draw_escort(r, p, t, angle, c);       break;
+    case ENEMY_TELEPORTER: draw_teleporter(r, p, t, c);          break;
+    case ENEMY_KAMIKAZE:   draw_kamikaze(r, p, t, angle, c);     break;
+    case ENEMY_ELITE:      draw_elite(r, p, t, charge, c);       break;
+    case ENEMY_TYPE_COUNT: break;
+    }
+}
+
+void formation_draw_icon(Renderer *r, EnemyType type, Vec2 p, float size, float t)
+{
+    if (type < 0 || type >= ENEMY_TYPE_COUNT) return;
+    renderer_set_scale(r, p, size);
+    draw_shape(r, type, p, t, 0.0f, enemy_max_hp(type), 0.0f, ENEMY_COLORS[type]);
+    renderer_reset_scale(r);
+}
+
 /* ---------------------------------------------------------------------------
  * Drawing with sprites (generated images). The images are still, so a bit
  * of code-driven motion stands in for the vector shapes' animation:
@@ -897,6 +1242,10 @@ static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITLING] = ART_SPLITLING,
     [ENEMY_GUNNER]    = ART_GUNNER,
     [ENEMY_DRONE]     = ART_COUNT,   /* no sprite: always the vector shape */
+    [ENEMY_ESCORT]     = ART_COUNT,  /* M11 stage 4: vector shapes for now */
+    [ENEMY_TELEPORTER] = ART_COUNT,
+    [ENEMY_KAMIKAZE]   = ART_COUNT,
+    [ENEMY_ELITE]      = ART_COUNT,
 };
 
 /* On-screen width of each enemy sprite in logical units (the hitbox is
@@ -923,6 +1272,7 @@ static float heading(const Enemy *e)
 {
     if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING && e->state != ENEMY_ENTERING &&
         e->type != ENEMY_DRONE) return 0.0f;
+    if (e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->timer > 0.0f) return 0.0f;   /* still shaking in place */
     if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
     return -SDL_atan2f(e->vel.x, e->vel.y);
 }
@@ -1010,18 +1360,40 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
             continue;
         }
 
-        switch (e->type) {
-        case ENEMY_RAY:       draw_ray(r, p, t, c);                   break;
-        case ENEMY_HEX:       draw_hex(r, p, t, c);                   break;
-        case ENEMY_SHARD:     draw_shard(r, p, t, c);                 break;
-        case ENEMY_DIVER:     draw_diver(r, p, t, heading(e), c);     break;
-        case ENEMY_SHIELDED:  draw_shielded(r, p, t, e->hp, c);       break;
-        case ENEMY_SPLITTER:  draw_splitter(r, p, t, c);              break;
-        case ENEMY_SPLITLING: draw_splitling(r, p, t, c);             break;
-        case ENEMY_GUNNER:    draw_gunner(r, p, t, c);                break;
-        case ENEMY_DRONE:     draw_drone(r, p, t, heading(e), c);     break;
-        case ENEMY_TYPE_COUNT: break;
+        float charge = 0.0f;
+        if (e->type == ENEMY_ELITE && e->state == ENEMY_IN_FORMATION) {
+            charge = clampf(1.0f - e->timer / ELITE_CHARGE, 0.0f, 1.0f);   /* 0 until the last ELITE_CHARGE seconds */
         }
+        if (e->type == ENEMY_TELEPORTER && e->tele_to > 0) {
+            /* About to jump: it flickers (a soft shimmer with reduce flashing). */
+            float fast = r->style.reduce_flashing ? 8.0f : 40.0f;
+            c = color_with_alpha(c, 0.35f + 0.65f * SDL_fabsf(SDL_sinf(t * fast)));
+        }
+        draw_shape(r, e->type, p, t, heading(e), e->hp, charge, c);
         renderer_reset_scale(r);
+
+        if (e->type == ENEMY_TELEPORTER && e->tele_to > 0) {
+            /* A ghost ring at the slot it's about to jump to, closing in. */
+            int   to    = e->tele_to - 1;
+            Vec2  ghost = vec2_lerp(slot_xy(f, to, empty_slot_local(f, to), true),
+                                    slot_xy(f, to, empty_slot_local(f, to), false), alpha);
+            float close = clampf(e->timer / TELEPORT_WARN, 0.0f, 1.0f);   /* 1 just chosen .. 0 jumping */
+            float rad   = (18.0f + 26.0f * close) * WORLD_SCALE;
+            Color gc    = color_with_alpha(ENEMY_COLORS[ENEMY_TELEPORTER], 0.3f + 0.5f * (1.0f - close));
+            enum { GHOST_N = 10 };
+            Vec2 ring[GHOST_N];
+            for (int k = 0; k < GHOST_N; k++) {
+                float a = (float)k * 2.0f * SDL_PI_F / (float)GHOST_N + t;
+                ring[k] = vec2(rad * SDL_cosf(a), rad * 0.85f * SDL_sinf(a));
+            }
+            neon_poly(r, ring, GHOST_N, ghost, 2.0f, gc);
+        }
+        if (e->type == ENEMY_ELITE && e->hp < enemy_max_hp(ENEMY_ELITE)) {
+            /* Its health bar, just above it, once it's been hurt. */
+            float w  = ENEMY_HIT_W * ELITE_SIZE, y = p.y - ENEMY_HIT_H * ELITE_SIZE * 0.5f - 10.0f;
+            float hp = (float)e->hp / (float)enemy_max_hp(ENEMY_ELITE);
+            renderer_rect(r, vec2(p.x, y), w, 5.0f, (Color){ 0.25f, 0.05f, 0.1f, 0.8f });
+            renderer_rect(r, vec2(p.x - w * 0.5f * (1.0f - hp), y), w * hp, 5.0f, color_scale(ENEMY_COLORS[ENEMY_ELITE], 1.4f));
+        }
     }
 }

@@ -254,6 +254,21 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_SAW, .freq_start = 80, .freq_end = 90, .duration = 1.0f,
           .attack = 0.08f, .decay_power = 0.7f, .volume = 0.14f,
           .filter_start = 0.25f, .filter_end = 0.2f } } },
+    /* Teleport (M11): a sine leaping up in quick steps (x1.5 each, a fifth)
+     * over a short hiss: "blink". */
+    [SFX_TELEPORT] = { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 520, .freq_end = 520, .duration = 0.22f,
+          .attack = 0.002f, .decay_power = 1.0f, .volume = 0.16f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.5f },
+        { .wave = WAVE_NOISE, .freq_start = 7000, .freq_end = 3000, .duration = 0.08f,
+          .attack = 0.001f, .decay_power = 1.5f, .volume = 0.04f,
+          .filter_start = 0.7f, .filter_end = 0.4f } } },
+    /* Kamikaze (M11): a saw climbing as it winds up and goes, the filter
+     * opening with it: a scream that tells you to look up. */
+    [SFX_KAMIKAZE] = { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 220, .freq_end = 900, .duration = 0.8f,
+          .attack = 0.05f, .decay_power = 0.6f, .volume = 0.12f,
+          .filter_start = 0.2f, .filter_end = 0.7f } } },
     [SFX_DENIED] = { .layer_count = 1, .layers = {
         { .wave = WAVE_SQUARE, .freq_start = 140, .freq_end = 130, .duration = 0.12f,
           .attack = 0.003f, .decay_power = 0.8f, .volume = 0.14f, .duty = 0.5f,
@@ -400,6 +415,8 @@ const char *sfx_name(SfxId id)
         [SFX_EXTRA_LIFE]     = "extra_life",
         [SFX_MEDAL]          = "medal",
         [SFX_CARRIER]        = "carrier",
+        [SFX_TELEPORT]       = "teleport",
+        [SFX_KAMIKAZE]       = "kamikaze",
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }

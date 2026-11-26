@@ -105,6 +105,7 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_UPGRADE_CHOSEN] = "upgrade_chosen",
     [EVT_SCORE_CHANGED] = "score_changed",
     [EVT_GAME_OVER]     = "game_over",
+    [EVT_ENEMY_TELEPORTED] = "enemy_teleported",
 };
 
 const char *event_type_name(EventType type)

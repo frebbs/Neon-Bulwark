@@ -41,6 +41,11 @@ typedef enum EnemyType {
     ENEMY_SPLITLING,  /* 15 points: a Splitter's fast little fragment             */
     ENEMY_GUNNER,     /* 35 points: yellow turret, fires aimed shots or a spread  */
     ENEMY_DRONE,      /* 20 points: a boss's little attack craft that homes in    */
+    /* M11 stage 4: */
+    ENEMY_ESCORT,     /* 30 points (x2 flying): teal wingman that dives beside a leader and fires once */
+    ENEMY_TELEPORTER, /* 40 points: pink ring that blinks into empty slots of the formation        */
+    ENEMY_KAMIKAZE,   /* 35 points (x2 flying): orange arrow that shakes, then rams the ground     */
+    ENEMY_ELITE,      /* 300 points: a mini-boss in the formation, 10 hits, aimed bursts, always drops */
     ENEMY_TYPE_COUNT
 } EnemyType;
 
@@ -77,6 +82,19 @@ typedef struct Enemy {
     float      target_x;    /* DIVING: the x it swoops towards */
     int        bombs;       /* DIVING Diver: bombs it may still drop this dive (set by the World) */
     float      bomb_timer;  /* DIVING Diver: seconds until it may drop the next one */
+
+    /* M11 stage 4, by type:
+     *   Escort:     'leader' = 1 + the index of the enemy it flies beside
+     *               (0 = none: it dives on its own); 'offset' = where beside
+     *               it; 'bombs' = shots it may still fire this dive.
+     *   Teleporter: 'timer' counts down to the next jump; 'tele_to' = 1 +
+     *               the index of the slot it jumps to (0 = no jump chosen).
+     *   Kamikaze:   'timer' &gt; 0 while it shakes in its slot before it goes.
+     *   Elite:      'timer' counts down to its next burst. */
+    int        leader;
+    Vec2       offset;
+    float      timer;
+    int        tele_to;
 
     /* ENTERING (M11): a curve from 'enter_from' through two control points
      * to its slot (the slot is read live, so a weaving row still lines up).
@@ -131,6 +149,12 @@ typedef struct Formation {
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
     float drone_target_x;   /* where drones steer to (the World sets it to the ship's x each tick) */
     int   entering;         /* M11: enemies still flying in (the grid holds still until it is 0) */
+    float cell_w, cell_h;   /* this wave's slot spacing (a Teleporter's new slot is worked out from it) */
+    Rng   rng;              /* the formation's own random numbers (where Teleporters jump) */
+    /* Teleporter jumps made during the LAST formation_update, for the World
+     * to show (sparks and a sound): where each one left and arrived. */
+    int   jumps;
+    Vec2  jump_from[4], jump_to[4];
 } Formation;
 
 /* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
@@ -187,9 +211,17 @@ void formation_send_home(Formation *f, Enemy *e);
  * so enemies never shoot through their friends. NULL if there is none. */
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
 
-/* Sends a random Diver that's in formation on a dive towards 'target_x'.
- * Returns it, or NULL if no Diver is available. */
+/* Sends a random Diver or Kamikaze that's in formation on a dive towards
+ * 'target_x' (M11: or an Escort, when there's neither). Up to two Escorts
+ * near it go along as wingmen. Returns the leader, or NULL if nobody can go. */
 Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x);
+
+/* M11 stage 4: the wingmen flying beside 'leader' (an enemy inside f). */
+int formation_escort_count(const Formation *f, const Enemy *leader);
+
+/* True for the types that leave the formation to attack (Diver, Escort,
+ * Kamikaze). */
+bool enemy_dives(EnemyType type);
 
 /* How many enemies are diving or returning right now. */
 int  formation_diving_count(const Formation *f);
@@ -222,3 +254,7 @@ int   enemy_score(EnemyType type, EnemyState state);
 Color enemy_color(EnemyType type);   /* base neon colour, also used for its explosion */
 /* 'art' may be NULL: then every enemy is drawn as its vector outline. */
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha);
+
+/* One enemy's vector shape at 'p', 'size' times its design size (for the
+ * how-to-play pages). */
+void formation_draw_icon(Renderer *r, EnemyType type, Vec2 p, float size, float t);

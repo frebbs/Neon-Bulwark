@@ -20,11 +20,11 @@
 #include "game/pickup.h"
 
 /* What picture a row has. */
-typedef enum RowPic { PIC_NONE, PIC_ART, PIC_PICKUP } RowPic;
+typedef enum RowPic { PIC_NONE, PIC_ART, PIC_PICKUP, PIC_ENEMY } RowPic;
 
 typedef struct HelpRow {
     RowPic      pic;
-    int         id;      /* an ArtId (PIC_ART) or a PickupType (PIC_PICKUP) */
+    int         id;      /* an ArtId (PIC_ART), a PickupType (PIC_PICKUP) or an EnemyType (PIC_ENEMY, drawn as its vector shape) */
     const char *line1;
     const char *line2;   /* may be NULL */
 } HelpRow;
@@ -46,6 +46,13 @@ static const HelpPage PAGES[] = {
         { PIC_ART, ART_SPLITTER, "SPLITTER 30", "BREAKS INTO TWO SPLITLINGS THAT BLAST THE GROUND" },
         { PIC_ART, ART_GUNNER,   "GUNNER 35", "FIRES AIMED SHOTS AND SPREADS" },
         { PIC_NONE, 0,           "WATCH THE ORANGE MARKS ON THE GROUND", "THEY SHOW EXACTLY WHERE A BOMB OR SPLITLING WILL BLAST" },
+    } },
+    { "MORE ENEMIES", {
+        { PIC_ENEMY, ENEMY_ESCORT,     "ESCORT 30", "FLIES BESIDE A DIVER AND FIRES ONCE ON THE WAY DOWN" },
+        { PIC_ENEMY, ENEMY_TELEPORTER, "TELEPORTER 40", "BLINKS TO AN EMPTY PLACE. A GHOST RING SHOWS WHERE" },
+        { PIC_ENEMY, ENEMY_KAMIKAZE,   "KAMIKAZE 35", "SHAKES THEN RAMS THE GROUND. THE ORANGE MARK SHOWS WHERE" },
+        { PIC_ENEMY, ENEMY_ELITE,      "ELITE 300", "TEN HITS. AIMED BURSTS WHEN ITS CORE GLOWS. ALWAYS DROPS A CAPSULE" },
+        { PIC_NONE, 0,                 "DIVERS ESCORTS AND KAMIKAZES SCORE DOUBLE", "WHEN YOU SHOOT THEM IN FLIGHT" },
     } },
     { "WEAPON POWER-UPS", {
         { PIC_NONE, 0,                "DESTROYED ENEMIES SOMETIMES DROP A CAPSULE", "FLY INTO IT TO CATCH IT. WEAPONS LAST 12 SECONDS" },
@@ -126,6 +133,8 @@ static void draw_row(App *app, const HelpRow *row, float y)
     const float pic_x = 470.0f, text_x = 560.0f;
     if (row->pic == PIC_PICKUP) {
         pickup_draw_icon(r, &app->art, (PickupType)row->id, vec2(pic_x, y + 20.0f), 56.0f, 1.6f);
+    } else if (row->pic == PIC_ENEMY) {
+        formation_draw_icon(r, (EnemyType)row->id, vec2(pic_x, y + 20.0f), row->id == ENEMY_ELITE ? 0.95f : 1.3f, app->ui_time);
     } else if (row->pic == PIC_ART) {
         const Texture *tex = art_get(&app->art, (ArtId)row->id);
         if (tex != NULL) {

@@ -6,7 +6,8 @@
 #   row = ... <    M11: the row slides on its own, starting left ('>' right; '<<' '>>' fast)
 #   row = ... ~    M11: the row weaves up and down
 #   boss = warden  a boss fight instead of a formation
-# Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner
+# Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner,
+#   M11: W Escort (wingman), T Teleporter, K Kamikaze, E Elite (a mini-boss)
 #   boss = hive    the boss: warden, hive, prism, helix, stinger or bastion
 #   variant = ...  optional twist: fortified, brood, lancer, gunship
 #   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low
@@ -73,10 +74,10 @@ row = RRRRRRRRRRRR
 
 [wave 7]
 entry = top
-# every row on its own, neighbours the other way
+# Escorts; every row on its own, neighbours the other way
 row = GGGGGGGGGG <
 row = OOOOOOOOOO >
-row = XXXXXXXXXX <
+row = WWWWWWWWWW <
 row = DDDDDDDDDD >
 row = RRRRRRRRRR <
 
@@ -86,9 +87,10 @@ boss = hive
 [wave 9]
 entry = cross
 spread = 1.1
+# Teleporters
 row = OOOOOOOOOOOOO
 row = GGGGGGGG >>
-row = XXXXXXXXXXXXX
+row = XTXTXTXTXTXTX
 row = DDDDDDDD <<
 row = DXDXDXDXDXDXD
 row = RRRRRRRRRRRRR
@@ -97,8 +99,9 @@ row = RRRRRRRRRRRRR
 entry = loop
 spread = 1.1
 row = OOOOOOOOOOOOO
+# Kamikazes
 row = GGGGGGGGGGGGG ~
-row = DHDHDHDHDHDHD
+row = KHKHKHKHKHKHK
 row = HHHHHHHHHHHHH ~
 row = RRRRRRRRRRRRR
 row = RSRSRSRSRSRSR
@@ -106,11 +109,12 @@ row = RSRSRSRSRSRSR
 [wave 11]
 entry = sides
 spread = 1.1
-row = GGGGGGGGGGGGGG
+# Elites
+row = GGG.E.GG.E.GGG
 row = OOOOOOOOOOOOOO
 row = XXXXXXX <
 row = XXXXXXX >
-row = DDDDDDDDDDDDDD
+row = DWDWDWDWDWDWDW
 row = RRRRRRRRRRRRRR
 
 [wave 12]
@@ -121,8 +125,8 @@ entry = top
 spread = 1.2
 row = O............O
 row = GG..........GG
-row = XXX........XXX
-row = .DDD......DDD.
+row = XTX........XTX
+row = .DWD......DWD.
 row = ..HHH....HHH..
 row = ...RRRRRRRR...
 
@@ -134,13 +138,13 @@ row = GGGGGG..GGGGGG ~
 row = DDDDDD..DDDDDD
 row = XXXXXX..XXXXXX ~
 row = RRRRRR..RRRRRR
-row = RRRRRR..RRRRRR
+row = RKRKRK..KRKRKR
 
 [wave 15]
 entry = cross
 spread = 1.2
 row = GOGOGOGOGOGOGO
-row = XXXXXXXXXX <
+row = XTXTXTXTXT <
 row = DDDDDDDDDD >
 row = SSSSSSSSSSSSSS
 row = HSHSHSHSHSHSHS
@@ -152,7 +156,7 @@ boss = helix
 [wave 17]
 entry = sides
 spread = 1.25
-row = ......OO......
+row = .....E..E.....
 row = ....GGGGGG....
 row = ..XXXXXXXXXX..
 row = DDDDDDDDDDDDDD ~
@@ -166,7 +170,7 @@ spread = 1.25
 row = OO..OO..OO..OO
 row = GG..GG..GG..GG <
 row = XX..XX..XX..XX
-row = DD..DD..DD..DD >
+row = DW..WD..DW..WD >
 row = DD..DD..DD..DD
 row = RR..RR..RR..RR
 
@@ -174,7 +178,7 @@ row = RR..RR..RR..RR
 entry = cross
 spread = 1.25
 row = OOOOOOOOOOOOOO
-row = GG..........GG
+row = GG...E..E...GG
 row = XX..........XX
 row = DDDDDD >>
 row = SS..........SS
@@ -188,9 +192,9 @@ entry = top
 spread = 1.3
 row = OOOO......OOOO <
 row = GGGGG....GGGGG >
-row = XXXXXXXXXXXXXX <
+row = XTXTXTXTXTXTXT <
 row = DDDDDDDDDDDDDD >
-row = XXXXXXXXXXXXXX <
+row = KXKXKXKXKXKXKX <
 row = GGGGG....GGGGG >
 
 [wave 22]
@@ -199,8 +203,8 @@ spread = 1.3
 row = O.O.O.O.O.O.O.
 row = .G.G.G.G.G.G.G ~
 row = X.X.X.X.X.X.X.
-row = .D.D.D.D.D.D.D ~
-row = S.S.S.S.S.S.S.
+row = .D.W.D.W.D.W.D ~
+row = K.S.K.S.K.S.K.
 row = .H.H.H.H.H.H.H ~
 row = R.R.R.R.R.R.R.
 

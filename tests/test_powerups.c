@@ -519,8 +519,10 @@ static void test_drops(void)
     printf("  3 min bot (Easy): %d drops\n", easy.drops);
     CHECK(easy.drops >= 3);
 
-    /* The chance table: every enemy can drop, tougher ones more often. */
+    /* The chance table: every enemy can drop, tougher ones more often.
+     * (The Elite, M11, always drops: test_world checks that.) */
     for (int t = 0; t < ENEMY_TYPE_COUNT; t++) {
+        if (t == ENEMY_ELITE) continue;
         CHECK(pickup_drop_chance((EnemyType)t) > 0.0f && pickup_drop_chance((EnemyType)t) < 0.2f);
     }
     CHECK(pickup_drop_chance(ENEMY_SHIELDED) > pickup_drop_chance(ENEMY_RAY));

@@ -52,6 +52,8 @@ typedef enum SfxId {
     SFX_EXTRA_LIFE,       /* an extra life: a longer triumphant arpeggio */
     SFX_MEDAL,            /* a medal caught: a sparkly ping */
     SFX_CARRIER,          /* the carrier arrives: a warbling two-tone hum */
+    SFX_TELEPORT,         /* M11: a Teleporter jumps: a quick rising shimmer */
+    SFX_KAMIKAZE,         /* M11: a Kamikaze goes: a rising scream */
     SFX_COUNT
 } SfxId;
 

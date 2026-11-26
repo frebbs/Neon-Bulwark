@@ -74,6 +74,12 @@ BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss v
 left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
 **Entrances:** each wave flies in along curves before it starts marching; nobody shoots or dives
 until all are in place, and an enemy shot on its way in scores double.
+**Enemies (M11):** besides the Rays, Hexes, Shards, Divers, Shielded, Splitters and Gunners, later
+waves bring **Escorts** (wingmen that dive beside a Diver and fire once), **Teleporters** (blink into
+empty places in the formation; a ghost ring shows where), **Kamikazes** (shake, then ram the ground
+where you were; an orange mark shows where) and **Elites** (mini-bosses: ten hits, aimed bursts
+when their core glows, always drop a capsule). Wave file letters: `R H S D O X G`, and `W T K E` for
+these four. HOW TO PLAY has a page on them.
 **Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
 seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
 a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold

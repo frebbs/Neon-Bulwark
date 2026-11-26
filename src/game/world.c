@@ -294,7 +294,9 @@ void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool 
     add_trauma(w, 0.25f);
     /* The combo multiplies kill points (only kill points). */
     add_score(w, enemy_score(e->type, state) * powerups_register_kill(w));
-    if (can_drop) {
+    if (e->type == ENEMY_ELITE) {
+        powerups_drop(w, pos);   /* M11: an Elite always drops a capsule, however it died */
+    } else if (can_drop) {
         powerups_maybe_drop(w, pos, e->type);
     }
     if (e->type == ENEMY_SPLITTER) {
@@ -434,10 +436,13 @@ static void update_dives(World *w, float dt)
     }
     Enemy *diver = formation_launch_diver(&w->formation, &w->rng, w->player.pos.x);
     if (diver != NULL) {
-        /* The difficulty decides how many bombs it carries; the formation
-         * code doesn't know about difficulty, so the World arms it here. */
-        diver->bombs      = profile(w)->diver_bombs;
-        diver->bomb_timer = 0.0f;
+        /* The difficulty decides how many bombs a Diver carries; the
+         * formation code doesn't know about difficulty, so the World arms
+         * it here. (Escorts carry one shot instead; Kamikazes ARE the bomb.) */
+        if (diver->type == ENEMY_DIVER) {
+            diver->bombs      = profile(w)->diver_bombs;
+            diver->bomb_timer = 0.0f;
+        }
         emit(w, EVT_ENEMY_DIVE, diver->type, diver->pos.x);
     }
 }
@@ -467,6 +472,80 @@ static void update_diver_bombs(World *w, float dt)
             e->bomb_timer = BOMB_GAP;
             emit(w, EVT_BOMB_DROPPED, 0, pos.x);
         }
+    }
+}
+
+/* An Escort (M11) fires its one shot on the way down, straight at the
+ * ship, from the same kind of spot a Diver bombs from: roughly above it
+ * and still high enough to dodge. */
+static void update_escort_shots(World *w, float dt)
+{
+    const DifficultyProfile *d = profile(w);
+    float speed = (520.0f + 200.0f * wave_pressure(w->wave, w->difficulty)) * d->enemy_bullet_speed * 0.85f;
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_ESCORT || e->state != ENEMY_DIVING || e->bombs <= 0) continue;
+        e->bomb_timer -= dt;
+        bool above = SDL_fabsf(e->pos.x - w->player.pos.x) < 2.0f * BOMB_DROP_RANGE_X;
+        bool high  = e->pos.y > 200.0f && e->pos.y < w->player.pos.y - BOMB_MIN_HEIGHT;
+        if (e->bomb_timer > 0.0f || !above || !high) continue;
+        Vec2  muzzle = vec2(e->pos.x, e->pos.y + 18.0f);
+        Vec2  to     = vec2_sub(w->player.pos, muzzle);
+        float len    = SDL_max(vec2_length(to), 1.0f);
+        if (bullet_spawn(&w->enemy_bullets, muzzle, vec2_scale(to, speed / len)) != NULL) {
+            e->bombs--;
+            particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);
+            emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
+        }
+    }
+}
+
+/* Elites (M11) fire on their own clock, whoever is below them: a fan of
+ * three aimed shots after their core has glowed for a moment (the glow is
+ * drawn from the same timer, so it's an honest warning). */
+#define ELITE_BURST_MIN 2.6f
+#define ELITE_BURST_MAX 3.8f
+static void update_elite_fire(World *w, float dt)
+{
+    if (w->formation.entering > 0) return;
+    const DifficultyProfile *d = profile(w);
+    float pressure = wave_pressure(w->wave, w->difficulty);
+    float speed    = (520.0f + 200.0f * pressure) * d->enemy_bullet_speed * 0.8f;
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_ELITE || e->state != ENEMY_IN_FORMATION) continue;
+        e->timer -= dt;
+        if (e->timer > 0.0f) continue;
+        e->timer = rng_float_range(&w->rng, ELITE_BURST_MIN, ELITE_BURST_MAX) / ((1.0f + 0.5f * pressure) * d->enemy_fire_rate);
+
+        Vec2  from   = formation_enemy_pos(&w->formation, e);
+        Vec2  muzzle = vec2(from.x, from.y + 30.0f * WORLD_SCALE);
+        Vec2  to     = vec2_sub(w->player.pos, muzzle);
+        float len    = SDL_max(vec2_length(to), 1.0f);
+        Vec2  dir    = vec2_scale(to, 1.0f / len);
+        bool  fired  = false;
+        for (int s = -1; s <= 1; s++) {
+            /* Turn the aim by -0.16, 0, +0.16 radians (about 9 degrees). */
+            float a = 0.16f * (float)s, c = SDL_cosf(a), sn = SDL_sinf(a);
+            Vec2  v = vec2((dir.x * c - dir.y * sn) * speed, (dir.x * sn + dir.y * c) * speed);
+            fired |= (bullet_spawn(&w->enemy_bullets, muzzle, v) != NULL);
+        }
+        if (fired) {
+            particles_sparks(&w->particles, muzzle, SPARK_PINK, 8, 1.0f);
+            emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
+        }
+    }
+}
+
+/* Teleporter jumps (M11) made in the last formation update: a burst of
+ * sparks where it left and where it arrived, and a sound. */
+static void show_teleports(World *w)
+{
+    for (int j = 0; j < w->formation.jumps; j++) {
+        Color c = enemy_color(ENEMY_TELEPORTER);
+        particles_sparks(&w->particles, w->formation.jump_from[j], c, 10, 0.0f);
+        particles_sparks(&w->particles, w->formation.jump_to[j], c, 14, 0.0f);
+        emit(w, EVT_ENEMY_TELEPORTED, ENEMY_TELEPORTER, w->formation.jump_to[j].x);
     }
 }
 
@@ -866,7 +945,10 @@ static void crash_enemy(World *w, Enemy *e, Vec2 pos)
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     emit(w, EVT_ENEMY_CRASHED, (int)e->type, pos.x);
     add_trauma(w, 0.2f);
-    if (e->state == ENEMY_FREE) {   /* Splitlings and drones have no slot to go back to */
+    if (e->type == ENEMY_KAMIKAZE) {   /* M11: it goes off on impact: gone for good */
+        emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
+        formation_kill(&w->formation, e);
+    } else if (e->state == ENEMY_FREE) {   /* Splitlings and drones have no slot to go back to */
         emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
         formation_kill(&w->formation, e);
     } else {
@@ -1045,9 +1127,18 @@ static bool collide_enemy_bullets(World *w)
 }
 
 /* Splitlings that reach the ground line explode (no points): the blast
- * can catch the player if they're close. */
+ * can catch the player if they're close. So do Kamikazes (M11). */
 static void ground_free_enemies(World *w)
 {
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (e->alive && e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->pos.y > WORLD_GROUND_Y - 10.0f) {
+            emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
+            formation_kill(&w->formation, e);
+            particles_explosion(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type));
+            ground_blast(w, e->pos.x, BLAST_SPLIT, 3);
+        }
+    }
     for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (e->alive && e->pos.y > WORLD_GROUND_Y - 10.0f) {
@@ -1251,8 +1342,11 @@ void world_update(World *w, const Input *input, float dt)
          * (M9). The player, their shots and the effects keep real time. */
         float edt = powerups_enemy_dt(w, dt);
         formation_update(&w->formation, edt, true);
+        show_teleports(w);
         update_dives(w, edt);
         update_diver_bombs(w, edt);
+        update_escort_shots(w, edt);
+        update_elite_fire(w, edt);
         update_boss(w, edt, true);
         powerups_update_carrier(w, edt);
         update_hazards(w, edt);

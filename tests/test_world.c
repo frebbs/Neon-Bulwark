@@ -14,6 +14,7 @@
 #include "game/world.h"
 #include "game/demo_bot.h"
 #include "game/pickup.h"
+#include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
 
 static int g_failures = 0;
@@ -464,6 +465,217 @@ static void test_fly_in(void)
     CHECK(fired_after);
 }
 
+/* M11 stage 4: Escorts, Teleporters, Kamikazes and Elites. */
+static Enemy *first_alive(Formation *f, EnemyType type)
+{
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        if (f->enemies[i].alive && f->enemies[i].type == type) return &f->enemies[i];
+    }
+    return NULL;
+}
+
+static void kill_all_of(Formation *f, EnemyType type)
+{
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        if (f->enemies[i].alive && f->enemies[i].type == type) formation_kill(f, &f->enemies[i]);
+    }
+}
+
+static void test_m11_enemies(void)
+{
+    static WaveSet set;
+    CHECK(wave_set_parse(&set,
+        "[wave 1]\n"
+        "row = ..E..\n"
+        "row = WDW\n"
+        "row = T.T.T\n"
+        "row = KKKKK\n"));
+    const WaveDef *d = wave_set_get(&set, 1);
+    CHECK(d->cells[0][2] == ENEMY_ELITE);                               /* already centred: stays */
+    CHECK(d->cells[1][1] == ENEMY_ESCORT && d->cells[1][3] == ENEMY_ESCORT);   /* "WDW" centred under the 5 */
+    CHECK(d->cells[2][0] == ENEMY_TELEPORTER && d->cells[2][1] == WAVE_EMPTY && d->cells[3][4] == ENEMY_KAMIKAZE);
+    CHECK(enemy_max_hp(ENEMY_ELITE) == 10);
+    /* A row that is already centred, gaps and all, stays where it was
+     * written (Classic 17's diamond: "....GGGGGG...." keeps columns 4-9). */
+    const WaveDef *diamond = wave_set_get(&g_classic, 17);
+    CHECK(diamond->cells[1][3] == WAVE_EMPTY && diamond->cells[1][4] == ENEMY_GUNNER &&
+          diamond->cells[1][9] == ENEMY_GUNNER && diamond->cells[1][10] == WAVE_EMPTY);
+    CHECK(enemy_hit_size(ENEMY_ELITE).x > ENEMY_HIT_W);
+    CHECK(enemy_score(ENEMY_KAMIKAZE, ENEMY_DIVING) == 2 * enemy_score(ENEMY_KAMIKAZE, ENEMY_IN_FORMATION));
+    CHECK(enemy_score(ENEMY_ESCORT, ENEMY_DIVING) == 2 * enemy_score(ENEMY_ESCORT, ENEMY_IN_FORMATION));
+    CHECK(enemy_dives(ENEMY_ESCORT) && enemy_dives(ENEMY_KAMIKAZE) && !enemy_dives(ENEMY_ELITE));
+
+    static Formation f;   /* static: about 15 KB */
+    Rng rng;
+    rng_seed(&rng, 1, 1);
+
+    /* Escorts: a Diver takes the two next to it along as wingmen. They
+     * catch up with their places beside it, and fly on alone if it's shot. */
+    formation_spawn(&f, d, 0.3f);
+    kill_all_of(&f, ENEMY_KAMIKAZE);   /* so the Diver is the only one who can lead */
+    f.drone_target_x = 960.0f;
+    Enemy *lead = formation_launch_diver(&f, &rng, 960.0f);
+    CHECK(lead != NULL && lead->type == ENEMY_DIVER);
+    CHECK(formation_escort_count(&f, lead) == 2);
+    CHECK(formation_diving_count(&f) == 1);   /* wingmen don't use up a dive */
+    for (int t = 0; t < GAME_TICK_RATE / 2; t++) formation_update(&f, GAME_TICK_DT, true);
+    int beside = 0;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f.enemies[i];
+        if (!e->alive || e->type != ENEMY_ESCORT || e->state != ENEMY_DIVING) continue;
+        CHECK(e->bombs == 1);   /* still holding its shot (only the World fires it) */
+        if (vec2_length(vec2_sub(e->pos, vec2_add(lead->pos, e->offset))) < 20.0f) beside++;
+    }
+    CHECK(beside == 2);
+    formation_kill(&f, lead);
+    formation_update(&f, GAME_TICK_DT, true);
+    int alone = 0;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &f.enemies[i];
+        if (e->alive && e->type == ENEMY_ESCORT && e->state == ENEMY_DIVING && e->leader == 0) alone++;
+    }
+    CHECK(alone == 2);
+    bool home = false;
+    for (int t = 0; t < GAME_TICK_RATE * 15 && !home; t++) {
+        formation_update(&f, GAME_TICK_DT, true);
+        home = formation_diving_count(&f) == 0;
+    }
+    CHECK(home);   /* both came back round to their slots */
+
+    /* Kamikazes: one shakes in its slot first, then flies in a straight
+     * line at where the ship was, faster and faster. No wingmen. */
+    formation_spawn(&f, d, 0.3f);
+    kill_all_of(&f, ENEMY_DIVER);
+    f.drone_target_x = 300.0f;
+    Enemy *k = formation_launch_diver(&f, &rng, 300.0f);
+    CHECK(k != NULL && k->type == ENEMY_KAMIKAZE && k->timer > 0.0f);
+    CHECK(formation_escort_count(&f, k) == 0);
+    float start_x = k->pos.x;
+    bool  stayed = true;
+    int   guard = 0;
+    while (k->timer > 0.0f && guard++ < GAME_TICK_RATE * 2) {
+        formation_update(&f, GAME_TICK_DT, true);
+        if (k->timer <= 0.0f) break;   /* it just went */
+        Vec2 slot = vec2_add(f.origin, k->local);   /* a grid row: its slot moves with the march */
+        if (vec2_length(vec2_sub(k->pos, slot)) > 6.0f) stayed = false;   /* only the little shake */
+    }
+    CHECK(stayed);
+    CHECK(guard > GAME_TICK_RATE / 2);   /* the warning lasts long enough to see */
+    Vec2  dir0 = k->vel;
+    float speed0 = vec2_length(dir0);
+    bool  straight = true;
+    for (int t = 0; t < 20; t++) {
+        formation_update(&f, GAME_TICK_DT, true);
+        float cross = dir0.x * k->vel.y - dir0.y * k->vel.x;   /* 0 when the two point the same way */
+        if (SDL_fabsf(cross) > 0.01f * speed0 * vec2_length(k->vel)) straight = false;
+    }
+    CHECK(straight);
+    CHECK(vec2_length(k->vel) > speed0);
+    CHECK((300.0f - start_x) * k->vel.x >= 0.0f && k->vel.y > 0.0f);   /* towards the target, downwards */
+
+    /* Teleporters: they jump into EMPTY slots inside the formation, never
+     * onto someone, never during the entrance; nobody is lost or added. */
+    formation_spawn(&f, d, 0.3f);
+    int count = f.alive_count, jumps = 0;
+    bool inside = true, counted = true;
+    for (int t = 0; t < GAME_TICK_RATE * 20; t++) {
+        formation_update(&f, GAME_TICK_DT, true);
+        jumps += f.jumps;
+        if (f.alive_count != count) counted = false;
+        int teleporters = 0;
+        for (int i = 0; i < FORMATION_MAX; i++) {
+            const Enemy *e = &f.enemies[i];
+            if (!e->alive || e->type != ENEMY_TELEPORTER) continue;
+            teleporters++;
+            if (i / FORMATION_COLS > 3 || i % FORMATION_COLS > 4) inside = false;
+            /* Its slot's position matches where its index says it is. */
+            float want_x = (float)(i % FORMATION_COLS) * f.cell_w;
+            if (SDL_fabsf(e->local.x - want_x) > 0.01f) inside = false;
+        }
+        if (teleporters != 3) counted = false;
+    }
+    CHECK(jumps >= 6);
+    CHECK(inside && counted);
+    formation_spawn(&f, d, 0.3f);
+    formation_begin_entry(&f, ENTRY_SIDES);
+    bool still = true;
+    for (int t = 0; t < GAME_TICK_RATE * 6 && f.entering > 0; t++) {
+        formation_update(&f, GAME_TICK_DT, true);
+        if (f.jumps > 0) still = false;
+    }
+    CHECK(still);
+
+    /* In a game. The ship can't be hurt and the walls are gone, so the
+     * Kamikaze must reach the ground; normal fire and dives are held off. */
+    static World w;
+    Input idle = { 0 };
+    start_game_cheats(&w, 4242, DIFFICULTY_NORMAL, true);
+    while (w.phase != PHASE_PLAYING) world_update(&w, &idle, GAME_TICK_DT);
+    formation_spawn(&w.formation, d, 0.3f);
+    barriers_erase_box(&w.barriers, vec2(960.0f, 540.0f), vec2(4000.0f, 4000.0f));
+    w.enemy_fire_timer = 1e9f;
+    w.dive_timer       = 1e9f;
+    w.player.invuln_timer = 1e9f;
+
+    /* The Elite fires 3-shot bursts by itself. */
+    int bursts = 0, shots_max = 0;
+    for (int t = 0; t < GAME_TICK_RATE * 8; t++) {
+        world_update(&w, &idle, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_ENEMY_FIRED && w.events.items[i].value == ENEMY_ELITE) bursts++;
+        }
+        shots_max = SDL_max(shots_max, bullet_pool_count(&w.enemy_bullets));
+    }
+    CHECK(bursts >= 2);
+    CHECK(shots_max >= 3);
+
+    /* An Elite always drops a capsule, even from a kill that normally
+     * can't drop (the smart bomb's). */
+    Enemy *elite = first_alive(&w.formation, ENEMY_ELITE);
+    CHECK(elite != NULL);
+    if (elite != NULL) {
+        int hits = 0;
+        Vec2 at = formation_enemy_pos(&w.formation, elite);
+        while (!formation_hit(&w.formation, elite)) hits++;
+        CHECK(hits == 9);
+        int before = pickups_count(&w.pickups);
+        world_enemy_destroyed(&w, elite, at, ENEMY_IN_FORMATION, false);
+        CHECK(pickups_count(&w.pickups) == before + 1);
+    }
+
+    /* The Kamikaze: shakes, goes, blasts the ground and is gone (no points). */
+    kill_all_of(&w.formation, ENEMY_DIVER);
+    Enemy *kk = formation_launch_diver(&w.formation, &w.rng, w.player.pos.x);
+    CHECK(kk != NULL && kk->type == ENEMY_KAMIKAZE);
+    int  alive_before = w.formation.alive_count, score_before = w.score;
+    bool blast = false;
+    for (int t = 0; t < GAME_TICK_RATE * 5 && kk != NULL && kk->alive; t++) {
+        world_update(&w, &idle, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_BLAST && w.events.items[i].value == 3) blast = true;
+        }
+    }
+    CHECK(blast);
+    CHECK(kk != NULL && !kk->alive && w.formation.alive_count == alive_before - 1);
+    CHECK(w.score == score_before);
+
+    /* Escorts fire their shot on the way down. */
+    kill_all_of(&w.formation, ENEMY_KAMIKAZE);
+    Enemy *esc = first_alive(&w.formation, ENEMY_ESCORT);
+    CHECK(esc != NULL);
+    Enemy *led = formation_launch_diver(&w.formation, &w.rng, w.player.pos.x);   /* no Divers or Kamikazes left: an Escort leads */
+    CHECK(led != NULL && led->type == ENEMY_ESCORT);
+    bool escort_fired = false;
+    for (int t = 0; t < GAME_TICK_RATE * 4 && !escort_fired; t++) {
+        world_update(&w, &idle, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_ENEMY_FIRED && w.events.items[i].value == ENEMY_ESCORT) escort_fired = true;
+        }
+    }
+    CHECK(escort_fired);
+    CHECK(w.events.dropped == 0);
+}
+
 static void test_living_formations(void)
 {
     static WaveSet set;   /* static: ~40 KB, too big for the stack */
@@ -544,7 +756,7 @@ static void test_living_formations(void)
  * Normal (infinite lives, so it sees every wave) and we count, per wave,
  * how long it took, how often it was hit and what dropped. A yardstick for
  * "challenging but not impossible": the bot is decent, not great. */
-#define CAMPAIGN_RUNS 3   /* games per wave */
+#define CAMPAIGN_RUNS 5   /* games per wave (M11 stage 4: 5, up from 3, to steady the average) */
 
 static void test_campaign_balance(void)
 {
@@ -1927,6 +2139,7 @@ int main(void)
     test_demo_bot();
     test_living_formations();
     test_fly_in();
+    test_m11_enemies();
     test_campaign_balance();
     test_juice();
     test_difficulty();

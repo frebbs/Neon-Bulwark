@@ -99,13 +99,14 @@ static void test_generator_rules(void)
                     for (int c = 0; c < FORMATION_COLS; c++) {
                         EnemyType t = def.cells[r][c];
                         if (t == WAVE_EMPTY) continue;
-                        CHECK(t >= 0 && t < ENEMY_TYPE_COUNT && t != ENEMY_SPLITLING);
+                        CHECK(t >= 0 && t < ENEMY_TYPE_COUNT && t != ENEMY_SPLITLING && t != ENEMY_DRONE);
                         CHECK(wavegen_unlock_wave(t) <= wave);
                     }
                 }
                 /* A type is always in on the wave it unlocks. */
-                const EnemyType news[] = { ENEMY_DIVER, ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_GUNNER };
-                for (int i = 0; i < 4; i++) {
+                const EnemyType news[] = { ENEMY_DIVER, ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_GUNNER,
+                                           ENEMY_ESCORT, ENEMY_TELEPORTER, ENEMY_KAMIKAZE, ENEMY_ELITE };
+                for (int i = 0; i < (int)(sizeof news / sizeof news[0]); i++) {
                     if (wavegen_unlock_wave(news[i]) == wave) CHECK(wave_has(&def, news[i]));
                 }
             }
@@ -345,7 +346,10 @@ static void test_generator_modifiers(void)
             if (wave < 3) CHECK(n == 0);
             if (n > 0) modified++;
             if (n == 2) doubles++;
-            if (def.modifiers & WAVE_MOD_DIVE_STORM) CHECK(wave_has(&def, ENEMY_DIVER));
+            /* DIVE STORM only where something dives (M11: Escorts and Kamikazes too). */
+            if (def.modifiers & WAVE_MOD_DIVE_STORM) {
+                CHECK(wave_has(&def, ENEMY_DIVER) || wave_has(&def, ENEMY_ESCORT) || wave_has(&def, ENEMY_KAMIKAZE));
+            }
         }
     }
     printf("  modifiers: %d of %d formation waves modified (%d with two)\n", modified, formation_waves, doubles);

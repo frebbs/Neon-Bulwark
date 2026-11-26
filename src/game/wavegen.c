@@ -98,6 +98,7 @@ enum { SHAPE_COUNT = sizeof SHAPES / sizeof SHAPES[0] };
  * from Splitters, never from the grid.) */
 static const EnemyType BUYABLE[] = {
     ENEMY_RAY, ENEMY_HEX, ENEMY_SHARD, ENEMY_DIVER, ENEMY_SPLITTER, ENEMY_GUNNER, ENEMY_SHIELDED,
+    ENEMY_ESCORT, ENEMY_KAMIKAZE, ENEMY_TELEPORTER,   /* M11 stage 4 (Elites are placed on their own: step 7) */
 };
 enum { BUYABLE_COUNT = sizeof BUYABLE / sizeof BUYABLE[0] };
 
@@ -111,6 +112,10 @@ int wavegen_cost(EnemyType type)
     case ENEMY_SPLITTER:  return 4;
     case ENEMY_GUNNER:    return 5;
     case ENEMY_SHIELDED:  return 5;
+    case ENEMY_ESCORT:     return 4;
+    case ENEMY_KAMIKAZE:   return 4;
+    case ENEMY_TELEPORTER: return 5;
+    case ENEMY_ELITE:       /* placed by step 7, not bought */
     case ENEMY_SPLITLING:   /* only from Splitters */
     case ENEMY_DRONE:       /* only from bosses */
     case ENEMY_TYPE_COUNT: break;
@@ -125,6 +130,10 @@ int wavegen_unlock_wave(EnemyType type)
     case ENEMY_SHIELDED: return 3;
     case ENEMY_SPLITTER: return 5;   /* wave 4 is the first boss */
     case ENEMY_GUNNER:   return 6;
+    case ENEMY_ESCORT:     return 7;    /* M11 stage 4 */
+    case ENEMY_TELEPORTER: return 9;    /* wave 8 is a boss */
+    case ENEMY_KAMIKAZE:   return 10;
+    case ENEMY_ELITE:      return 11;
     default:             return 1;
     }
 }
@@ -178,18 +187,24 @@ static int formation_index(int wave)
     return (wave - 1) - (wave - 1) / BOSS_WAVE_EVERY;
 }
 
-/* Sorts the 5 row types so the most expensive is on top. Insertion sort:
- * fine for 5 items, and easy to follow. */
-static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS])
+/* Sorts the row types so the most expensive is on top. Only rows that
+ * have enemies take part: sorting a type into a row the shape leaves empty
+ * would lose it (M11 fix: it lost a new type that had to appear).
+ * Insertion sort: fine for 7 items, and easy to follow. */
+static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS], const int row_cells[FORMATION_ROWS])
 {
-    for (int i = 1; i < FORMATION_ROWS; i++) {
-        EnemyType t = types[i];
+    int rows[FORMATION_ROWS], n = 0;   /* the indices of the rows with enemies, top to bottom */
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        if (row_cells[r] > 0) rows[n++] = r;
+    }
+    for (int i = 1; i < n; i++) {
+        EnemyType t = types[rows[i]];
         int j = i - 1;
-        while (j >= 0 && wavegen_cost(types[j]) < wavegen_cost(t)) {
-            types[j + 1] = types[j];   /* shift the cheaper one down a row */
+        while (j >= 0 && wavegen_cost(types[rows[j]]) < wavegen_cost(t)) {
+            types[rows[j + 1]] = types[rows[j]];   /* shift the cheaper one down a row */
             j--;
         }
-        types[j + 1] = t;
+        types[rows[j + 1]] = t;
     }
 }
 
@@ -291,7 +306,7 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     /* 4. Toughest rows on top. Rows can hold different numbers of enemies
      * (a diamond's middle row is longest), so sorting moves the types, not
      * the shape: the shape stays as drawn. */
-    sort_rows_by_cost(types);
+    sort_rows_by_cost(types, row_cells);
 
     /* 4b. Mixed rows (M11), from the 4th formation wave: some rows get a
      * second type in every other enemy of the row, bought from what's left of the
@@ -317,7 +332,7 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
             if (!in_shape[r][c]) continue;
             EnemyType t = (k++ % 2 == 1) ? second[r] : types[r];
             out->cells[r][c] = t;
-            if (t == ENEMY_DIVER) has_divers = true;
+            if (enemy_dives(t)) has_divers = true;   /* Escorts and Kamikazes dive too */
         }
     }
 
@@ -370,4 +385,31 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     /* 6. How the wave flies in (M11): always from above on wave 1, any
      * style after that. Drawn last, so it never changes anything above. */
     out->entry = (wave == 1) ? ENTRY_TOP : (EntryStyle)rng_range(&rng, ENTRY_SIDES, ENTRY_STYLE_COUNT);
+
+    /* 7. Elites (M11 stage 4): always one on the wave they're introduced,
+     * after that one on some waves (more often later) and two on some
+     * later ones, in the top row, spaced out along it. Drawn after
+     * everything else, so they never change the steps above. */
+    int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
+    if (wave >= elite_from) {
+        int elites = 0;
+        if (wave == elite_from || rng_float01(&rng) < SDL_min(0.3f + 0.03f * (float)(wave - elite_from), 0.6f)) elites = 1;
+        if (elites == 1 && f >= 12 && rng_float01(&rng) < 0.35f) elites = 2;
+        int top = 0;
+        while (top < FORMATION_ROWS && row_cells[top] == 0) top++;
+        if (top < FORMATION_ROWS && elites > 0) {
+            /* The columns of the top row, then the 1/2 (one Elite) or the
+             * 1/4 and 3/4 (two) points along them. */
+            int cols[FORMATION_COLS], n = 0;
+            for (int c = 0; c < FORMATION_COLS; c++) {
+                if (in_shape[top][c]) cols[n++] = c;
+            }
+            if (elites == 1 || n < 4) {
+                out->cells[top][cols[n / 2]] = ENEMY_ELITE;
+            } else {
+                out->cells[top][cols[n / 4]] = ENEMY_ELITE;
+                out->cells[top][cols[n - 1 - n / 4]] = ENEMY_ELITE;
+            }
+        }
+    }
 }

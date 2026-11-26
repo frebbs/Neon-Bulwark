@@ -150,6 +150,25 @@ static void draw_danger_marks(const World *w, Renderer *r)
     }
 }
 
+/* A Kamikaze (M11) that has gone flies in a straight line too: mark where
+ * it will hit the ground, as wide as its blast, brightening as it comes. */
+static void draw_kamikaze_marks(const World *w, Renderer *r)
+{
+    const float radius = difficulty_profile(w->difficulty)->blast_radius;
+    for (int i = 0; i < FORMATION_MAX; i++) {
+        const Enemy *e = &w->formation.enemies[i];
+        if (!e->alive || e->type != ENEMY_KAMIKAZE || e->state != ENEMY_DIVING || e->vel.y <= 0.0f) continue;
+        float x = e->pos.x + e->vel.x * (WORLD_GROUND_Y - e->pos.y) / e->vel.y;   /* its line, carried down to the ground */
+        float closeness = clampf(1.0f - (WORLD_GROUND_Y - e->pos.y) / 700.0f, 0.0f, 1.0f);
+        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+        c.a = 0.3f + 0.7f * closeness;
+        const float y0 = WORLD_GROUND_Y + 10.0f;
+        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
+        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
+        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+    }
+}
+
 /* A committed missile flies straight, so where it will land is known:
  * mark that spot on the ground (projecting its line down to the ground). */
 static void draw_missile_marks(const World *w, Renderer *r)
@@ -194,6 +213,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     barriers_draw(&w->barriers, r, w->tick);
     draw_danger_marks(w, r);
     draw_missile_marks(w, r);
+    draw_kamikaze_marks(w, r);
     carrier_draw(&w->carrier, r, art, alpha);
     formation_draw(&w->formation, r, art, alpha);
     /* Each boss type's hull image, in BossType order. */

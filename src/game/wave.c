@@ -83,7 +83,12 @@ void wave_center_rows(WaveDef *def)
     }
     for (int r = 0; r < FORMATION_ROWS; r++) {
         if (last[r] < 0) continue;
-        int shift = (widest - (last[r] + 1)) / 2;
+        /* Move the row's middle, (first + last) / 2, to the wave's middle,
+         * (widest - 1) / 2. Both halves are kept doubled so the division
+         * comes last (whole numbers). A row that is already centred, gaps
+         * and all (".DDD......DDD."), stays put (M11 fix: those used to be
+         * pushed right as if they started at column 0). */
+        int shift = ((widest - 1) - (first[r] + last[r])) / 2;
         if (shift <= 0) continue;
         for (int c = FORMATION_COLS - 1; c >= 0; c--) {   /* right to left, so nothing is overwritten */
             def->cells[r][c] = (c - shift >= 0) ? def->cells[r][c - shift] : WAVE_EMPTY;
@@ -103,6 +108,10 @@ static EnemyType cell_from_letter(char ch, bool *bad)
     case 'O': return ENEMY_SHIELDED;
     case 'X': return ENEMY_SPLITTER;
     case 'G': return ENEMY_GUNNER;
+    case 'W': return ENEMY_ESCORT;       /* M11 stage 4: W for wingman */
+    case 'T': return ENEMY_TELEPORTER;
+    case 'K': return ENEMY_KAMIKAZE;
+    case 'E': return ENEMY_ELITE;
     case '.': return WAVE_EMPTY;
     default:
         *bad = true;

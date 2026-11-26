@@ -134,6 +134,10 @@ float pickup_drop_chance(EnemyType type)
         [ENEMY_SPLITLING] = 0.020f,
         [ENEMY_GUNNER]    = 0.070f,
         [ENEMY_DRONE]     = 0.030f,
+        [ENEMY_ESCORT]     = 0.050f,
+        [ENEMY_TELEPORTER] = 0.070f,
+        [ENEMY_KAMIKAZE]   = 0.050f,
+        [ENEMY_ELITE]      = 1.0f,     /* always: the World drops one for it directly */
     };
     return (type >= 0 && type < ENEMY_TYPE_COUNT) ? CHANCE[type] : 0.0f;
 }

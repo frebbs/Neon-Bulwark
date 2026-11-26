@@ -32,7 +32,8 @@
  *     [loop]
  *     from = 9                 <- after the last wave, carry on from wave 9
  *
- * Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner.
+ * Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner,
+ * and (M11 stage 4) W Escort, T Teleporter, K Kamikaze, E Elite.
  * ============================================================================= */
 #pragma once
 
