@@ -165,8 +165,8 @@ static void draw_ship_preview(App *app, ShipType ship, bool open)
     Renderer *r = &app->renderer;
     const ShipDef *def = ship_def(ship);
     const float x = 1660.0f, y = 560.0f;
-    if (open && ship == SHIP_VANGUARD && art_get(&app->art, ART_SHIP) != NULL) {
-        player_draw_icon(r, &app->art, ship, vec2(x, y), 1.4f);
+    if (open) {
+        player_draw_icon(r, &app->art, ship, vec2(x, y), 1.4f);   /* the sprite, or the vector hull */
     } else {
         ship_draw_hull(r, ship, vec2(x, y), 1.4f, open ? 1.0f : 0.3f);
     }

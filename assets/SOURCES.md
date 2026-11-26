@@ -64,6 +64,25 @@ writes `src/game/boss_shapes.c`. Rerun it whenever a boss sprite changes.
 (alpha from brightness with a 0.035 noise floor, trim with a 4 % margin, longest side 256 px).
 No BiRefNet needed: neon on black separates by brightness.
 
+
+**M11 art round** (2026-11-26; same project `neon_invaders`, same style prefix and suffix as the sprites above; three keys
+each, `_a/_b/_c`; picked from the candidates):
+
+| File | Key | Seed | Subject prompt |
+|---|---|---|---|
+| `strider.png` | `ship_strider_a` | 2215447366577796206 | a slim fast interceptor starfighter spaceship pointing straight up, a long thin needle-shaped body with small swept-back fins at the rear, bright lime green neon outlines with small magenta lights on the fin tips, a glowing orange engine at the back |
+| `juggernaut.png` | `ship_juggernaut_b` | 3124949098886807671 | a heavy armoured gunship spaceship pointing straight up, a broad blunt wedge-shaped hull much wider than the arrowhead fighters, two twin cannon barrels pointing straight up from the front, thick armour plates, orange amber neon outlines with small magenta lights on the corners, two glowing engines at the back |
+| `escort.png` | `escort_c` | 3245165365926646990 | a small alien escort fighter shaped like a swept-back chevron pointing straight down, a small glowing pod on each wing tip, teal turquoise neon outlines |
+| `teleporter.png` | `teleporter_a` | 8955185569322802334 | a small alien probe made of three curved arc segments forming a broken ring around a small glowing diamond core, orchid pink neon outlines |
+| `kamikaze.png` | `kamikaze_c` | 4257489573812199775 | a small alien suicide missile craft shaped like an arrowhead pointing straight down, two short stubby fins at the back, a glowing hot core, hot orange neon outlines |
+| `elite.png` | `elite_c` | 1373887991394295676 | a large alien command ship shaped like a crown with swept wings, wider than tall, layered armour plates, a glowing diamond core in the centre, crimson red neon outlines |
+| `drone.png` | `drone_c` | 1898410724872397828 | a tiny alien attack drone shaped like a chevron pointing straight down with a single blinking eye in the middle, pale amber neon outlines |
+
+Processing: `tools/process_sprite.py` as above. `escort.png` and `kamikaze.png` were rotated 180 degrees first
+(`magick <generated.png> -rotate 180 <flipped.png>`): all three candidates of each came out pointing up, and enemies
+face down (the game turns them by their heading). On-screen widths: Strider 52, Juggernaut 88 (both about the
+Vanguard's 82-unit height), Escort 62, Teleporter 58, Kamikaze 34, Elite 100, drone 44 (design units, x WORLD_SCALE).
+
 ## Backgrounds (`assets/backgrounds/`)
 
 artkit project `neon_invaders_bg` (Z-Image-Turbo, project seed 81, 1280x720), style prefix

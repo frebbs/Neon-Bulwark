@@ -158,10 +158,21 @@ static void tri_at(Renderer *r, Vec2 o, float ax, float ay, float bx, float by,
 #define PLAYER_SPRITE_SQUASH  0.82f   /* height = width x aspect x this */
 #define PLAYER_SPRITE_GLOW    1.4f
 
-/* Width and height of the ship sprite at 'scale' (1 = in play). */
-static Vec2 ship_sprite_size(const Texture *tex, float scale)
+/* Each ship's image (M11 art round) and its on-screen width, chosen so all
+ * three come out about the same height (~82 units) as the Vanguard. */
+static const ArtId SHIP_ART[SHIP_COUNT]     = { [SHIP_VANGUARD] = ART_SHIP, [SHIP_STRIDER] = ART_STRIDER, [SHIP_JUGGERNAUT] = ART_JUGGERNAUT };
+static const float SHIP_SPRITE_W[SHIP_COUNT] = { [SHIP_VANGUARD] = PLAYER_SPRITE_WIDTH, [SHIP_STRIDER] = 52.0f, [SHIP_JUGGERNAUT] = 88.0f };
+
+/* The sprite for 'ship', or NULL (vector graphics, or the file is missing). */
+static const Texture *ship_texture(const Art *art, ShipType ship)
 {
-    float w = PLAYER_SPRITE_WIDTH * scale;
+    return (ship >= 0 && ship < SHIP_COUNT) ? art_get(art, SHIP_ART[ship]) : NULL;
+}
+
+/* Width and height of the ship sprite at 'scale' (1 = in play). */
+static Vec2 ship_sprite_size(const Texture *tex, ShipType ship, float scale)
+{
+    float w = SHIP_SPRITE_W[(ship >= 0 && ship < SHIP_COUNT) ? ship : SHIP_VANGUARD] * scale;
     float h = w * (float)tex->height / (float)tex->width * PLAYER_SPRITE_SQUASH;
     return vec2(w, h);
 }
@@ -230,11 +241,10 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
 
     /* The generated sprite, if loaded, replaces the vector hull. The
-     * flame above stays procedural: it must never be still. Only the
-     * Vanguard has a sprite so far; the M11 ships are vector hulls. */
-    const Texture *tex = (p->ship == SHIP_VANGUARD) ? art_get(art, ART_SHIP) : NULL;
+     * flame above stays procedural: it must never be still. */
+    const Texture *tex = ship_texture(art, p->ship);
     if (tex != NULL) {
-        Vec2 size = ship_sprite_size(tex, 1.0f);
+        Vec2 size = ship_sprite_size(tex, p->ship, 1.0f);
         Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
         renderer_sprite(r, tex, o, size.x, size.y, 0.0f, tint);
         renderer_reset_scale(r);
@@ -248,9 +258,9 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
 
 void player_draw_icon(Renderer *r, const Art *art, ShipType ship, Vec2 center, float scale)
 {
-    const Texture *tex = (ship == SHIP_VANGUARD) ? art_get(art, ART_SHIP) : NULL;
+    const Texture *tex = ship_texture(art, ship);
     if (tex != NULL) {
-        Vec2 size = ship_sprite_size(tex, scale * 1.1f);   /* the sprite's lines are thinner */
+        Vec2 size = ship_sprite_size(tex, ship, scale * 1.1f);   /* the sprite's lines are thinner */
         const Color tint = { 1.1f, 1.1f, 1.1f, 0.9f };
         renderer_sprite(r, tex, center, size.x, size.y, 0.0f, tint);
         return;

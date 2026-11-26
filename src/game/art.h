@@ -46,6 +46,14 @@ typedef enum ArtId {
     ART_PU_ONEUP,
     ART_PU_MEDAL,
     ART_CARRIER,     /* the bonus carrier's hull, side view */
+    /* M11 art round: the two new ships, the four new enemies and the boss drone. */
+    ART_STRIDER,
+    ART_JUGGERNAUT,
+    ART_ESCORT,
+    ART_TELEPORTER,
+    ART_KAMIKAZE,
+    ART_ELITE,
+    ART_DRONE,
     ART_NEBULA,      /* full-screen background layer under the starfield: the menus' and wave 1's */
     /* M10: the other wave backgrounds, in their cycle order (art_background). */
     ART_BG_1, ART_BG_2, ART_BG_3, ART_BG_4, ART_BG_5,
