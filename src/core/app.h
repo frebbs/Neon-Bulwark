@@ -57,6 +57,7 @@ typedef struct App {
     bool           fullscreen_applied;   /* the fullscreen state the window is in */
     SDL_DisplayID  display;              /* monitor chosen with NEON_DISPLAY, 0 = the desktop's choice */
     bool           dev_infinite_lives;   /* F9 dev cheat (Debug builds only); survives new games */
+    bool           dev_unlock_all;       /* F8 dev cheat on the title (M11): every ship flyable this session; never saved */
 
     /* The event bus: after every tick the World's events go to these
      * listeners (sounds, achievements). It holds BORROWED pointers to
@@ -127,8 +128,16 @@ void app_apply_settings(App *app);
 /* Writes app->save to disk (does nothing without a save path). */
 void app_save(App *app);
 
-/* Starts a new game in the mode and on the difficulty in the settings. */
+/* Starts a new game in the mode and on the difficulty in the settings,
+ * in the chosen ship (the Vanguard if that one is still locked). */
 void app_start_game(App *app);
+
+/* M11: whether 'ship' may be flown: it has no unlock, the player has
+ * unlocked its achievement, or the F8 dev cheat is on. */
+bool app_ship_unlocked(const App *app, ShipType ship);
+
+/* M11: whether the player has really EARNED 'ship' (the cheat aside). */
+bool app_ship_earned(const App *app, ShipType ship);
 
 /* Starts a demo game (attract mode) in app->world, for the bot to play:
  * Classic on Normal, a different seed each time, nothing saved. */

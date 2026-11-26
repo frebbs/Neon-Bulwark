@@ -369,7 +369,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     snprintf(text, sizeof text, "WAVE %d", w->wave);
     font_draw_text(r, text, vec2(right, 24.0f * s), 20.0f * s, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
-        player_draw_icon(r, art, vec2(from_right((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, s), 76.0f * s), 0.42f * s);
+        player_draw_icon(r, art, w->ship, vec2(from_right((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, s), 76.0f * s), 0.42f * s);
     }
 
     /* This wave's modifiers, small, under the lives, for as long as it lasts. */

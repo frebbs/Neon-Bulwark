@@ -47,6 +47,7 @@ them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 |---|---|
 | Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
 | Skip to the next wave | F10 |
+| All ships unlocked for this session (on the title screen; a game in an unearned ship counts as cheated) | F8 |
 
 A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is never saved, not
 even points scored before the cheat was switched on. Nothing that happens after the cheat is
@@ -83,6 +84,11 @@ these four. HOW TO PLAY has a page on them.
 **Bonus stage:** after every boss (and its upgrade pick) comes a bonus stage: five flights of eight
 cross the screen on curves and nothing shoots back. 100 points each, 1,000 more for a whole flight,
 10,000 for all 40 (PERFECT). No combo and no capsules there; the walls come back with the next wave.
+**Ships:** choose one on the title screen (SHIP). **Vanguard**: balanced. **Strider** (unlocked by
+defeating a boss): 30% faster, a quicker gun, one life fewer. **Juggernaut** (unlocked by clearing
+wave 15): 20% slower, every weapon fires twin shots side by side (power-ups too), and it gets a shield at
+the start of every wave and with every new ship after a lost life. A
+locked ship shows how to unlock it. The hi-score tables are shared by all ships.
 **Wave events:** from wave 13 a wave may be interrupted (always with a warning first): a **meteor
 shower** (shoot the rocks for points or get clear; marks show where they land), an **EMP** (every
 enemy freezes and shields drop, but your power-up weapon goes too) or a **solar flare** (it burns

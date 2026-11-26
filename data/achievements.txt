@@ -229,6 +229,18 @@ min_wave = 20
 # enemy_killed values are EnemyType numbers (game/formation.h):
 # 9 Escort, 10 Teleporter, 11 Kamikaze, 12 Elite.
 
+# The ships' unlocks (game/ship.c names these ids: don't rename them).
+[first_boss]
+name  = BOSS BREAKER
+desc  = DEFEAT A BOSS. UNLOCKS THE STRIDER
+event = boss_defeated
+
+[wave_15]
+name     = THE LONG HAUL
+desc     = CLEAR WAVE 15. UNLOCKS THE JUGGERNAUT
+event    = wave_cleared
+min_wave = 15
+
 [giant_slayer]
 name  = GIANT SLAYER
 desc  = DESTROY AN ELITE

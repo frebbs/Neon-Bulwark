@@ -84,7 +84,7 @@ static void hide_formation(World *w)
 static void test_weapon_levels(void)
 {
     Player p;
-    player_init(&p);
+    player_init(&p, SHIP_VANGUARD);
     CHECK(p.weapon == WEAPON_BASIC && p.weapon_level == 1);
 
     player_give_weapon(&p, WEAPON_BASIC);           /* not a power-up: nothing changes */

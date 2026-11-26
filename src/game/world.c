@@ -302,7 +302,7 @@ static void start_new_game(World *w)
 {
     w->score = 0;
     memset(&w->bonus, 0, sizeof w->bonus);   /* no bonus stages yet this game */
-    w->lives = profile(w)->lives;
+    w->lives = SDL_max(profile(w)->lives + ship_def(w->ship)->lives_delta, 1);   /* M11: the Strider has one fewer */
     w->wave  = 0;            /* start_wave() bumps this to 1 */
     w->bosses_met = 0;
     if (w->mode == MODE_DAILY) {
@@ -329,9 +329,9 @@ static void start_new_game(World *w)
     w->drops_since_bomb = 0;
     powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
-    w->cheated = w->cheat_infinite_lives;
+    w->cheated = w->cheat_infinite_lives || w->cheat_ship;
     w->assisted = w->speed_percent < 100;   /* "play again" at a slow speed is assisted from the start */
-    player_init(&w->player);
+    player_init(&w->player, w->ship);
     powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
@@ -423,6 +423,8 @@ void world_start(World *w, const GameSetup *setup)
     w->cheat_infinite_lives = setup->infinite_lives;
     w->speed_percent = (setup->speed_percent > 0) ? setup->speed_percent : 100;
     w->demo          = setup->demo;
+    w->cheat_ship    = setup->cheat_ship;
+    w->ship          = (setup->ship >= 0 && setup->ship < SHIP_COUNT) ? setup->ship : SHIP_VANGUARD;
     start_new_game(w);
 }
 
@@ -1389,7 +1391,7 @@ static void update_wave_event(World *w, float edt)
 static void respawn_player(World *w)
 {
     float x = w->player.pos.x;
-    player_init(&w->player);
+    player_init(&w->player, w->ship);
     powerups_apply_upgrades(w);          /* upgrades survive deaths */
     w->player.pos.x = x;                 /* respawn where you died */
     w->player.prev_pos = w->player.pos;

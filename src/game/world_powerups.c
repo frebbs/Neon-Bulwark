@@ -370,8 +370,8 @@ static void schedule_carrier(World *w)
 
 void powerups_wave_started(World *w)
 {
-    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0) {
-        w->player.shield = true;   /* START SHIELDED: a fresh bubble every wave */
+    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0 || ship_def(w->ship)->wave_shield) {
+        w->player.shield = true;   /* START SHIELDED (or the Juggernaut, M11): a fresh bubble every wave */
     }
     schedule_carrier(w);
 }
@@ -381,12 +381,15 @@ void powerups_wave_restarted(World *w)
     /* The ship is a wreck right now (the landing cost a life) and
      * player_init on respawn would wipe a shield given now, so START
      * SHIELDED is OWED and paid in powerups_on_respawn. */
-    w->wave_shield_owed = upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0;
+    w->wave_shield_owed = upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0 || ship_def(w->ship)->wave_shield;
     schedule_carrier(w);
 }
 
 void powerups_on_respawn(World *w)
 {
+    /* M11: the Juggernaut's shield comes with every new ship, not just
+     * every wave (player_init on respawn took the old one away). */
+    if (ship_def(w->ship)->wave_shield) w->player.shield = true;
     if (w->wave_shield_owed) {
         w->player.shield   = true;
         w->wave_shield_owed = false;
@@ -486,9 +489,10 @@ void powerups_update_carrier(World *w, float enemy_dt)
 void powerups_apply_upgrades(World *w)
 {
     const Upgrades *u = &w->upgrades;
+    const ShipDef *ship = ship_def(w->ship);   /* M11: the ship's own speed and gun rate, under the upgrades */
     w->player.mods = (PlayerMods){
-        .speed       = 1.0f + 0.10f * (float)upgrade_rank(u, UPG_SPEED),
-        .cooldown    = 1.0f - 0.10f * (float)upgrade_rank(u, UPG_COOLDOWN),
+        .speed       = ship->speed * (1.0f + 0.10f * (float)upgrade_rank(u, UPG_SPEED)),
+        .cooldown    = ship->cooldown * (1.0f - 0.10f * (float)upgrade_rank(u, UPG_COOLDOWN)),
         .extra_shots = upgrade_rank(u, UPG_EXTRA_SHOT),
         .duration    = 1.0f + 0.25f * (float)upgrade_rank(u, UPG_DURATION),
     };

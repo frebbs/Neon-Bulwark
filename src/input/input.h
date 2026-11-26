@@ -32,11 +32,12 @@ typedef enum Action {
      * gameplay MOVE keys can never break menu navigation. */
     ACTION_MENU_LEFT,
     ACTION_MENU_RIGHT,
-    /* Developer cheats (F9 / F10). They only have keys in Debug builds with
+    /* Developer cheats (F8 / F9 / F10). They only have keys in Debug builds with
      * NEON_DEV_CHEATS defined (see CMakeLists.txt); otherwise nothing is bound
      * to them, so they can never be pressed. */
     ACTION_DEV_LIVES,   /* toggle infinite lives */
     ACTION_DEV_SKIP,    /* jump to the next wave */
+    ACTION_DEV_UNLOCK,  /* M11, on the title: every ship unlocked for this session */
     ACTION_COUNT
 } Action;
 

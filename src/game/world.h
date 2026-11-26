@@ -81,6 +81,8 @@ typedef struct GameSetup {
     bool           infinite_lives;  /* the F9 dev cheat is already on */
     int            speed_percent;   /* M10 accessibility: the game speed setting (0 counts as 100) */
     bool           demo;            /* M10 attract mode: a bot plays; nothing counts (like a cheat) */
+    ShipType       ship;            /* M11: the ship to fly (0 = the Vanguard) */
+    bool           cheat_ship;      /* M11: that ship isn't earned (the F8 dev cheat): the game is cheated */
 } GameSetup;
 
 typedef struct World {
@@ -97,6 +99,7 @@ typedef struct World {
     int        bosses_met;       /* boss waves started this game: the next boss's tier - 1 */
 
     Player     player;
+    ShipType   ship;             /* M11: the ship this game is flown in (kept for respawns and "play again") */
     BulletPool player_bullets;
     BulletPool enemy_bullets;
     Formation  formation;
@@ -154,6 +157,7 @@ typedef struct World {
     /* Developer cheats (keys only in Debug builds, see states/play.c). */
     bool   cheat_infinite_lives; /* dying never costs a life; landing restarts the wave */
     bool   cheated;              /* a cheat was used this game: no hi-score, no achievements */
+    bool   cheat_ship;           /* M11: flying an unearned ship (F8): every game in it is cheated */
 
     /* Accessibility (M10 stage 5). The App runs the whole game slower (fewer
      * ticks per second, see app_run); the World only REMEMBERS it, because a

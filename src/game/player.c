@@ -17,10 +17,12 @@
 #define PLAYER_SPEED          900.0f   /* units per second                     */
 #define PLAYER_HALF_WIDTH      (44.0f * WORLD_SCALE)   /* keeps the ship fully on screen */
 #define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
+#define TWIN_GAP              (14.0f * WORLD_SCALE)   /* M11 Juggernaut: half the gap between its twin shots */
 
-void player_init(Player *p)
+void player_init(Player *p, ShipType ship)
 {
     memset(p, 0, sizeof *p);
+    p->ship     = ship;
     p->pos      = vec2((float)GAME_WIDTH * 0.5f, PLAYER_Y);
     p->prev_pos = p->pos;
     p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
@@ -127,7 +129,12 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     if (bullets != NULL && trigger && p->fire_cooldown <= 0.0f) {
         Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
         int extra = (p->weapon == WEAPON_BASIC) ? p->mods.extra_shots : 0;
-        if (weapon_fire(p->weapon, p->weapon_level, bullets, muzzle, extra) > 0) {
+        /* M11 Juggernaut: EVERY weapon fires twin volleys side by side
+         * (twin rapid fire, two spread fans, two laser bolts). */
+        int fired = ship_def(p->ship)->twin_shot
+                  ? weapon_fire_twin(p->weapon, p->weapon_level, bullets, muzzle, extra, TWIN_GAP)
+                  : weapon_fire(p->weapon, p->weapon_level, bullets, muzzle, extra);
+        if (fired > 0) {
             p->fire_cooldown = lv->cooldown * p->mods.cooldown;
             return true;
         }
@@ -216,9 +223,6 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
      * return below resets the scale first. */
     renderer_set_scale(r, o, WORLD_SCALE);
 
-    const Color hull      = { 0.1f, 0.95f, 1.0f, 1.0f };   /* neon cyan    */
-    const Color cutout    = { 0.02f, 0.01f, 0.06f, 1.0f }; /* background   */
-    const Color accent    = { 1.0f, 0.2f, 0.8f, 1.0f };    /* neon magenta */
 
     /* Engine flame: its length flickers with a sine wave. */
     float flicker = 14.0f + 6.0f * SDL_sinf(p->anim_time * 40.0f);
@@ -226,8 +230,9 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
 
     /* The generated sprite, if loaded, replaces the vector hull. The
-     * flame above stays procedural: it must never be still. */
-    const Texture *tex = art_get(art, ART_SHIP);
+     * flame above stays procedural: it must never be still. Only the
+     * Vanguard has a sprite so far; the M11 ships are vector hulls. */
+    const Texture *tex = (p->ship == SHIP_VANGUARD) ? art_get(art, ART_SHIP) : NULL;
     if (tex != NULL) {
         Vec2 size = ship_sprite_size(tex, 1.0f);
         Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
@@ -236,20 +241,14 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
         return;
     }
 
-    /* Hull: a big arrowhead with a darker arrowhead cut out of it, which
-     * leaves a chevron, a classic vector-graphics look. */
-    tri_at(r, o, 0.0f, -40.0f, -44.0f, 28.0f, 44.0f, 28.0f, hull);
-    tri_at(r, o, 0.0f, -10.0f, -24.0f, 28.0f, 24.0f, 28.0f, cutout);
-
-    /* Wing-tip lights. */
-    renderer_rect(r, vec2(o.x - 40.0f, o.y + 24.0f), 6.0f, 10.0f, accent);
-    renderer_rect(r, vec2(o.x + 40.0f, o.y + 24.0f), 6.0f, 10.0f, accent);
+    /* Hull (game/ship.c): the Vanguard's chevron, or the M11 ships' own. */
+    ship_draw_hull(r, p->ship, o, 1.0f, 1.0f);
     renderer_reset_scale(r);
 }
 
-void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale)
+void player_draw_icon(Renderer *r, const Art *art, ShipType ship, Vec2 center, float scale)
 {
-    const Texture *tex = art_get(art, ART_SHIP);
+    const Texture *tex = (ship == SHIP_VANGUARD) ? art_get(art, ART_SHIP) : NULL;
     if (tex != NULL) {
         Vec2 size = ship_sprite_size(tex, scale * 1.1f);   /* the sprite's lines are thinner */
         const Color tint = { 1.1f, 1.1f, 1.1f, 0.9f };
@@ -257,12 +256,5 @@ void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale)
         return;
     }
 
-    const Color hull   = { 0.1f, 0.95f, 1.0f, 0.9f };
-    const Color cutout = { 0.02f, 0.01f, 0.06f, 1.0f };
-    renderer_triangle(r, vec2(center.x, center.y - 40.0f * scale),
-                      vec2(center.x - 44.0f * scale, center.y + 28.0f * scale),
-                      vec2(center.x + 44.0f * scale, center.y + 28.0f * scale), hull);
-    renderer_triangle(r, vec2(center.x, center.y - 10.0f * scale),
-                      vec2(center.x - 24.0f * scale, center.y + 28.0f * scale),
-                      vec2(center.x + 24.0f * scale, center.y + 28.0f * scale), cutout);
+    ship_draw_hull(r, ship, center, scale, 0.9f);
 }

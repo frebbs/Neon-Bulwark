@@ -462,13 +462,31 @@ static Uint64 daily_seed(void)
     return wavegen_daily_seed(dt.year, dt.month, dt.day);
 }
 
+bool app_ship_unlocked(const App *app, ShipType ship)
+{
+    return app->dev_unlock_all || app_ship_earned(app, ship);
+}
+
+bool app_ship_earned(const App *app, ShipType ship)
+{
+    const char *id = ship_def(ship)->unlock_id;
+    if (id == NULL) return true;   /* always open */
+    int index = achievements_find(&app->achievements, id);
+    return index >= 0 && app->achievements.unlocked[index];
+}
+
 void app_start_game(App *app)
 {
     Difficulty d    = (Difficulty)app->save.settings.difficulty;
     GameMode   mode = (GameMode)app->save.settings.mode;
+    ShipType   ship = (ShipType)app->save.settings.ship;
+    if (!app_ship_unlocked(app, ship)) ship = SHIP_VANGUARD;   /* the title never starts a locked ship; belt and braces */
     GameSetup setup = {
         .mode       = mode,
         .difficulty = d,
+        .ship       = ship,
+        /* A ship flown only thanks to the F8 cheat: the game counts as cheated. */
+        .cheat_ship = !app_ship_earned(app, ship),
         /* A new seed every game, from the clock (Daily: from the date). A
          * fixed seed would replay the same game (the tests rely on that). */
         .seed       = (mode == MODE_DAILY) ? daily_seed()

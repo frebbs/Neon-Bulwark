@@ -34,6 +34,7 @@ typedef struct KeyDef {
 static const KeyDef KEYS[] = {
     { "difficulty",    KEY_INT,  offsetof(Settings, difficulty),    0, DIFFICULTY_COUNT - 1 },
     { "mode",          KEY_INT,  offsetof(Settings, mode),          0, MODE_COUNT - 1 },
+    { "ship",          KEY_INT,  offsetof(Settings, ship),          0, SHIP_COUNT - 1 },
     { "sprites",       KEY_BOOL, offsetof(Settings, sprites),       0, 1 },
     { "background",    KEY_BOOL, offsetof(Settings, background),    0, 1 },
     { "bloom",         KEY_BOOL, offsetof(Settings, bloom),         0, 1 },
@@ -116,6 +117,7 @@ void save_defaults(SaveData *data)
     data->settings = (Settings){
         .difficulty    = DIFFICULTY_NORMAL,
         .mode          = MODE_CLASSIC,
+        .ship          = SHIP_VANGUARD,
         .sprites       = true,
         .background    = true,
         .bloom         = true,

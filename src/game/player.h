@@ -11,6 +11,7 @@
 #include "game/bullet.h"
 #include "game/art.h"
 #include "game/weapon.h"
+#include "game/ship.h"
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */
@@ -55,11 +56,13 @@ typedef struct Player {
     float      drone_cooldown; /* seconds until the drones fire again */
 
     PlayerMods mods;           /* upgrades (M9 stage 4) */
+    ShipType   ship;           /* M11: which ship this is (its look, twin shot) */
 } Player;
 
-/* A fresh ship in the middle, with the basic gun. Also used on respawn:
- * that's how a death takes the power-up weapon away. */
-void player_init(Player *p);
+/* A fresh ship of type 'ship' in the middle, with the basic gun. Also used
+ * on respawn: that's how a death takes the power-up weapon away. (The
+ * ship's speed and gun rate are applied with the upgrades, in PlayerMods.) */
+void player_init(Player *p, ShipType ship);
 
 /* Gives the ship a weapon power-up. The same weapon again goes up a level
  * (to WEAPON_MAX_LEVEL); a different one replaces it at level 1. Either
@@ -86,4 +89,4 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha);
 
 /* Draws a small ship icon (used for the lives display in the HUD): the
  * sprite if 'art' has one enabled, else the vector shape. */
-void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale);
+void player_draw_icon(Renderer *r, const Art *art, ShipType ship, Vec2 center, float scale);

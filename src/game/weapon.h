@@ -65,3 +65,8 @@ const WeaponLevel *weapon_level(WeaponType type, int level);
  * counts as a "miss" if it flies off the top (see Bullet.counts_miss).
  * 'extra_shots' raises the on-screen limit (the ONE MORE SHOT upgrade). */
 int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots);
+
+/* M11 (the Juggernaut): the same volley TWICE, side by side, 'gap' either
+ * side of 'muzzle', with twice the on-screen limit. Works for every weapon
+ * (a twin spread fires two fans). Returns the bullets spawned. */
+int weapon_fire_twin(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots, float gap);

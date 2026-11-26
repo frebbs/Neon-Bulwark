@@ -2486,6 +2486,121 @@ static void test_phase_rules(void)
     CHECK(w.events.dropped == 0);
 }
 
+/* M11 stage 7: the three ships. */
+static void start_ship(World *w, ShipType ship, Uint64 seed)
+{
+    GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = seed,
+                        .classic = &g_classic, .ship = ship };
+    world_start(w, &setup);
+}
+
+static void test_ships(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    float travelled[SHIP_COUNT];
+    int   shots[SHIP_COUNT];
+    for (int s = 0; s < SHIP_COUNT; s++) {
+        start_ship(&w, (ShipType)s, 90);
+        CHECK(w.ship == (ShipType)s && w.player.ship == (ShipType)s);
+        CHECK(w.lives == SDL_max(NORMAL_LIVES + ship_def((ShipType)s)->lives_delta, 1));
+        to_playing(&w, &in);
+        w.enemy_fire_timer = 1e9f;
+        w.dive_timer = 1e9f;
+        w.player.invuln_timer = 1e9f;
+        /* Half a second to the right: how far does it get? */
+        float x0 = w.player.pos.x;
+        for (int t = 0; t < GAME_TICK_RATE / 2; t++) {
+            fake_input(&in, false, 1.0f);
+            world_update(&w, &in, GAME_TICK_DT);
+        }
+        travelled[s] = w.player.pos.x - x0;
+        /* One press of FIRE: how many shots leave the basic gun? */
+        bullet_pool_clear(&w.player_bullets);
+        fake_input(&in, true, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        shots[s] = bullet_pool_count(&w.player_bullets);
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(travelled[SHIP_STRIDER] > travelled[SHIP_VANGUARD] && travelled[SHIP_VANGUARD] > travelled[SHIP_JUGGERNAUT]);
+    CHECK(shots[SHIP_VANGUARD] == 1 && shots[SHIP_STRIDER] == 1 && shots[SHIP_JUGGERNAUT] == 2);
+
+    /* F8 (M11): a ship flown without being earned makes the game cheated,
+     * and "play again" keeps it so. */
+    {
+        GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 95,
+                            .classic = &g_classic, .ship = SHIP_JUGGERNAUT, .cheat_ship = true };
+        world_start(&w, &setup);
+        CHECK(w.cheated && !world_hiscore_counts(&w));
+        start_ship(&w, SHIP_JUGGERNAUT, 95);
+        CHECK(!w.cheated);
+    }
+
+    /* The Strider's quicker gun, under the upgrades too. */
+    start_ship(&w, SHIP_STRIDER, 91);
+    CHECK(w.player.mods.cooldown < 1.0f && w.player.mods.speed > 1.0f);
+    w.upgrades.rank[UPG_SPEED] = 1;
+    powerups_apply_upgrades(&w);
+    CHECK(SDL_fabsf(w.player.mods.speed - ship_def(SHIP_STRIDER)->speed * 1.1f) < 0.001f);
+
+    /* The Juggernaut: a shield every wave, and it stays a Juggernaut after a death. */
+    start_ship(&w, SHIP_JUGGERNAUT, 92);
+    CHECK(w.player.shield);
+    w.player.shield = false;
+    world_cheat_skip_wave(&w);
+    CHECK(w.player.shield);
+    to_playing(&w, &in);
+    w.player.shield = false;
+    w.player.invuln_timer = 0.0f;
+    int lives_before = w.lives;
+    bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+    for (int t = 0; t < GAME_TICK_RATE && w.phase != PHASE_PLAYER_DEAD; t++) {   /* the hit */
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.lives == lives_before - 1);
+    for (int t = 0; t < 4 * GAME_TICK_RATE && w.phase != PHASE_PLAYING; t++) {   /* the respawn */
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(w.player.ship == SHIP_JUGGERNAUT);
+    CHECK(w.phase == PHASE_PLAYING && w.player.shield);   /* playtest: the shield comes back on respawn */
+    /* playtest: a power-up weapon fires twin volleys too. */
+    player_give_weapon(&w.player, WEAPON_RAPID);
+    bullet_pool_clear(&w.player_bullets);
+    w.player.fire_cooldown = 0.0f;
+    fake_input(&in, true, 0.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(bullet_pool_count(&w.player_bullets) == 2 * weapon_level(WEAPON_RAPID, 1)->shots);
+    player_give_weapon(&w.player, WEAPON_SPREAD);   /* replaces rapid fire: a spread at level 1 */
+    bullet_pool_clear(&w.player_bullets);
+    w.player.fire_cooldown = 0.0f;
+    fake_input(&in, false, 0.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    fake_input(&in, true, 0.0f);
+    world_update(&w, &in, GAME_TICK_DT);
+    CHECK(bullet_pool_count(&w.player_bullets) == 2 * weapon_level(WEAPON_SPREAD, 1)->shots);
+    int may_miss = 0;
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) may_miss += (w.player_bullets.items[i].alive && w.player_bullets.items[i].counts_miss) ? 1 : 0;
+    CHECK(may_miss == 1);   /* one press, one possible miss */
+    player_init(&w.player, SHIP_JUGGERNAUT);
+    powerups_apply_upgrades(&w);
+    w.player.invuln_timer = 1e9f;
+    /* Twin shots fill up to twice the basic gun's limit, never more. */
+    bullet_pool_clear(&w.player_bullets);
+    w.player.invuln_timer = 1e9f;
+    int most = 0;
+    for (int t = 0; t < GAME_TICK_RATE; t++) {
+        w.player.fire_cooldown = 0.0f;   /* so only the on-screen limit holds it back */
+        fake_input(&in, (t % 2) == 0, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        most = SDL_max(most, bullet_pool_count(&w.player_bullets));
+    }
+    CHECK(most >= 2 && most <= 2 * weapon_level(WEAPON_BASIC, 1)->max_shots);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -2507,6 +2622,7 @@ int main(void)
     test_bonus_stage();
     test_wave_events();
     test_phase_rules();
+    test_ships();
     test_campaign_balance();
     test_juice();
     test_difficulty();

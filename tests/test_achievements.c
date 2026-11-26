@@ -269,7 +269,12 @@ static void test_real_data_file(void)
     }
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
-    CHECK(a.count == 43);   /* 19 + 14 for the M8/M9 content (M10) + 10 for M11 */
+    CHECK(a.count == 45);   /* 19 + 14 for the M8/M9 content (M10) + 12 for M11 */
+    /* Every ship's unlock names a real achievement (a typo would lock it forever). */
+    for (int s = 0; s < SHIP_COUNT; s++) {
+        const char *id = ship_def((ShipType)s)->unlock_id;
+        if (id != NULL) CHECK(achievements_find(&a, id) >= 0);
+    }
 
     /* M11: the enemy numbers the file uses, and the bonus-stage filters. */
     CHECK(ENEMY_ESCORT == 9 && ENEMY_TELEPORTER == 10 && ENEMY_KAMIKAZE == 11 && ENEMY_ELITE == 12);
