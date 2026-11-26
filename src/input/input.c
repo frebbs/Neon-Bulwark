@@ -280,6 +280,14 @@ bool input_pressed(const Input *input, Action action)
     return input->pressed[action];
 }
 
+bool input_any_activity(const Input *input)
+{
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (input->down[a] || input->pressed[a]) return true;
+    }
+    return input->move_x != 0.0f || input->move_y != 0.0f || input->menu_x != 0.0f;
+}
+
 /* ---------------------------------------------------------------------------
  * Key rebinding (M10)
  * --------------------------------------------------------------------------- */

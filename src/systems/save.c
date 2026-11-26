@@ -42,6 +42,11 @@ static const KeyDef KEYS[] = {
     { "shake",         KEY_INT,  offsetof(Settings, shake),         0, SAVE_SHAKE_STEPS },
     { "master_volume", KEY_INT,  offsetof(Settings, master_volume), 0, SAVE_VOLUME_STEPS },
     { "music_volume",  KEY_INT,  offsetof(Settings, music_volume),  0, SAVE_VOLUME_STEPS },
+    { "reduce_flashing", KEY_BOOL, offsetof(Settings, reduce_flashing), 0, 1 },
+    { "autofire",      KEY_BOOL, offsetof(Settings, autofire),      0, 1 },
+    { "colour_aid",    KEY_BOOL, offsetof(Settings, colour_aid),    0, 1 },
+    { "game_speed",    KEY_INT,  offsetof(Settings, game_speed),    0, SAVE_SPEED_STEPS - 1 },
+    { "hud_large",     KEY_BOOL, offsetof(Settings, hud_large),     0, 1 },
 };
 enum { KEY_COUNT = sizeof KEYS / sizeof KEYS[0] };
 
@@ -91,6 +96,14 @@ static void bind_key_name(Action a, int slot, char *out, size_t size)
 static void bind_pad_name(Action a, int slot, char *out, size_t size)
 {
     SDL_snprintf(out, size, "pad_%s_%d", bind_name(a), slot + 1);
+}
+
+int save_speed_percent(int step)
+{
+    /* A small lookup table: index = setting step. 'static const' keeps it
+     * in read-only memory, built once, not on the stack every call. */
+    static const int PERCENT[SAVE_SPEED_STEPS] = { 100, 85, 70 };
+    return PERCENT[SDL_clamp(step, 0, SAVE_SPEED_STEPS - 1)];
 }
 
 /* Hi-scores are capped so a hand-edited file can't overflow an int later. */

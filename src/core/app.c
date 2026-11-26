@@ -233,8 +233,7 @@ bool app_init(App *app, const char *title)
 
     app_apply_settings(app);
     app->running = true;
-    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
-    return true;
+    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */    return true;
 }
 
 void app_run(App *app)
@@ -256,6 +255,14 @@ void app_run(App *app)
          * a feedback loop known as the "spiral of death". Cap it. */
         if (frame_seconds > 0.25) {
             frame_seconds = 0.25;
+        }
+        /* Game speed (accessibility, M10): during play, real time is fed in
+         * slower (85% or 70%), so fewer ticks run per second. Every tick is
+         * still the same fixed GAME_TICK_DT, so the rules behave exactly as
+         * at full speed; there are just fewer of them each second. Menus and
+         * the pause screen always run at full speed. */
+        if (state_top(&app->states) == STATE_PLAY) {
+            frame_seconds *= (double)save_speed_percent(app->save.settings.game_speed) / 100.0;
         }
         accumulator += frame_seconds;
 
@@ -377,6 +384,11 @@ void app_apply_settings(App *app)
     app->renderer.postfx.bloom_enabled     = s->bloom;
     app->renderer.postfx.crt_enabled       = s->crt;
     app->world.shake_strength = (float)s->shake / (float)SAVE_SHAKE_STEPS;
+    app->renderer.style = (RenderStyle){
+        .reduce_flashing = s->reduce_flashing,
+        .colour_aid      = s->colour_aid,
+        .hud_large       = s->hud_large,
+    };
 
     /* Volume steps -> mixer gains. The maximum master gain (0.75) and music
      * gain (0.6) keep the defaults (8 and 5) at the levels tuned in M3/M4. */
@@ -435,11 +447,40 @@ void app_start_game(App *app)
         /* With the F9 dev cheat on, the World is created already cheated, so
          * the "game started" events dispatched below are marked cheated too. */
         .infinite_lives = app->dev_infinite_lives,
+        .speed_percent  = save_speed_percent(app->save.settings.game_speed),
     };
     world_start(&app->world, &setup);
     app->world.hi_score = app->save.hi_scores[app->world.mode][d];
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
+}
+
+void app_start_demo(App *app)
+{
+    /* A few fixed seeds, taken in turn, so each demo plays out differently
+     * (but the same every time it comes round: handy when tuning the bot). */
+    static const Uint64 DEMO_SEEDS[] = { 2027, 41, 777, 1984, 31337 };
+    enum { DEMO_SEED_COUNT = sizeof DEMO_SEEDS / sizeof DEMO_SEEDS[0] };
+    GameSetup setup = {
+        .mode       = MODE_CLASSIC,
+        .difficulty = DIFFICULTY_NORMAL,
+        .seed       = DEMO_SEEDS[app->demo_count % DEMO_SEED_COUNT],
+        .classic    = &app->classic_waves,
+        .demo       = true,
+    };
+    app->demo_count++;
+    world_start(&app->world, &setup);
+    /* The bot's own seed changes every demo (from the clock), so even the
+     * same game seed plays out differently each time it comes round. */
+    Uint64 bot_seed = SDL_GetTicksNS();
+    app->world.hi_score = app->save.hi_scores[MODE_CLASSIC][DIFFICULTY_NORMAL];   /* shown, never raised */
+    app_apply_settings(app);   /* shake strength etc. (world_start reset them) */
+    app_dispatch_events(app);  /* marked as cheated: only the sounds react */
+    demo_bot_init(&app->demo_bot, bot_seed);
+    /* A zeroed Input: nothing held. Its gamepad pointers are all NULL, so
+     * it owns nothing and never needs input_shutdown. */
+    SDL_memset(&app->demo_input, 0, sizeof app->demo_input);
+    app->demo_time = 0.0f;
 }
 
 static void save_achievements(App *app)
@@ -453,9 +494,10 @@ void app_record_progress(App *app)
 {
     Difficulty d = app->world.difficulty;
     /* A run that used a dev cheat at ANY point never saves a hi-score, even
-     * one reached before the cheat was switched on: the whole run is void. */
+     * one reached before the cheat was switched on: the whole run is void.
+     * The same goes for a run slowed by the game speed setting (M10). */
     int *best = &app->save.hi_scores[app->world.mode][d];   /* a pointer to the saved number */
-    if (!app->world.cheated && app->world.hi_score > *best) {
+    if (world_hiscore_counts(&app->world) && app->world.hi_score > *best) {
         *best = app->world.hi_score;
         app_save(app);
     }

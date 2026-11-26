@@ -12,6 +12,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "game/world.h"
+#include "game/demo_bot.h"
 #include "core/paths.h"
 
 static int g_failures = 0;
@@ -277,6 +278,185 @@ static void test_fire_needs_presses(void)
         world_update(&w, &in, GAME_TICK_DT);
         CHECK(bullet_pool_count(&w.player_bullets) <= 3);
     }
+}
+
+/* Accessibility (M10 stage 5): auto-fire and the game speed's bookkeeping. */
+static void test_accessibility(void)
+{
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 7, DIFFICULTY_NORMAL);
+    CHECK(w.speed_percent == 100 && !w.assisted && world_hiscore_counts(&w));
+
+    /* During the intro auto-fire leaves FIRE alone (it would do nothing, but
+     * the same rule protects the upgrade pick and the game-over screen). */
+    Input copy = in;
+    world_apply_autofire(&w, &copy);
+    CHECK(!copy.down[ACTION_FIRE] && !copy.pressed[ACTION_FIRE]);
+    while (w.phase == PHASE_WAVE_INTRO) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+
+    /* Playing, hands off: no shots without auto-fire... */
+    int shots = 0;
+    for (int t = 0; t < GAME_TICK_RATE * 2; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) shots += (w.events.items[i].type == EVT_SHOT_FIRED);
+    }
+    CHECK(shots == 0);
+    /* ...and a steady stream with it, still within the gun's limits. */
+    for (int t = 0; t < GAME_TICK_RATE * 2 && w.phase == PHASE_PLAYING; t++) {
+        fake_input(&in, false, 0.0f);
+        copy = in;
+        world_apply_autofire(&w, &copy);
+        CHECK(copy.down[ACTION_FIRE] && copy.pressed[ACTION_FIRE]);
+        world_update(&w, &copy, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) shots += (w.events.items[i].type == EVT_SHOT_FIRED);
+        CHECK(bullet_pool_count(&w.player_bullets) <= 3);
+    }
+    CHECK(shots >= 5);
+    printf("  auto-fire: %d shots in 2 s\n", shots);
+
+    /* The upgrade pick and the game-over screen never get a fake FIRE. */
+    WorldPhase saved = w.phase;
+    w.phase = PHASE_UPGRADE;
+    copy = in;
+    world_apply_autofire(&w, &copy);
+    CHECK(!copy.pressed[ACTION_FIRE]);
+    w.phase = PHASE_GAME_OVER;
+    copy = in;
+    world_apply_autofire(&w, &copy);
+    CHECK(!copy.pressed[ACTION_FIRE]);
+    w.phase = saved;
+
+    /* A slowed game is assisted from the start and never raises the hi-score. */
+    GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 7,
+                        .classic = &g_classic, .speed_percent = 85 };
+    world_start(&w, &setup);
+    CHECK(w.speed_percent == 85 && w.assisted && !world_hiscore_counts(&w));
+    for (int t = 0; t < GAME_TICK_RATE * 20 && w.score == 0; t++) {
+        fake_input(&in, false, 0.0f);
+        copy = in;
+        world_apply_autofire(&w, &copy);
+        world_update(&w, &copy, GAME_TICK_DT);
+    }
+    CHECK(w.score > 0);
+    CHECK(w.hi_score == 0);
+    /* Speeding back up doesn't clear the mark for this game... */
+    world_set_speed(&w, 100);
+    CHECK(w.speed_percent == 100 && w.assisted);
+    /* ...a full-speed game starts clean, and slowing it marks it. */
+    setup.speed_percent = 0;   /* 0 = not given = 100 */
+    world_start(&w, &setup);
+    CHECK(w.speed_percent == 100 && !w.assisted);
+    world_set_speed(&w, 70);
+    CHECK(w.speed_percent == 70 && w.assisted && !world_hiscore_counts(&w));
+}
+
+/* Attract mode (M10 stage 5): the demo bot plays a real game, nothing it
+ * does counts, and it plays well enough to be worth watching. */
+static void test_demo_bot(void)
+{
+    static const Uint64 SEEDS[] = { 2027, 41, 777, 1984, 31337 };
+    int total_waves = 0, total_score = 0, deaths = 0, total_shots = 0, total_kills = 0, total_wall = 0, total_miss = 0;
+    for (int s = 0; s < 5; s++) {
+        World w;
+        GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = SEEDS[s],
+                            .classic = &g_classic, .demo = true };
+        world_start(&w, &setup);
+        CHECK(w.demo && !world_hiscore_counts(&w));
+        for (int i = 0; i < w.events.count; i++) CHECK(w.events.items[i].cheated);   /* "game started" too */
+
+        DemoBot bot;
+        demo_bot_init(&bot, SEEDS[s] * 3 + 1);
+        Input in;
+        memset(&in, 0, sizeof in);
+        int lives_lost = 0, waves = 0, shots = 0, kills = 0, own_wall = 0, misses = 0;
+        for (int t = 0; t < GAME_TICK_RATE * 60 && w.phase != PHASE_GAME_OVER; t++) {   /* one demo: 60 s */
+            int lives = w.lives, missed = w.wave_shots_missed;
+            demo_bot_update(&bot, &w, &in);
+            world_update(&w, &in, GAME_TICK_DT);
+            if (w.wave_shots_missed > missed) misses += w.wave_shots_missed - missed;   /* shots that flew off the top */
+            if (w.lives < lives) lives_lost++;
+            for (int i = 0; i < w.events.count; i++) {
+                CHECK(w.events.items[i].cheated);   /* achievements and stats ignore every one */
+                const GameEvent *e = &w.events.items[i];
+                if (e->type == EVT_WAVE_CLEARED) waves++;
+                if (e->type == EVT_SHOT_FIRED) shots++;
+                if (e->type == EVT_ENEMY_KILLED) kills++;
+                /* Its own shot hit its own wall. (Drones fire by themselves, wherever
+                 * they are: only count while there are none.) */
+                if (e->type == EVT_BARRIER_HIT && e->value == 0 && w.player.drone_time <= 0.0f) own_wall++;
+            }
+        }
+        CHECK(w.hi_score == 0);   /* never raised, however well it did */
+        printf("  demo seed %llu: %d waves, %d points, %d lives lost, %d shots, %d missed, %d into its walls\n",
+               (unsigned long long)SEEDS[s], waves, w.score, lives_lost, shots, misses, own_wall);
+        total_miss += misses;
+        total_shots += shots;
+        total_kills += kills;
+        total_wall  += own_wall;
+        total_waves += waves;
+        total_score += w.score;
+        deaths += lives_lost;
+    }
+    /* Watchable: on average it clears a wave per demo and doesn't die every few seconds. */
+    CHECK(total_waves >= 5);
+    CHECK(deaths <= 10);
+    (void)total_score;
+    /* It aims: few shots fly off the top unhit (it leads moving targets),
+     * and it never fires into its own walls. */
+    CHECK(total_shots > 0 && total_miss * 100 <= total_shots * 15);
+    CHECK(total_wall == 0);
+    printf("  demo: %d shots, %d%% missed, %d into its own walls, %d kills\n", total_shots,
+           total_shots ? total_miss * 100 / total_shots : 0, total_wall, total_kills);
+
+    /* Random, not scripted: the same game with two different bot seeds
+     * plays out differently within a few seconds. */
+    {
+        World a, b;
+        GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 2027,
+                            .classic = &g_classic, .demo = true };
+        world_start(&a, &setup);
+        world_start(&b, &setup);
+        DemoBot ba, bb;
+        demo_bot_init(&ba, 1);
+        demo_bot_init(&bb, 2);
+        Input ia, ib;
+        memset(&ia, 0, sizeof ia);
+        memset(&ib, 0, sizeof ib);
+        bool differ = false;
+        for (int t = 0; t < GAME_TICK_RATE * 8; t++) {
+            demo_bot_update(&ba, &a, &ia);
+            demo_bot_update(&bb, &b, &ib);
+            world_update(&a, &ia, GAME_TICK_DT);
+            world_update(&b, &ib, GAME_TICK_DT);
+            if (a.player.pos.x != b.player.pos.x) differ = true;
+        }
+        CHECK(differ);
+    }
+
+    /* Its own walls: a lane through a wall is blocked, a lane beside them isn't. */
+    {
+        World v;
+        start_game(&v, 5, DIFFICULTY_NORMAL);
+        const BarrierSegment *seg = &v.barriers.segments[0][BARRIER_COLS / 2];
+        CHECK(demo_bot_lane_blocked(&v, seg->pos.x));
+        CHECK(!demo_bot_lane_blocked(&v, 10.0f));
+        CHECK(demo_bot_shot_value(&v, seg->pos.x) == 0.0f);
+    }
+
+    /* Its danger sense: a shot falling straight at the ship is dangerous
+     * where the ship is, and not far away. */
+    World w;
+    start_game(&w, 3, DIFFICULTY_NORMAL);
+    Vec2 above = vec2(w.player.pos.x, w.player.pos.y - 300.0f);
+    bullet_spawn(&w.enemy_bullets, above, vec2(0.0f, 600.0f));
+    CHECK(demo_bot_danger(&w, w.player.pos.x) > 0.0f);
+    CHECK(demo_bot_danger(&w, w.player.pos.x + 400.0f) == 0.0f);
 }
 
 static void test_juice(void)
@@ -1492,6 +1672,8 @@ int main(void)
     test_full_session();
     test_determinism();
     test_fire_needs_presses();
+    test_accessibility();
+    test_demo_bot();
     test_juice();
     test_difficulty();
     test_new_enemies();

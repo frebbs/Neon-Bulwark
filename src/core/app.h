@@ -17,6 +17,7 @@
 #include "input/input.h"
 #include "render/renderer.h"
 #include "game/world.h"
+#include "game/demo_bot.h"
 #include "game/art.h"
 #include "systems/save.h"
 #include "states/state.h"
@@ -79,6 +80,14 @@ typedef struct App {
     bool           controls_listening;     /* waiting for the new key */
     bool           controls_pad;           /* showing the gamepad bindings (else the keyboard) */
     int            help_page;              /* M10: the how-to-play page shown */
+    Menu           access_menu;            /* M10: the accessibility screen */
+    /* Attract mode (M10): after TITLE_IDLE_SECONDS on the title with no
+     * input, a bot plays a demo game in app->world. */
+    float          title_idle;             /* seconds the title has had no input */
+    float          demo_time;              /* seconds the current demo has run */
+    int            demo_count;             /* demos shown so far (picks the next one's seed) */
+    DemoBot        demo_bot;
+    Input          demo_input;             /* the bot's "controller" (no gamepads: nothing to close) */
     bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
@@ -118,6 +127,10 @@ void app_save(App *app);
 
 /* Starts a new game in the mode and on the difficulty in the settings. */
 void app_start_game(App *app);
+
+/* Starts a demo game (attract mode) in app->world, for the bot to play:
+ * Classic on Normal, a different seed each time, nothing saved. */
+void app_start_demo(App *app);
 
 /* Stores a new hi-score for the current difficulty, and writes the
  * achievement progress if it changed. Cheap and safe to call every tick:

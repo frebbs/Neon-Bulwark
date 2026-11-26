@@ -133,7 +133,7 @@ static void draw_danger_marks(const World *w, Renderer *r)
         }
         float closeness = 1.0f - (WORLD_GROUND_Y - y) / warn_height;   /* 0 far .. 1 landing */
         if (closeness <= 0.0f) continue;
-        Color c = DANGER_MARK;
+        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
         c.a = 0.25f + 0.75f * clampf(closeness, 0.0f, 1.0f);
         /* A bar just below the ground line, with an upward tick at each end
          * marking the edge of the blast. */
@@ -141,6 +141,12 @@ static void draw_danger_marks(const World *w, Renderer *r)
         neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
         neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
         neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+        if (r->style.colour_aid) {
+            /* Hazard stripes under the bar: "danger zone" by pattern too. */
+            for (float sx = x - radius + 6.0f; sx < x + radius - 6.0f; sx += 16.0f) {
+                neon_line(r, vec2(sx, y0 + 12.0f), vec2(sx + 8.0f, y0 + 3.0f), 2.0f, c);
+            }
+        }
     }
 }
 
@@ -153,10 +159,16 @@ static void draw_missile_marks(const World *w, Renderer *r)
         if (!m->alive || !m->committed || m->vel.y <= 0.0f) continue;
         float x = m->pos.x + m->vel.x * (WORLD_GROUND_Y - m->pos.y) / m->vel.y;
         const float y0 = WORLD_GROUND_Y + 10.0f, half = 22.0f;
-        Color c = DANGER_MARK;
+        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
         c.a = 0.9f;
         neon_line(r, vec2(x - half, y0), vec2(x + half, y0), 3.0f, c);
-        neon_line(r, vec2(x, y0), vec2(x, y0 - 14.0f), 3.0f, c);
+        if (r->style.colour_aid) {
+            /* An X instead of a tick: "it lands HERE", by shape. */
+            neon_line(r, vec2(x - 8.0f, y0 - 16.0f), vec2(x + 8.0f, y0 - 2.0f), 3.0f, c);
+            neon_line(r, vec2(x + 8.0f, y0 - 16.0f), vec2(x - 8.0f, y0 - 2.0f), 3.0f, c);
+        } else {
+            neon_line(r, vec2(x, y0), vec2(x, y0 - 14.0f), 3.0f, c);
+        }
     }
 }
 
@@ -194,7 +206,11 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
-    bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
+    if (r->style.colour_aid) {
+        bullet_pool_draw_arrows(&w->enemy_bullets, r, alpha, color_scale(NEON_AID_DANGER, 2.2f));
+    } else {
+        bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
+    }
 
     /* The ship is hidden while dead; its explosion is made of particles. */
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE) {

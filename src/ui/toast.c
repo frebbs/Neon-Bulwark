@@ -86,6 +86,7 @@ void toast_draw(const Toast *t, Renderer *r, float ui_time)
 
     /* Neon frame: flashes bright when it arrives, then pulses gently. */
     float flash = SDL_max(0.0f, 1.0f - t->time / 0.6f);
+    if (r->style.reduce_flashing) flash *= 0.25f;   /* accessibility: a gentle arrival */
     float pulse = 0.85f + 0.15f * SDL_sinf(ui_time * 5.0f);
     Color frame = color_scale(FRAME, pulse + flash * 0.8f);
     const float hw = PANEL_W * 0.5f, hh = PANEL_H * 0.5f;

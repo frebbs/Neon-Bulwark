@@ -224,6 +224,12 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
      * as "danger" and not as an enemy shot. */
     bool blink = (tick / 6) % 2 == 0;
     Color bomb = blink ? (Color){ 1.6f, 1.4f, 1.6f, 1.0f } : (Color){ 1.6f, 0.3f, 1.1f, 1.0f };
+    if (r->style.reduce_flashing) {
+        bomb = (Color){ 1.6f, 0.6f, 1.3f, 1.0f };    /* steady: no 5-per-second blink */
+    }
+    if (r->style.colour_aid) {
+        bomb = color_scale(NEON_AID_DANGER, 1.6f);  /* the danger yellow; the X below marks it too */
+    }
     for (int i = 0; i < BOMB_MAX; i++) {
         const Bomb *b = &h->bombs[i];
         if (!b->alive) continue;
@@ -231,6 +237,11 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         const Vec2 diamond[4] = { {0.0f, -13.0f}, {10.0f, 0.0f}, {0.0f, 13.0f}, {-10.0f, 0.0f} };
         neon_poly(r, diamond, 4, p, 3.0f, bomb);
         renderer_rect(r, p, 6.0f, 6.0f, bomb);
+        if (r->style.colour_aid) {
+            /* Colour aid: a cross inside the diamond, a shape no shot has. */
+            renderer_line(r, vec2(p.x - 5.0f, p.y - 6.0f), vec2(p.x + 5.0f, p.y + 6.0f), 2.0f, bomb);
+            renderer_line(r, vec2(p.x + 5.0f, p.y - 6.0f), vec2(p.x - 5.0f, p.y + 6.0f), 2.0f, bomb);
+        }
     }
 
     /* Mines: a spiky ring that blinks slowly, and fast once lit. */
@@ -238,8 +249,10 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         const Mine *m = &h->mines[i];
         if (!m->alive) continue;
         Vec2 p = vec2_lerp(m->prev_pos, m->pos, alpha);
-        bool on = m->lit ? (tick / 3) % 2 == 0 : (tick / 20) % 2 == 0;
+        /* Reduce flashing: a lit mine just stays bright instead of strobing. */
+        bool on = m->lit ? (r->style.reduce_flashing || (tick / 3) % 2 == 0) : (tick / 20) % 2 == 0;
         Color c = on ? (Color){ 2.0f, 0.5f, 0.3f, 1.0f } : (Color){ 1.2f, 0.6f, 0.2f, 1.0f };
+        if (r->style.colour_aid) c = color_scale(NEON_AID_DANGER, on ? 1.8f : 1.1f);
         enum { SPIKES = 8 };
         Vec2 star[SPIKES * 2];
         for (int k = 0; k < SPIKES * 2; k++) {
@@ -261,6 +274,7 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         Vec2 d = vec2_scale(m->vel, 1.0f / len);   /* unit vector along the flight */
         Vec2 side = vec2(-d.y, d.x);              /* at right angles to it */
         Color body = { 2.0f, 0.4f, 0.7f, 1.0f };
+        if (r->style.colour_aid) body = color_scale(NEON_AID_DANGER, 1.8f);
         Vec2 nose = vec2_add(p, vec2_scale(d, 14.0f));
         Vec2 l = vec2_add(vec2_sub(p, vec2_scale(d, 10.0f)), vec2_scale(side, 7.0f));
         Vec2 rr = vec2_sub(vec2_sub(p, vec2_scale(d, 10.0f)), vec2_scale(side, 7.0f));
@@ -292,12 +306,14 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         Color inner = ring;
         inner.a *= 0.5f;
         draw_ring(r, b->pos, radius * 0.7f, 2.0f, inner, b->air);
+        /* Reduce flashing: the first instant's flash at a third of its strength. */
+        float flash_a = 0.8f * (1.0f - b->age / 0.12f) * (r->style.reduce_flashing ? 0.3f : 1.0f);
         if (b->age < 0.12f && b->air) {
-            renderer_glow(r, b->pos, SDL_max(radius, b->radius * 0.4f), (Color){ 2.0f, 1.7f, 1.4f, 0.8f * (1.0f - b->age / 0.12f) });
+            renderer_glow(r, b->pos, SDL_max(radius, b->radius * 0.4f), (Color){ 2.0f, 1.7f, 1.4f, flash_a });
         } else if (b->age < 0.12f) {
             /* The first instant: a filled, white-hot half-disc (a "fan" of
              * triangles that all share the centre point) that fades fast. */
-            Color flash = { 2.0f, 1.7f, 1.4f, 0.8f * (1.0f - b->age / 0.12f) };
+            Color flash = { 2.0f, 1.7f, 1.4f, flash_a };
             float fr = SDL_max(radius, b->radius * 0.35f);
             enum { FAN = 12 };
             for (int s = 0; s < FAN; s++) {

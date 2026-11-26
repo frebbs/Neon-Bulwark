@@ -100,6 +100,11 @@ void input_update(Input *input);
 bool input_down(const Input *input, Action action);     /* held right now      */
 bool input_pressed(const Input *input, Action action);  /* went down this tick */
 
+/* Whether the player is doing ANYTHING this tick: any action held, or a
+ * stick pushed. Used to tell an idle title screen (start the demo) from
+ * one someone is using. */
+bool input_any_activity(const Input *input);
+
 /* ---- Key rebinding (M10) ---------------------------------------------- */
 
 /* The default key for 'action' in 'slot' (0 if none). */

@@ -72,6 +72,14 @@ typedef struct DrawRun {
     Uint32          first;     /* index of its first vertex */
 } DrawRun;
 
+/* Drawing options for accessibility. All false = the normal look, which is
+ * also what a zeroed Renderer gets. */
+typedef struct RenderStyle {
+    bool reduce_flashing;   /* no strobing blinks, softer white-hot hit flashes and explosion glows */
+    bool colour_aid;        /* danger told apart by SHAPE and brightness, not by hue alone */
+    bool hud_large;         /* the in-game HUD drawn 25% bigger */
+} RenderStyle;
+
 typedef struct Renderer {
     /* BORROWED pointers: the App owns the device and window. The renderer
      * uses them but must never destroy them. */
@@ -99,6 +107,11 @@ typedef struct Renderer {
     Uint32                run_count;
     bool                  runs_warned;
     Vec2                  offset;        /* added to every vertex (screen shake); reset each frame */
+
+    /* Accessibility (M10 stage 5): options that change HOW things are drawn.
+     * The App copies them in from the settings (app_apply_settings); the
+     * drawing code reads them, so the game rules never know about them. */
+    RenderStyle           style;
 } Renderer;
 
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);

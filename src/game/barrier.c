@@ -146,7 +146,8 @@ void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick)
             float shimmer = 0.85f + 0.15f * SDL_sinf((float)tick * 0.08f + s->pos.x * 0.03f);
             c = color_scale(c, shimmer);
             if (s->flash > 0.0f) {
-                c = (Color){ 2.0f, 2.0f, 2.0f, 1.0f };   /* hit: a white blink */
+                /* Hit: a white blink (a softer one with reduce flashing). */
+                c = r->style.reduce_flashing ? color_scale(c, 1.3f) : (Color){ 2.0f, 2.0f, 2.0f, 1.0f };
             }
             neon_poly(r, outline, 4, s->pos, 2.0f, c);
             Color fill = c;

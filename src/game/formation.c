@@ -664,7 +664,9 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, V
     default:
         break;
     }
-    if (e->hit_flash > 0.0f) glow *= 2.0f;    /* just hit: white-hot, like the vector shapes */
+    if (e->hit_flash > 0.0f) {
+        glow *= r->style.reduce_flashing ? 1.3f : 2.0f;   /* just hit: white-hot (softer with reduce flashing) */
+    }
     Color tint = { glow, glow, glow, 1.0f };
     renderer_sprite(r, tex, p, w, h, angle, tint);
     if (type == ENEMY_SHIELDED) draw_shield_ring(r, p, t, e->hp);
@@ -690,7 +692,11 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         }
 
         /* Just hit: drawn white-hot for a moment. */
-        Color c = (e->hit_flash > 0.0f) ? (Color){ 2.0f, 2.0f, 2.0f, 1.0f } : ENEMY_COLORS[e->type];
+        Color c = ENEMY_COLORS[e->type];
+        if (e->hit_flash > 0.0f) {
+            /* Reduce flashing: a little brighter in its own colour, not white. */
+            c = r->style.reduce_flashing ? color_scale(c, 1.3f) : (Color){ 2.0f, 2.0f, 2.0f, 1.0f };
+        }
 
         /* A sprite if there is one for this type, else the vector shape. */
         const Texture *tex = art_get(art, ENEMY_ART[e->type]);

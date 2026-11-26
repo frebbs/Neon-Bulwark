@@ -15,9 +15,37 @@ static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
 static const Color VALUE  = { 0.35f, 0.75f, 0.9f, 1.0f };
 static const Color BANNER = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color CHEAT  = { 1.0f, 0.55f, 0.1f, 0.9f };   /* orange: stands out from the cyan HUD */
+static const Color ASSIST = { 0.6f, 0.9f, 0.4f, 0.8f };    /* soft green: a note, not a warning */
 
 static const Color BOSS_RED = { 1.0f, 0.2f, 0.25f, 1.0f };
 static const Color MODIFIER = { 1.0f, 0.45f, 0.15f, 1.0f };   /* hot orange: "this wave is different" */
+
+/* HUD size (M10 accessibility): with "HUD SIZE: LARGE" everything in the
+ * in-game HUD is drawn HUD_LARGE_SCALE times bigger. Each piece grows AWAY
+ * from the screen edge or line it hangs from (the left / right edge, the top,
+ * the centre, the strip under the ground line), so nothing slides off the
+ * screen or into the play area. The helpers below map a position laid out
+ * for scale 1 to where it goes at scale 's'. */
+#define HUD_LARGE_SCALE 1.25f
+#define HUD_EDGE        40.0f     /* margin from the left and right edges */
+#define HUD_BOTTOM_MID  1054.0f   /* middle of the strip under the ground line */
+
+static float hud_scale(const Renderer *r)
+{
+    return r->style.hud_large ? HUD_LARGE_SCALE : 1.0f;
+}
+static float from_left(float x, float s)   { return HUD_EDGE + (x - HUD_EDGE) * s; }
+static float from_right(float x, float s)
+{
+    const float edge = (float)GAME_WIDTH - HUD_EDGE;
+    return edge - (edge - x) * s;
+}
+static float from_centre(float x, float s)
+{
+    const float c = (float)GAME_WIDTH * 0.5f;
+    return c + (x - c) * s;
+}
+static float from_bottom(float y, float s) { return HUD_BOTTOM_MID + (y - HUD_BOTTOM_MID) * s; }
 
 /* Writes the names of the modifiers in 'mods' into 'out' ('size' bytes),
  * separated by 'sep': "FAST MARCH + BARRAGE". Empty string if none. */
@@ -50,15 +78,21 @@ static void draw_boss_bar(const Boss *b, Renderer *r)
 {
     /* Text is drawn downwards from its y, so the label goes BELOW the bar. */
     const float cx = (float)GAME_WIDTH * 0.5f, y = 140.0f, width = 720.0f, height = 12.0f;
+    const float s = hud_scale(r);   /* only the label grows: the bar must stay above the boss */
     static const Color FILL[4] = {
         { 0.0f, 0.0f, 0.0f, 0.0f },
         { 0.2f, 1.0f, 1.0f, 1.0f },
         { 1.0f, 0.9f, 0.2f, 1.0f },
         { 1.0f, 0.2f, 0.25f, 1.0f },
     };
-    char title[48];
+    char title[64];
     boss_title(b, title, sizeof title);
-    font_draw_text(r, title, vec2(cx, y + 14.0f), 18.0f, FONT_ALIGN_CENTER, BOSS_RED);
+    if (r->style.colour_aid) {
+        /* Colour aid: the phase in words too (the fill colour shows it otherwise). */
+        size_t len = SDL_strlen(title);
+        snprintf(title + len, sizeof title - len, "  PHASE %d", SDL_clamp(b->phase, 1, 3));
+    }
+    font_draw_text(r, title, vec2(cx, y + 14.0f * s), 18.0f * s, FONT_ALIGN_CENTER, BOSS_RED);
     float health = (float)b->hp / (float)SDL_max(b->max_hp, 1);
     Color frame = { 0.8f, 0.4f, 1.0f, 0.8f };
     const Vec2 box[4] = {
@@ -85,22 +119,25 @@ static void draw_weapon(const Player *p, Renderer *r)
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
         if (pickup_weapon((PickupType)t) == p->weapon) col = pickup_color((PickupType)t);
     }
-    const float y = 1044.0f, x = 40.0f;
+    const float s = hud_scale(r);
+    const float y = from_bottom(1044.0f, s), x = HUD_EDGE;
     const char *name = weapon_def(p->weapon)->name;
-    font_draw_text(r, name, vec2(x, y), 20.0f, FONT_ALIGN_LEFT, col);
-    float px = x + font_text_width(name, 20.0f) + 22.0f;
+    font_draw_text(r, name, vec2(x, y), 20.0f * s, FONT_ALIGN_LEFT, col);
+    float px = x + font_text_width(name, 20.0f * s) + 22.0f * s;
     for (int i = 0; i < WEAPON_MAX_LEVEL; i++) {
         /* A small diamond per level: filled up to the current level, else dim. */
         Color pip = (i < p->weapon_level) ? col : color_with_alpha(col, 0.25f);
-        Vec2 c = vec2(px + (float)i * 22.0f, y + 10.0f);
-        renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x + 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
-        renderer_triangle(r, vec2(c.x, c.y - 8.0f), vec2(c.x - 7.0f, c.y), vec2(c.x, c.y + 8.0f), pip);
+        Vec2 c = vec2(px + (float)i * 22.0f * s, y + 10.0f * s);
+        float h = 8.0f * s, w = 7.0f * s;
+        renderer_triangle(r, vec2(c.x, c.y - h), vec2(c.x + w, c.y), vec2(c.x, c.y + h), pip);
+        renderer_triangle(r, vec2(c.x, c.y - h), vec2(c.x - w, c.y), vec2(c.x, c.y + h), pip);
     }
     float left = SDL_min(p->weapon_time / (WEAPON_TIME * p->mods.duration), 1.0f);   /* 1 = full .. 0 = empty */
-    bool  blink = p->weapon_time < 3.0f && ((int)(p->weapon_time * 6.0f) % 2) == 1;
+    float rate  = r->style.reduce_flashing ? 4.0f : 6.0f;   /* slower with reduce flashing */
+    bool  blink = p->weapon_time < 3.0f && ((int)(p->weapon_time * rate) % 2) == 1;
     if (!blink) {
-        const float bar_x = px + 3.0f * 22.0f + 10.0f, bar_w = 160.0f;
-        renderer_rect(r, vec2(bar_x + bar_w * left * 0.5f, y + 10.0f), bar_w * left, 6.0f, col);
+        const float bar_x = px + (3.0f * 22.0f + 10.0f) * s, bar_w = 160.0f * s;
+        renderer_rect(r, vec2(bar_x + bar_w * left * 0.5f, y + 10.0f * s), bar_w * left, 6.0f * s, col);
     }
 }
 
@@ -120,28 +157,29 @@ static void draw_tag_frame(Renderer *r, Vec2 c, float w, float h, Color col, flo
  * frame and its name beside it, so the player knows what USE will do. */
 static void draw_storage(const Storage *s, Renderer *r, Uint64 tick, const Art *art)
 {
-    const float y = 1055.0f, slot_w = 60.0f, gap = 12.0f;
-    const float right = (float)GAME_WIDTH - 40.0f;
+    const float k = hud_scale(r);   /* 'k', since 's' is the storage here */
+    const float y = from_bottom(1055.0f, k), slot_w = 60.0f * k, gap = 12.0f * k;
+    const float right = (float)GAME_WIDTH - HUD_EDGE;
     for (int i = 0; i < s->capacity; i++) {
         Vec2 c = vec2(right - slot_w * 0.5f - (float)(s->capacity - 1 - i) * (slot_w + gap), y);
         if (i >= s->count) {
-            draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(LABEL, 0.3f), 1.5f);   /* empty */
+            draw_tag_frame(r, c, slot_w, 30.0f * k, color_with_alpha(LABEL, 0.3f), 1.5f);   /* empty */
             continue;
         }
         Color col = pickup_color(s->slots[i]);
         bool  sel = (i == s->selected);
         /* The selected frame pulses gently. */
         float pulse = sel ? 0.85f + 0.15f * SDL_sinf((float)tick * 0.15f) : 0.4f;
-        draw_tag_frame(r, c, slot_w, 30.0f, color_with_alpha(col, pulse), sel ? 3.0f : 1.5f);
+        draw_tag_frame(r, c, slot_w, 30.0f * k, color_with_alpha(col, pulse), sel ? 3.0f : 1.5f);
         /* The special's icon (sprite mode), or its letter. */
-        if (!pickup_draw_icon(r, art, s->slots[i], c, 26.0f, sel ? 1.4f : 0.7f)) {
+        if (!pickup_draw_icon(r, art, s->slots[i], c, 26.0f * k, sel ? 1.4f : 0.7f)) {
             char letter[2] = { pickup_letter(s->slots[i]), '\0' };
-            font_draw_text(r, letter, vec2(c.x, y - 9.0f), 18.0f, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
+            font_draw_text(r, letter, vec2(c.x, y - 9.0f * k), 18.0f * k, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, 0.6f));
         }
     }
     if (s->count > 0) {
         float left_edge = right - (float)s->capacity * (slot_w + gap) + gap;
-        font_draw_text(r, pickup_name(s->slots[s->selected]), vec2(left_edge - 16.0f, y - 9.0f), 18.0f,
+        font_draw_text(r, pickup_name(s->slots[s->selected]), vec2(left_edge - 16.0f * k, y - 9.0f * k), 18.0f * k,
                        FONT_ALIGN_RIGHT, pickup_color(s->slots[s->selected]));
     }
 }
@@ -150,8 +188,9 @@ static void draw_storage(const Storage *s, Renderer *r, Uint64 tick, const Art *
  * with a bar for the time left. */
 static void draw_active(const struct World *w, Renderer *r)
 {
-    const float y = 1055.0f;
-    float x = (float)GAME_WIDTH * 0.5f - 230.0f;   /* tags laid out left to right from here */
+    const float s = hud_scale(r);
+    const float y = from_bottom(1055.0f, s);
+    float x = from_centre((float)GAME_WIDTH * 0.5f - 230.0f, s);   /* tags laid out left to right from here */
     struct { bool on; PickupType type; float left; } tags[3] = {
         { w->player.shield,           PICKUP_SHIELD, -1.0f },
         { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / (DRONE_TIME * w->player.mods.duration) },
@@ -161,14 +200,14 @@ static void draw_active(const struct World *w, Renderer *r)
         if (!tags[i].on) continue;
         Color col = pickup_color(tags[i].type);
         const char *name = pickup_name(tags[i].type);
-        font_draw_text(r, name, vec2(x, y - 9.0f), 18.0f, FONT_ALIGN_LEFT, col);
-        float tx = x + font_text_width(name, 18.0f) + 10.0f;
+        font_draw_text(r, name, vec2(x, y - 9.0f * s), 18.0f * s, FONT_ALIGN_LEFT, col);
+        float tx = x + font_text_width(name, 18.0f * s) + 10.0f * s;
         if (tags[i].left >= 0.0f) {
             tags[i].left = SDL_min(tags[i].left, 1.0f);   /* never longer than a full bar */
-            renderer_rect(r, vec2(tx + 40.0f * tags[i].left, y), 80.0f * tags[i].left, 5.0f, col);
-            tx += 80.0f;
+            renderer_rect(r, vec2(tx + 40.0f * s * tags[i].left, y), 80.0f * s * tags[i].left, 5.0f * s, col);
+            tx += 80.0f * s;
         }
-        x = tx + 30.0f;
+        x = tx + 30.0f * s;
     }
 }
 
@@ -177,7 +216,8 @@ static void draw_active(const struct World *w, Renderer *r)
 static void draw_owned_upgrades(const Upgrades *u, Renderer *r)
 {
     char text[8];
-    float x = (float)GAME_WIDTH - 40.0f;
+    const float s = hud_scale(r);
+    float x = (float)GAME_WIDTH - HUD_EDGE;
     /* Right-aligned, so walk the table backwards, placing each tag left of the last. */
     for (int i = UPGRADE_COUNT - 1; i >= 0; i--) {
         int rank = upgrade_rank(u, (UpgradeId)i);
@@ -185,8 +225,8 @@ static void draw_owned_upgrades(const Upgrades *u, Renderer *r)
         const UpgradeInfo *info = upgrade_info((UpgradeId)i);
         if (info->max_rank > 1) snprintf(text, sizeof text, "%s%d", info->tag, rank);
         else                    snprintf(text, sizeof text, "%s", info->tag);
-        font_draw_text(r, text, vec2(x, 140.0f), 16.0f, FONT_ALIGN_RIGHT, color_with_alpha(info->color, 0.7f));
-        x -= font_text_width(text, 16.0f) + 18.0f;
+        font_draw_text(r, text, vec2(x, 140.0f * s), 16.0f * s, FONT_ALIGN_RIGHT, color_with_alpha(info->color, 0.7f));
+        x -= font_text_width(text, 16.0f * s) + 18.0f * s;
     }
 }
 
@@ -235,49 +275,58 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
      * writes past 'sizeof text' bytes. */
     char text[96];   /* room for "WAVE 99   CORE WARDEN: FORTIFIED APPROACHING" */
     const float center_x = (float)GAME_WIDTH * 0.5f;
+    const float s = hud_scale(r);   /* 1, or bigger with HUD SIZE: LARGE */
+    const float right = (float)GAME_WIDTH - HUD_EDGE;
 
     /* Score (left). "%07d" pads with zeros to 7 digits: 0001230. */
-    font_draw_text(r, "SCORE", vec2(40.0f, 24.0f), 20.0f, FONT_ALIGN_LEFT, LABEL);
+    font_draw_text(r, "SCORE", vec2(HUD_EDGE, 24.0f * s), 20.0f * s, FONT_ALIGN_LEFT, LABEL);
     snprintf(text, sizeof text, "%07d", w->score);
-    font_draw_text(r, text, vec2(40.0f, 54.0f), 34.0f, FONT_ALIGN_LEFT, VALUE);
+    font_draw_text(r, text, vec2(HUD_EDGE, 54.0f * s), 34.0f * s, FONT_ALIGN_LEFT, VALUE);
 
     /* Combo and medal chain (M9 stage 3), small, beside the score (above
      * the carrier's flight line). The combo's bar drains over its 2-second
      * window. */
     if (w->combo > 1) {
         snprintf(text, sizeof text, "COMBO X%d", w->combo);
-        font_draw_text(r, text, vec2(300.0f, 30.0f), 20.0f, FONT_ALIGN_LEFT, BANNER);
+        float cx = from_left(300.0f, s);
+        font_draw_text(r, text, vec2(cx, 30.0f * s), 20.0f * s, FONT_ALIGN_LEFT, BANNER);
         float left = SDL_min(w->combo_timer / 2.0f, 1.0f);
-        renderer_rect(r, vec2(300.0f + 70.0f * left, 57.0f), 140.0f * left, 4.0f, BANNER);
+        renderer_rect(r, vec2(cx + 70.0f * s * left, 57.0f * s), 140.0f * s * left, 4.0f * s, BANNER);
     }
     if (w->medal_chain > 0) {
         snprintf(text, sizeof text, "MEDAL %d", 100 * SDL_min(w->medal_chain + 1, 20));   /* the NEXT medal's value */
-        font_draw_text(r, text, vec2(300.0f, 66.0f), 20.0f, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
+        font_draw_text(r, text, vec2(from_left(300.0f, s), 66.0f * s), 20.0f * s, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
     }
 
     /* Hi-score (centre). */
-    font_draw_text(r, "HI SCORE", vec2(center_x, 24.0f), 20.0f, FONT_ALIGN_CENTER, LABEL);
+    font_draw_text(r, "HI SCORE", vec2(center_x, 24.0f * s), 20.0f * s, FONT_ALIGN_CENTER, LABEL);
     snprintf(text, sizeof text, "%07d", w->hi_score);
-    font_draw_text(r, text, vec2(center_x, 54.0f), 34.0f, FONT_ALIGN_CENTER, VALUE);
+    font_draw_text(r, text, vec2(center_x, 54.0f * s), 34.0f * s, FONT_ALIGN_CENTER, VALUE);
 
     /* Wave and lives (right). */
     snprintf(text, sizeof text, "WAVE %d", w->wave);
-    font_draw_text(r, text, vec2((float)GAME_WIDTH - 40.0f, 24.0f), 20.0f, FONT_ALIGN_RIGHT, LABEL);
+    font_draw_text(r, text, vec2(right, 24.0f * s), 20.0f * s, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
-        player_draw_icon(r, art, vec2((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, 76.0f), 0.42f);
+        player_draw_icon(r, art, vec2(from_right((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, s), 76.0f * s), 0.42f * s);
     }
 
     /* This wave's modifiers, small, under the lives, for as long as it lasts. */
     char mods[96];
     modifier_text(w->wave_def.modifiers, "  ", mods, sizeof mods);
     if (mods[0] != '\0' && w->wave_def.kind == WAVE_FORMATION) {
-        font_draw_text(r, mods, vec2((float)GAME_WIDTH - 40.0f, 112.0f), 16.0f, FONT_ALIGN_RIGHT, MODIFIER);
+        font_draw_text(r, mods, vec2(right, 112.0f * s), 16.0f * s, FONT_ALIGN_RIGHT, MODIFIER);
     }
 
     /* Dev cheats: say so, so a cheated run is never mistaken for a real one. */
     if (w->cheated) {
         const char *label = w->cheat_infinite_lives ? "DEV: INFINITE LIVES" : "DEV: CHEATED";
-        font_draw_text(r, label, vec2(center_x, 100.0f), 18.0f, FONT_ALIGN_CENTER, CHEAT);
+        font_draw_text(r, label, vec2(center_x, 100.0f * s), 18.0f * s, FONT_ALIGN_CENTER, CHEAT);
+    }
+    /* A slowed run (accessibility) says so too: it won't set a hi-score. */
+    if (w->assisted) {
+        if (w->speed_percent < 100) snprintf(text, sizeof text, "SPEED %d%%  NO HI SCORE", w->speed_percent);
+        else                        snprintf(text, sizeof text, "ASSISTED  NO HI SCORE");
+        font_draw_text(r, text, vec2(center_x, (w->cheated ? 124.0f : 100.0f) * s), 18.0f * s, FONT_ALIGN_CENTER, ASSIST);
     }
 
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
@@ -299,33 +348,33 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         /* A boss wave: a blinking warning instead of the wave number. */
         float t = w->phase_time;
         if ((t - (float)(int)t) < 0.7f) {
-            font_draw_text(r, "WARNING", vec2(center_x, 420.0f), 90.0f, FONT_ALIGN_CENTER, BOSS_RED);
+            font_draw_text(r, "WARNING", vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, BOSS_RED);
         }
         char title[48];
         boss_title(&w->boss, title, sizeof title);
         snprintf(text, sizeof text, "WAVE %d   %s APPROACHING", w->wave, title);
-        font_draw_text(r, text, vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
+        font_draw_text(r, text, vec2(center_x, 540.0f), 32.0f * s, FONT_ALIGN_CENTER, VALUE);
     } else if (w->phase == PHASE_WAVE_INTRO) {
         snprintf(text, sizeof text, "WAVE %d", w->wave);
-        font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f, FONT_ALIGN_CENTER, BANNER);
+        font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, BANNER);
         if (mods[0] != '\0') {
             /* A modified wave: name the twists instead of "GET READY". */
             modifier_text(w->wave_def.modifiers, " + ", mods, sizeof mods);
-            font_draw_text(r, mods, vec2(center_x, 540.0f), 40.0f, FONT_ALIGN_CENTER, MODIFIER);
-            font_draw_text(r, "BONUS UP", vec2(center_x, 600.0f), 24.0f, FONT_ALIGN_CENTER, VALUE);
+            font_draw_text(r, mods, vec2(center_x, 540.0f), 40.0f * s, FONT_ALIGN_CENTER, MODIFIER);
+            font_draw_text(r, "BONUS UP", vec2(center_x, 600.0f + 20.0f * (s - 1.0f)), 24.0f * s, FONT_ALIGN_CENTER, VALUE);
         } else {
-            font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f, FONT_ALIGN_CENTER, VALUE);
+            font_draw_text(r, "GET READY", vec2(center_x, 540.0f), 32.0f * s, FONT_ALIGN_CENTER, VALUE);
         }
     } else if (w->phase == PHASE_UPGRADE) {
         draw_upgrade_pick(w, r);
     } else if (w->phase == PHASE_GAME_OVER) {
-        font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f, FONT_ALIGN_CENTER, BANNER);
+        font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f * s, FONT_ALIGN_CENTER, BANNER);
         snprintf(text, sizeof text, "FINAL SCORE %d", w->score);
-        font_draw_text(r, text, vec2(center_x, 550.0f), 34.0f, FONT_ALIGN_CENTER, VALUE);
+        font_draw_text(r, text, vec2(center_x, 550.0f), 34.0f * s, FONT_ALIGN_CENTER, VALUE);
         /* Blink the prompt: visible for the first half of each second. */
         float t = w->phase_time;
         if (t > 1.2f && (t - (float)(int)t) < 0.6f) {
-            font_draw_text(r, "FIRE: PLAY AGAIN   ESC: TITLE", vec2(center_x, 640.0f), 28.0f,
+            font_draw_text(r, "FIRE: PLAY AGAIN   ESC: TITLE", vec2(center_x, 640.0f), 28.0f * s,
                            FONT_ALIGN_CENTER, LABEL);
         }
     }

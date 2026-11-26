@@ -23,6 +23,21 @@ static inline Color color_with_alpha(Color c, float a)
 
 void neon_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color);
 
+/* Colour aid (M10 accessibility): with it on, every danger warning (enemy
+ * shots, bombs, ground marks, beam warnings) uses this one bright yellow.
+ * Yellow on dark blue stays clear for every common kind of colour
+ * blindness, and it's far from the player's cyan in BRIGHTNESS too. The
+ * shapes change as well (dashes, arrowheads, stripes), so nothing relies
+ * on colour alone. */
+#define NEON_AID_DANGER ((Color){ 1.0f, 0.9f, 0.15f, 1.0f })
+
+/* A neon line broken into 'dash'-long pieces with 'gap' between them. */
+void neon_dashed_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color, float dash, float gap);
+
+/* A warning line ("something will hit here"): solid normally, dashed when
+ * the renderer's colour aid is on, so it reads differently from shots. */
+void neon_warning_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color);
+
 /* Draws a CLOSED outline through 'count' points (the last joins the first),
  * shifted by 'offset'.
  *

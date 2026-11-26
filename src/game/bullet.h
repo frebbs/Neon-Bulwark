@@ -66,3 +66,8 @@ void bullet_pool_update(BulletPool *pool, float dt);
 
 /* 'color' may be HDR (channels above 1.0) to make the shots glow. */
 void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color color);
+
+/* Colour aid (M10 accessibility): draws every bullet as an ARROW pointing
+ * the way it flies, so enemy shots differ from the player's plain streaks
+ * by shape, not only by colour. */
+void bullet_pool_draw_arrows(const BulletPool *pool, Renderer *r, float alpha, Color color);

@@ -53,6 +53,14 @@ even points scored before the cheat was switched on. Nothing that happens after 
 switched on counts towards achievements; achievements earned before it are kept.
 
 The game opens on the title screen (start, mode, difficulty, settings, achievements, quit).
+Leave the title alone for 25 seconds and the game plays a **demo** by itself; press any key or
+button to get back.
+
+**Settings > Accessibility:** REDUCE FLASHING (softer hit flashes and explosions, no fast
+blinking), COLOUR AID (enemy shots become yellow arrows, bombs and danger marks get stripes and
+crosses, beam warnings are dashed, so nothing depends on colour alone), GAME SPEED (100 / 85 /
+70 %; a slowed game shows "NO HI SCORE" and its score isn't saved as a hi-score, achievements still
+count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large) and SCREEN SHAKE.
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.

@@ -84,7 +84,7 @@ static GameEvent make_event(const World *w, EventType type, int value, float x)
         .lives      = w->lives,
         .score      = w->score,
         .difficulty = (int)w->difficulty,
-        .cheated    = w->cheated,
+        .cheated    = w->cheated || w->demo,   /* a demo's events never count either */
     };
 }
 
@@ -253,6 +253,7 @@ static void start_new_game(World *w)
     powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;
+    w->assisted = w->speed_percent < 100;   /* "play again" at a slow speed is assisted from the start */
     player_init(&w->player);
     powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
@@ -265,7 +266,7 @@ static void add_score(World *w, int points)
 {
     int scaled = (int)((float)points * profile(w)->score_multiplier + 0.5f);
     w->score += scaled;
-    if (w->score > w->hi_score && !w->cheated) {   /* cheated scores never become the hi-score */
+    if (w->score > w->hi_score && world_hiscore_counts(w)) {   /* cheated or slowed scores never become the hi-score */
         w->hi_score = w->score;
     }
     emit(w, EVT_SCORE_CHANGED, scaled, CENTER_X);
@@ -317,7 +318,29 @@ void world_start(World *w, const GameSetup *setup)
      * "game started" and "wave 1" events are emitted, and each event copies
      * w->cheated at that moment. Set afterwards, they'd say "not cheated". */
     w->cheat_infinite_lives = setup->infinite_lives;
+    w->speed_percent = (setup->speed_percent > 0) ? setup->speed_percent : 100;
+    w->demo          = setup->demo;
     start_new_game(w);
+}
+
+void world_set_speed(World *w, int percent)
+{
+    w->speed_percent = SDL_clamp(percent, 1, 100);
+    if (w->speed_percent < 100) {
+        w->assisted = true;   /* sticky until the next new game */
+    }
+}
+
+bool world_hiscore_counts(const World *w)
+{
+    return !w->cheated && !w->assisted && !w->demo;
+}
+
+void world_apply_autofire(const World *w, Input *input)
+{
+    if (w->phase != PHASE_PLAYING) return;
+    input->down[ACTION_FIRE]    = true;
+    input->pressed[ACTION_FIRE] = true;   /* the basic gun fires per PRESS: one every tick it's ready */
 }
 
 /* ---------------------------------------------------------------------------

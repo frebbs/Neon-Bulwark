@@ -31,7 +31,9 @@ static bool saves_equal(const SaveData *a, const SaveData *b)
     if (x->difficulty != y->difficulty || x->mode != y->mode || x->sprites != y->sprites ||
         x->background != y->background || x->bloom != y->bloom || x->crt != y->crt ||
         x->fullscreen != y->fullscreen || x->shake != y->shake ||
-        x->master_volume != y->master_volume || x->music_volume != y->music_volume) {
+        x->master_volume != y->master_volume || x->music_volume != y->music_volume ||
+        x->reduce_flashing != y->reduce_flashing || x->colour_aid != y->colour_aid ||
+        x->game_speed != y->game_speed || x->autofire != y->autofire || x->hud_large != y->hud_large) {
         return false;
     }
     for (int m = 0; m < MODE_COUNT; m++) {
@@ -52,6 +54,11 @@ static void test_save_round_trip(void)
     a.settings.shake         = 1;
     a.settings.music_volume  = 0;
     a.settings.mode          = MODE_ENDLESS;
+    a.settings.reduce_flashing = true;   /* M10 accessibility */
+    a.settings.colour_aid    = true;
+    a.settings.game_speed    = 2;
+    a.settings.autofire      = true;
+    a.settings.hud_large     = true;
     a.hi_scores[MODE_CLASSIC][DIFFICULTY_HARD] = 123456;
     a.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] = 654321;
     a.hi_scores[MODE_DAILY][DIFFICULTY_EASY]   = 42;
@@ -97,6 +104,17 @@ static void test_save_tolerant(void)
     /* A last line without '\n' is still read. */
     save_parse(&d, "crt = 1");
     CHECK(d.settings.crt == true);
+
+    /* Accessibility (M10): off by default, the speed step clamped. */
+    CHECK(!defaults.settings.reduce_flashing && !defaults.settings.colour_aid && !defaults.settings.autofire &&
+          !defaults.settings.hud_large && defaults.settings.game_speed == 0);
+    save_parse(&d, "game_speed = 9\nautofire = 1\n");
+    CHECK(d.settings.game_speed == SAVE_SPEED_STEPS - 1);
+    CHECK(d.settings.autofire);
+    save_parse(&d, "game_speed = -1\n");
+    CHECK(d.settings.game_speed == 0);
+    CHECK(save_speed_percent(0) == 100 && save_speed_percent(1) == 85 && save_speed_percent(2) == 70);
+    CHECK(save_speed_percent(99) == 70 && save_speed_percent(-5) == 100);   /* clamped, never out of the table */
 }
 
 static void test_save_file(void)

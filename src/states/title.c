@@ -24,8 +24,12 @@ static const Color TITLE_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
 static const Color HINT_COLOR  = { 0.3f, 0.6f, 0.8f, 0.7f };
 
+/* Attract mode (M10): seconds of no input on the title before the demo. */
+#define TITLE_IDLE_SECONDS 25.0f
+
 static void title_enter(App *app)
 {
+    app->title_idle = 0.0f;
     /* Keep the previous selection (a Menu starts zeroed = START). */
     menu_init(&app->title_menu, ITEM_COUNT, app->title_menu.selected);
     app_play_music(app, MUSIC_MENU);
@@ -50,6 +54,22 @@ static void change_mode(App *app, int delta)
 static void title_update(App *app, float dt)
 {
     Menu *m = &app->title_menu;
+
+    /* Nobody touching anything? After a while, show the demo. Any input
+     * (even a key bound to nothing) restarts the count. */
+    bool key = input_take_key(&app->input) != SDL_SCANCODE_UNKNOWN;
+    bool button = input_take_button(&app->input) != INPUT_PAD_NONE;
+    if (input_any_activity(&app->input) || key || button) {
+        app->title_idle = 0.0f;
+    } else {
+        app->title_idle += dt;
+    }
+    if (app->title_idle >= TITLE_IDLE_SECONDS) {
+        app_start_demo(app);
+        state_reset(app, STATE_DEMO);
+        return;
+    }
+
     switch (menu_update(m, &app->input, dt)) {
     case MENU_EVENT_MOVED:
         app_ui_sound(app, SFX_MENU_MOVE);

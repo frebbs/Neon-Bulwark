@@ -176,7 +176,8 @@ static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
     }
     if (p->drone_time > 0.0f) {
         /* In their last 3 seconds they blink, like the weapon bar. */
-        bool hide = p->drone_time < 3.0f && ((int)(p->drone_time * 8.0f) % 2) == 1;
+        float rate = r->style.reduce_flashing ? 4.0f : 8.0f;   /* slower with reduce flashing */
+        bool hide = p->drone_time < 3.0f && ((int)(p->drone_time * rate) % 2) == 1;
         const Color sky = { 0.3f, 0.9f, 1.0f, 1.0f };
         for (int i = 0; i < PLAYER_DRONES && !hide; i++) {
             Vec2 d = vec2_lerp(p->drone_prev[i], p->drone_pos[i], alpha);
@@ -197,7 +198,10 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     /* Blink while invulnerable: hide the ship on alternate tenths of a
      * second. Casting float -> int drops the fraction, so this counts
      * tenths of a second; '% 2' checks whether that count is odd. */
-    if (p->invuln_timer > 0.0f && ((int)(p->invuln_timer * 10.0f) % 2) == 1) {
+    /* Reduce flashing (accessibility): blink twice a second instead of five
+     * times, slow enough not to strobe. */
+    float blink_rate = r->style.reduce_flashing ? 4.0f : 10.0f;
+    if (p->invuln_timer > 0.0f && ((int)(p->invuln_timer * blink_rate) % 2) == 1) {
         return;
     }
 
