@@ -98,6 +98,17 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     };
     r->pipeline = SDL_CreateGPUGraphicsPipeline(gpu, &pipeline_info);
 
+    /* M12: a second pipeline, identical but for its fragment shader:
+     * flow.frag (one sampler, one uniform buffer). Optional: if it can't be
+     * made, flowing images are simply drawn still. */
+    SDL_GPUShader *flow_fs = shader_load(gpu, "flow.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    if (flow_fs != NULL) {
+        pipeline_info.fragment_shader = flow_fs;
+        r->flow_pipeline = SDL_CreateGPUGraphicsPipeline(gpu, &pipeline_info);
+        SDL_ReleaseGPUShader(gpu, flow_fs);
+    }
+    if (r->flow_pipeline == NULL) SDL_Log("Flow shader unavailable: the nebula is drawn still");
+
     /* The pipeline keeps what it needs from the shaders, so we release ours
      * straight away, whether or not the pipeline was created. */
     SDL_ReleaseGPUShader(gpu, vs);
@@ -172,6 +183,8 @@ void renderer_shutdown(Renderer *r)
     if (r->transfer_buffer) SDL_ReleaseGPUTransferBuffer(r->gpu, r->transfer_buffer);
     if (r->vertex_buffer)   SDL_ReleaseGPUBuffer(r->gpu, r->vertex_buffer);
     if (r->pipeline)        SDL_ReleaseGPUGraphicsPipeline(r->gpu, r->pipeline);
+    if (r->flow_pipeline)   SDL_ReleaseGPUGraphicsPipeline(r->gpu, r->flow_pipeline);
+    r->flow_pipeline = NULL;
     r->transfer_buffer = NULL;
     r->vertex_buffer   = NULL;
     r->pipeline        = NULL;
@@ -281,6 +294,7 @@ void renderer_end_frame(Renderer *r)
             scene_w = (Uint32)GAME_WIDTH;
             scene_h = (Uint32)GAME_HEIGHT;
         }
+        r->scene_width = scene_w;
         if (postfx_resize(&r->postfx, scene_w, scene_h)) {
             /* Pass 1: draw all batched shapes into the HDR scene texture
              * (through the 4x MSAA texture, resolved at the end of the pass).
@@ -300,10 +314,17 @@ void renderer_end_frame(Renderer *r)
 
                 /* One draw call per run. A run ends where the next one
                  * begins (or at the end of the batch, for the last one). */
+                bool flow_bound = false;   /* which pipeline is bound right now */
                 for (Uint32 i = 0; i < r->run_count; i++) {
                     const DrawRun *run = &r->runs[i];
                     Uint32 end = (i + 1 < r->run_count) ? r->runs[i + 1].first : r->vertex_count;
                     if (end <= run->first) continue;   /* empty run */
+                    /* M12: switch pipelines only when a run needs the other one. */
+                    if (run->flow != flow_bound) {
+                        SDL_BindGPUGraphicsPipeline(pass, run->flow ? r->flow_pipeline : r->pipeline);
+                        flow_bound = run->flow;
+                    }
+                    if (run->flow) SDL_PushGPUFragmentUniformData(r->cmd, 0, run->params, sizeof run->params);
                     SDL_GPUTextureSamplerBinding tex_binding = {
                         .texture = run->texture,
                         .sampler = r->sampler,
@@ -360,8 +381,8 @@ static bool reserve(Renderer *r, SDL_GPUTexture *texture, Uint32 count)
         }
         return false;
     }
-    /* Same texture as the run we're in: just keep appending. */
-    if (r->run_count > 0 && r->runs[r->run_count - 1].texture == texture) {
+    /* Same texture as the run we're in (and not a flow run): just keep appending. */
+    if (r->run_count > 0 && r->runs[r->run_count - 1].texture == texture && !r->runs[r->run_count - 1].flow) {
         return true;
     }
     if (r->run_count == RENDERER_MAX_RUNS) {
@@ -372,9 +393,21 @@ static bool reserve(Renderer *r, SDL_GPUTexture *texture, Uint32 count)
         }
         return false;
     }
-    r->runs[r->run_count].texture = texture;
-    r->runs[r->run_count].first   = r->vertex_count;
+    r->runs[r->run_count] = (DrawRun){ .texture = texture, .first = r->vertex_count };
     r->run_count++;
+    return true;
+}
+
+/* M12: starts a run of its own for a flow image (it needs its own pipeline
+ * and uniforms, so it never shares a run). */
+static bool reserve_flow(Renderer *r, SDL_GPUTexture *texture, Uint32 count, const float params[4])
+{
+    if (r->vertices == NULL || r->vertex_count + count > RENDERER_MAX_VERTICES || r->run_count == RENDERER_MAX_RUNS) {
+        return false;
+    }
+    DrawRun *run = &r->runs[r->run_count++];
+    *run = (DrawRun){ .texture = texture, .first = r->vertex_count, .flow = (r->flow_pipeline != NULL) };
+    SDL_memcpy(run->params, params, sizeof run->params);
     return true;
 }
 
@@ -466,6 +499,23 @@ void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color)
     Vec2 p2 = vec2_sub(b2, normal), p3 = vec2_sub(a2, normal);
     push_vertex(r, p0, color); push_vertex(r, p1, color); push_vertex(r, p2, color);
     push_vertex(r, p0, color); push_vertex(r, p2, color); push_vertex(r, p3, color);
+}
+
+void renderer_flow_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,
+                          Color tint, float time, float drift, float breathe)
+{
+    if (tex == NULL || tex->gpu_texture == NULL) return;
+    const float params[4] = { time, drift, breathe, 0.0f };
+    if (!reserve_flow(r, tex->gpu_texture, 6, params)) return;
+    float hw = w * 0.5f, hh = h * 0.5f;
+    Vec2 tl = vec2(center.x - hw, center.y - hh), tr = vec2(center.x + hw, center.y - hh);
+    Vec2 br = vec2(center.x + hw, center.y + hh), bl = vec2(center.x - hw, center.y + hh);
+    push_vertex_uv(r, tl, 0.0f, 0.0f, tint);
+    push_vertex_uv(r, tr, 1.0f, 0.0f, tint);
+    push_vertex_uv(r, br, 1.0f, 1.0f, tint);
+    push_vertex_uv(r, tl, 0.0f, 0.0f, tint);
+    push_vertex_uv(r, br, 1.0f, 1.0f, tint);
+    push_vertex_uv(r, bl, 0.0f, 1.0f, tint);
 }
 
 void renderer_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,

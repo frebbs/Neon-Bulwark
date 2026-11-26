@@ -27,6 +27,8 @@ typedef enum ParticleKind {
     PARTICLE_SHARD,   /* a spinning line segment (debris)                */
     PARTICLE_RING,    /* an expanding circle outline (shock wave)        */
     PARTICLE_FLASH,   /* a round glow, bright centre, soft edge (blasts) */
+    PARTICLE_EMBER,   /* M12: a glowing soft dot that drifts, flickers and shrinks */
+    PARTICLE_SMOKE,   /* M12: a dim soft puff that grows and fades (explosions, a burning boss) */
 } ParticleKind;
 
 typedef struct Particle {
@@ -63,13 +65,20 @@ void particles_clear(ParticleSystem *ps);
 Particle *particle_spawn(ParticleSystem *ps, ParticleKind kind, Vec2 pos);
 
 void particles_update(ParticleSystem *ps, float dt);
-void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha);
+/* 'dot' (M12) is the soft round texture (art_dot) for flashes, embers and
+ * smoke; with NULL, flashes are drawn as geometry, embers as squares, and
+ * there's no smoke. BORROWED, only read while drawing. */
+void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha, const Texture *dot);
 
 /* --- Ready-made effects ---------------------------------------------------
  * 'color' is the effect's base (non-HDR) colour; the effects brighten it. */
 
 /* An enemy blowing up: flash, shock-wave ring, sparks and debris. */
 void particles_explosion(ParticleSystem *ps, Vec2 pos, Color color);
+
+/* M12: one puff of a burning wreck: smoke and now and then a few embers
+ * (a damaged boss trails these from its burning spots). */
+void particles_damage_puff(ParticleSystem *ps, Vec2 pos);
 
 /* The player's ship blowing up: a bigger, longer version. */
 void particles_player_explosion(ParticleSystem *ps, Vec2 pos);

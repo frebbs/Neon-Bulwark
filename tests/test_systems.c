@@ -12,6 +12,8 @@
 #include "systems/save.h"
 #include "ui/menu.h"
 #include "core/paths.h"
+#include "render/texture.h"   /* texture_decode (M12: no GPU needed) */
+#include "game/art.h"
 
 static int g_failures = 0;
 
@@ -323,10 +325,52 @@ static void test_pad_bindings(void)
     CHECK(b.settings.pads[ACTION_FIRE][0] == SDL_GAMEPAD_BUTTON_SOUTH && b.settings.pads[ACTION_FIRE][1] == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
 }
 
+/* M12: every streamed background has a 1080p PNG and a 4K JPEG that
+ * decode (on any thread, no GPU needed) to the right sizes, premultiplied
+ * (opaque here: alpha 255 everywhere we look). */
+static void test_background_files(void)
+{
+    static const char *const NAMES[] = { "nebula", "bg_01", "bg_02", "bg_03", "bg_04", "bg_05",
+                                         "bg_06", "bg_07", "bg_08", "bg_09", "bg_10" };
+    CHECK((int)(sizeof NAMES / sizeof NAMES[0]) == ART_BACKGROUND_COUNT);
+    for (int i = 0; i < (int)(sizeof NAMES / sizeof NAMES[0]); i++) {
+        char path[128];
+        TexturePixels px;
+        SDL_snprintf(path, sizeof path, "assets/backgrounds/%s.png", NAMES[i]);
+        CHECK(texture_decode(&px, path) && px.width == 1920 && px.height == 1080);
+        texture_pixels_free(&px);
+        SDL_snprintf(path, sizeof path, "assets/backgrounds/4k/%s.jpg", NAMES[i]);
+        CHECK(texture_decode(&px, path) && px.width == 3840 && px.height == 2160);
+        if (px.pixels != NULL) CHECK(px.pixels[3] == 255 && px.pixels[(size_t)(3840 * 1000 + 2000) * 4 + 3] == 255);
+        texture_pixels_free(&px);
+        CHECK(px.pixels == NULL);
+    }
+    for (int id = 0; id < ART_COUNT; id++) {
+        CHECK(art_is_background((ArtId)id) == (id >= ART_NEBULA && id <= ART_BG_10));
+    }
+    /* M12 planets: square RGBA cut-outs, 768 for 1080p and 1536 for 4K,
+     * transparent in the corners (the cut-out worked). */
+    static const char *const PLANETS[] = { "gas", "ice", "moon", "ocean", "red", "ringed", "violet" };
+    CHECK((int)(sizeof PLANETS / sizeof PLANETS[0]) == ART_PLANET_COUNT);
+    for (int i = 0; i < ART_PLANET_COUNT; i++) {
+        char path[128];
+        TexturePixels px;
+        SDL_snprintf(path, sizeof path, "assets/space/%s.png", PLANETS[i]);
+        CHECK(texture_decode(&px, path) && px.width == 768 && px.height == 768);
+        if (px.pixels != NULL) CHECK(px.pixels[3] == 0 && px.pixels[(size_t)(768 * 384 + 384) * 4 + 3] > 200);   /* corner clear, centre solid */
+        texture_pixels_free(&px);
+        SDL_snprintf(path, sizeof path, "assets/space/4k/%s.png", PLANETS[i]);
+        CHECK(texture_decode(&px, path) && px.width == 1536 && px.height == 1536);
+        texture_pixels_free(&px);
+        CHECK(art_is_streamed((ArtId)(ART_PLANET_GAS + i)) && !art_is_background((ArtId)(ART_PLANET_GAS + i)));
+    }
+}
+
 int main(void)
 {
     printf("test_systems\n");
     test_save_round_trip();
+    test_background_files();
     test_key_bindings();
     test_pad_bindings();
     test_save_tolerant();

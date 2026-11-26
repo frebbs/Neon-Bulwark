@@ -16,6 +16,8 @@
 #                   value = N / min_value = N (the event's own value: see
 #                   core/events.h; e.g. special_used value 5 = the smart bomb,
 #                   combo_changed min_value 8 = a x8 combo)
+#   icon            M12, optional: kill, wave, skill, score, hard, boss, power,
+#                   bonus, cosmos or ship (otherwise picked from the event)
 #
 # Order here = order on the achievements screen.
 # =============================================================================
@@ -234,12 +236,14 @@ min_wave = 20
 name  = BOSS BREAKER
 desc  = DEFEAT A BOSS. UNLOCKS THE STRIDER
 event = boss_defeated
+icon  = ship
 
 [wave_15]
 name     = THE LONG HAUL
 desc     = CLEAR WAVE 15. UNLOCKS THE JUGGERNAUT
 event    = wave_cleared
 min_wave = 15
+icon     = ship
 
 [giant_slayer]
 name  = GIANT SLAYER

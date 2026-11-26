@@ -73,6 +73,7 @@ typedef struct App {
      * keeps its selection when it's covered and uncovered again. */
     StateStack     states;
     Menu           title_menu;
+    Menu           launch_menu;            /* M12: the launch screen (mode, difficulty, ship, start) */
     Menu           pause_menu;
     Menu           settings_menu;
     Menu           achievements_menu;
@@ -118,6 +119,7 @@ typedef enum MusicId {
     MUSIC_MENU,   /* title and menus: dark_120 */
     MUSIC_GAME,   /* gameplay: dark_128 */
     MUSIC_BOSS,   /* boss waves: dark_136 (the spare loop kept for this) */
+    MUSIC_BONUS,  /* M12: bonus stages: bonus_144 (provisional pick) */
     MUSIC_COUNT
 } MusicId;
 
@@ -131,6 +133,11 @@ void app_save(App *app);
 /* Starts a new game in the mode and on the difficulty in the settings,
  * in the chosen ship (the Vanguard if that one is still locked). */
 void app_start_game(App *app);
+
+/* M12: the track a game in this state should play: the bonus music during
+ * a bonus stage and its score card, the boss music while a boss is on
+ * screen, the game music otherwise. */
+MusicId app_music_for_world(const World *w);
 
 /* M11: whether 'ship' may be flown: it has no unlock, the player has
  * unlocked its achievement, or the F8 dev cheat is on. */

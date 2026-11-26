@@ -248,6 +248,12 @@ Vec2  boss_beam_dir(const Boss *b);          /* unit vector along the sweeping b
 Vec2  boss_turret_pos(const Boss *b, int i); /* centre of part i (0 = left) */
 float boss_bottom(const Boss *b);            /* y of the hull's lower edge (where beams start) */
 Vec2  boss_core_pos(const Boss *b);
+
+/* M12: where the boss is burning: none while it's healthy, one below 85 %
+ * of its core health, two in phase 2, four in phase 3. Fixed spots on its
+ * hull (hashed from the type), so they move with it. Writes up to 4
+ * positions to 'out' and returns how many. Visual only. */
+int   boss_damage_spots(const Boss *b, Vec2 out[4]);
 int   boss_part_count(const Boss *b);
 
 /* The Bastion's shield: is segment i (0..BOSS_SHIELD_SEGMENTS-1) solid?

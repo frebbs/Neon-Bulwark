@@ -47,6 +47,15 @@ typedef enum AchScope {
     ACH_SCOPE_GAME,       /* progress restarts at every EVT_GAME_STARTED */
 } AchScope;
 
+/* M12: the icon shown beside an achievement (art ART_ICON_KILL + icon). The
+ * data file can name one ("icon = boss"); otherwise it follows from the
+ * event and filters (see achievements.c, default_icon). */
+typedef enum AchIcon {
+    ACH_ICON_KILL, ACH_ICON_WAVE, ACH_ICON_SKILL, ACH_ICON_SCORE, ACH_ICON_HARD,
+    ACH_ICON_BOSS, ACH_ICON_POWER, ACH_ICON_BONUS, ACH_ICON_COSMOS, ACH_ICON_SHIP,
+    ACH_ICON_COUNT
+} AchIcon;
+
 typedef struct AchievementDef {
     char      id[ACH_ID_LEN];
     char      name[ACH_NAME_LEN];
@@ -65,6 +74,7 @@ typedef struct AchievementDef {
      * event, see core/events.h): 'value' must equal, or be at least. */
     bool      need_value;      int value;
     bool      need_min_value;  int min_value;
+    int       icon;            /* M12: an AchIcon; -1 until set (then the default rule picks one) */
 } AchievementDef;
 
 typedef struct Achievements {

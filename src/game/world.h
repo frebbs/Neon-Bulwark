@@ -44,6 +44,7 @@
 #include "game/difficulty.h"
 #include "game/wave.h"
 #include "game/wave_event.h"
+#include "game/space.h"
 #include "core/events.h"
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
@@ -130,6 +131,7 @@ typedef struct World {
     Upgrades   upgrades;
     BonusStage bonus;            /* M11: the bonus stage after each boss */
     WaveEvent  wevent;           /* M11: this wave's meteor shower / EMP / solar flare, if any */
+    SpaceView  space;            /* M12: the living space behind it all (visual only: the rules never read it) */
     float      overheat;         /* M11: > 0: the flare jammed the ship's gun, seconds left */
     UpgradeId  offer[UPGRADE_OFFER];
     int        offer_count;      /* 0..UPGRADE_OFFER */
@@ -219,4 +221,4 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha);
 
 /* Draws only the background (space colour, nebula, twinkling stars), with
  * 'tick' driving the twinkle. Used behind the menus. */
-void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick);
+void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick, float alpha);

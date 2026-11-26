@@ -39,6 +39,7 @@ By Sean Barrett and contributors, https://github.com/nothings/stb. Available und
 | Sprites and backgrounds | Z-Image-Turbo (Tongyi-MAI) | Apache 2.0 |
 | Music | ACE-Step 1.5 | MIT |
 | Calm music layers | Demucs (`htdemucs`), Meta AI Research | Code MIT; pretrained weights provided for research purposes |
+| 4K upscaling of the art (M12) | 4xNomosWebPhoto_RealPLKSR by Philip Hofmann (github.com/Phhofm/models), RealPLKSR architecture | CC BY 4.0 (attribution: this line) |
 
 Pinned licence texts and provenance: [assets/licenses/](assets/licenses/) and [assets/SOURCES.md](assets/SOURCES.md).
 

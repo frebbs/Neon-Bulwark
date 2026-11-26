@@ -22,32 +22,7 @@ static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
 static const Color ENEMY_SHOT   = { 2.4f, 1.2f, 0.4f, 1.0f };
 static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 
-/* A tiny integer hash: turns 0, 1, 2... into well-scrambled numbers. We use it
- * to place background stars "randomly" but identically every frame, with
- * nothing stored. Unsigned maths wraps around on overflow, which is well
- * defined in C (signed overflow is not). */
-static Uint32 hash_u32(Uint32 x)
-{
-    x ^= x >> 16;  x *= 0x7feb352dU;
-    x ^= x >> 15;  x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
 
-static void draw_starfield(Renderer *r, Uint64 tick)
-{
-    enum { STAR_COUNT = 160 };
-    for (Uint32 i = 0; i < STAR_COUNT; i++) {
-        Uint32 h = hash_u32(i + 1);
-        float x = (float)(h % GAME_WIDTH);
-        float y = (float)((h / GAME_WIDTH) % GAME_HEIGHT);
-        float size = 1.5f + (float)(h % 3);
-        /* Slow twinkle: each star has its own phase. */
-        float twinkle = 0.55f + 0.45f * SDL_sinf((float)tick * 0.03f + (float)(h % 628) * 0.01f);
-        Color c = { 0.7f, 0.75f, 1.0f, 0.35f + 0.5f * twinkle };
-        renderer_rect(r, vec2(x, y), size, size, c);
-    }
-}
 
 /* The screen-shake offset for this frame. Two sine waves per axis at
  * unrelated frequencies give a jittery, non-repeating wobble; using the
@@ -71,20 +46,30 @@ static Vec2 shake_offset(const World *w, float alpha)
  * premultiplied and the shader multiplies the tint by its alpha, so drawing
  * the new image at alpha t over the old one gives old x (1-t) + new x t:
  * a true crossfade. */
-static void draw_background(Renderer *r, const Art *art, ArtId id, float alpha)
+static void draw_background(Renderer *r, const Art *art, ArtId id, float alpha, float time)
 {
     const Texture *tex = art_get(art, id);
+    alpha *= art_fade_in(art, id);   /* M12: a background that just streamed in fades in */
     if (tex == NULL || alpha <= 0.0f) return;
     const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, alpha };
-    renderer_sprite(r, tex, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f),
-                    (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, dim);
+    /* M12: the nebula is alive: it drifts on a slow loop (two sine waves at
+     * unrelated periods, about 7 and 9 minutes) and breathes a little in
+     * size. It's drawn 6 % oversize so its edges never come into view. */
+    Vec2  drift = vec2(28.0f * SDL_sinf(time * 0.0151f), 18.0f * SDL_cosf(time * 0.0113f));
+    float scale = 1.06f + 0.012f * SDL_sinf(time * 0.0089f);
+    /* ...and the gas itself is in flux (flow.frag): wisps drift and curl
+     * up to ~0.8 % of the image (about 15 units) and patches brighten and
+     * dim by +-7 %. The flow's clock runs 4x real time (noticeable,
+     * but not fast): each swirl takes 25-50 s, a few pixels a second. */
+    renderer_flow_sprite(r, tex, vec2((float)GAME_WIDTH * 0.5f + drift.x, (float)GAME_HEIGHT * 0.5f + drift.y),
+                         (float)GAME_WIDTH * scale, (float)GAME_HEIGHT * scale, dim, time * 4.0f, 0.008f, 0.07f);
 }
 
 /* Space colour and nebula: the far background, never shaken. 'w' may be
  * NULL (the menus): then it's the first background. In a game it's this
  * wave's background (M10), crossfading from the last wave's during the
  * wave intro. */
-static void draw_space(Renderer *r, const Art *art, const World *w)
+static void draw_space(Renderer *r, const Art *art, const World *w, const SpaceView *view, float alpha)
 {
     /* Background of the play area (the letterbox bars outside it stay
      * black). It's drawn unshaken, so its edges never show. */
@@ -102,15 +87,21 @@ static void draw_space(Renderer *r, const Art *art, const World *w)
         fade = fade * fade * (3.0f - 2.0f * fade);   /* "smoothstep": eases in and out */
     }
     if (fade < 1.0f) {
-        draw_background(r, art, art_background(wave - 1), 1.0f);
+        draw_background(r, art, art_background(wave - 1), 1.0f, view->time);
     }
-    draw_background(r, art, now, fade);
+    draw_background(r, art, now, fade, view->time);
+    /* M12: stars, shooting stars, comets, planets and dust (game/space.c). */
+    space_draw(view, r, art, alpha);
 }
 
-void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick)
+void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick, float alpha)
 {
-    draw_space(r, art, NULL);
-    draw_starfield(r, tick);
+    /* Calm, from the menus' clock. Built from this tick and the last so the
+     * stars glide between ticks like everything else (review: on a fast
+     * monitor they stepped at 60 Hz). */
+    SpaceView view = space_menu_view((float)tick * GAME_TICK_DT);
+    view.prev_travel = space_menu_view((float)(tick > 0 ? tick - 1 : 0) * GAME_TICK_DT).travel;
+    draw_space(r, art, NULL, &view, alpha);
 }
 
 /* A warning on the ground under every falling bomb and Splitling, as wide
@@ -208,6 +199,41 @@ static void draw_wave_event_ground(const World *w, Renderer *r)
     }
 }
 
+/* M12: the EMP's look. A shockwave sweeps down the screen in its first
+ * 0.7 s, and while it holds, little electric arcs crackle over the frozen
+ * enemies (a few at a time, changing every 1/15 s: picked by a hash of the
+ * tick, so drawing changes nothing). */
+static void draw_emp(const World *w, Renderer *r, const Art *art)
+{
+    const WaveEvent *ev = &w->wevent;
+    if (!wave_event_active(ev, WEVENT_EMP)) return;
+    const Color blue = { 0.4f, 0.75f, 1.0f, 1.0f };
+    const bool soft = r->style.reduce_flashing;
+    const Texture *dot = art_dot(art);
+    if (ev->stage_time < 0.7f) {
+        float y = ev->stage_time / 0.7f * ((float)GAME_HEIGHT + 200.0f) - 100.0f;
+        if (dot != NULL) renderer_sprite(r, dot, vec2((float)GAME_WIDTH * 0.5f, y), (float)GAME_WIDTH * 1.4f, 120.0f, 0.0f, color_with_alpha(blue, soft ? 0.2f : 0.45f));
+        neon_line(r, vec2(-40.0f, y), vec2((float)GAME_WIDTH + 40.0f, y), 3.0f, color_with_alpha(blue, soft ? 0.4f : 0.9f));
+    }
+    Uint32 frame = (Uint32)(w->tick / 4);
+    for (int i = 0, drawn = 0; i < FORMATION_MAX && drawn < 6; i++) {
+        const Enemy *e = &w->formation.enemies[i];
+        if (!e->alive) continue;
+        Uint32 h = (Uint32)i * 2654435761u ^ frame * 40503u;
+        h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+        if (h % 9 != 0) continue;   /* about one enemy in nine sparks this frame */
+        drawn++;
+        Vec2 p = formation_enemy_pos(&w->formation, e);
+        Vec2 a = vec2(p.x - 24.0f, p.y - 6.0f + (float)(h % 13));
+        Vec2 prev = a;
+        for (int s = 1; s <= 4; s++) {   /* a jagged little zig-zag across it */
+            Vec2 q = vec2(a.x + 12.0f * (float)s, p.y + (float)((int)((h >> (s * 3)) % 17) - 8));
+            neon_line(r, prev, q, 1.5f, color_with_alpha(blue, soft ? 0.4f : 0.85f));
+            prev = q;
+        }
+    }
+}
+
 /* A committed missile flies straight, so where it will land is known:
  * mark that spot on the ground (projecting its line down to the ground). */
 static void draw_missile_marks(const World *w, Renderer *r)
@@ -238,12 +264,10 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
         alpha = 1.0f;
     }
 
-    draw_space(r, art, w);
+    draw_space(r, art, w, &w->space, alpha);   /* far away: never shaken */
 
     /* Everything in the game world shakes... */
     renderer_set_offset(r, shake_offset(w, alpha));
-
-    draw_starfield(r, w->tick);
 
     /* Neon "ground" line under the player. */
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
@@ -262,8 +286,18 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
         [BOSS_HELIX] = ART_BOSS_HELIX, [BOSS_STINGER] = ART_BOSS_STINGER, [BOSS_BASTION] = ART_BOSS_BASTION,
     };
     boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
+    /* M12: the boss's damage glows where it burns (the smoke is particles). */
+    const Texture *dot = art_dot(art);
+    Vec2 spots[4];
+    int  spot_count = boss_damage_spots(&w->boss, spots);
+    for (int k = 0; dot != NULL && k < spot_count; k++) {
+        float flick = 0.7f + 0.3f * SDL_sinf(w->boss.time * (19.0f + (float)k * 7.0f));
+        renderer_sprite(r, dot, spots[k], 70.0f * WORLD_SCALE, 70.0f * WORLD_SCALE, 0.0f, (Color){ 2.0f * flick, 0.8f * flick, 0.2f, 0.75f });
+        renderer_sprite(r, dot, spots[k], 22.0f * WORLD_SCALE, 22.0f * WORLD_SCALE, 0.0f, (Color){ 2.6f, 2.0f, 1.2f, 0.9f * flick });
+    }
     hazards_draw(&w->hazards, r, alpha, w->tick);
-    wave_event_draw(&w->wevent, r, alpha, r->style.reduce_flashing);
+    wave_event_draw(&w->wevent, r, art, alpha, r->style.reduce_flashing);
+    draw_emp(w, r, art);
     pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
@@ -280,7 +314,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     }
 
     /* Particles on top of everything except the HUD. */
-    particles_draw(&w->particles, r, alpha);
+    particles_draw(&w->particles, r, alpha, art_dot(art));
 
     /* Slow-mo (M9): a faint violet veil over the play area, fading out
      * over its last second, so it's obvious time is slowed. */

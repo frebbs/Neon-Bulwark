@@ -71,10 +71,15 @@ static const SfxDef SFX_DEFS[SFX_COUNT] = {
         { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 800, .duration = 0.12f,
           .attack = 0.002f, .decay_power = 1.5f, .volume = 0.10f,
           .filter_start = 0.5f, .filter_end = 0.3f } } },
-    [SFX_WAVE_START] = { .layer_count = 1, .layers = {
+    /* M12: the three-note rise, over a filtered noise whoosh that opens and
+     * closes like the warp jump the stars make at the same moment. */
+    [SFX_WAVE_START] = { .layer_count = 2, .layers = {
         { .wave = WAVE_TRIANGLE, .freq_start = 220, .freq_end = 220, .duration = 0.6f,
           .attack = 0.005f, .decay_power = 0.7f, .volume = 0.35f,
-          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 1.5f } } },
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 3, .step_ratio = 1.5f },
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 600, .duration = 1.4f,
+          .attack = 0.45f, .decay_power = 1.4f, .volume = 0.10f,
+          .filter_start = 0.08f, .filter_end = 0.5f } } },
     [SFX_WAVE_CLEAR] = { .layer_count = 1, .layers = {
         { .wave = WAVE_SQUARE, .freq_start = 523, .freq_end = 523, .duration = 0.5f,
           .attack = 0.003f, .decay_power = 0.6f, .volume = 0.22f, .duty = 0.5f,

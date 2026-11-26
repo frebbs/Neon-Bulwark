@@ -46,3 +46,8 @@ void neon_warning_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color);
  * the function can't know the array's length. That's why 'count' must be
  * passed separately. */
 void neon_poly(Renderer *r, const Vec2 *points, int count, Vec2 offset, float width, Color color);
+
+/* M12: a UI panel: a dark glass rectangle ('fill_alpha' opaque) centred on
+ * 'center', 'size' wide and tall, with a thin neon frame in 'color' and
+ * brighter L-shaped accents on the corners. Used behind menus. */
+void neon_panel(Renderer *r, Vec2 center, Vec2 size, Color color, float fill_alpha);

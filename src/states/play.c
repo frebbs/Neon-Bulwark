@@ -15,7 +15,7 @@
  * track is already playing, so calling this every tick is cheap. */
 static void play_music_for_world(App *app)
 {
-    app_play_music(app, boss_active(&app->world.boss) ? MUSIC_BOSS : MUSIC_GAME);
+    app_play_music(app, app_music_for_world(&app->world));   /* M12: bonus stages have their own */
 }
 
 static void play_enter(App *app)

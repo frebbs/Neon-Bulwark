@@ -64,13 +64,7 @@ static void pause_draw(App *app, float alpha)
     renderer_rect(r, vec2(cx, (float)GAME_HEIGHT * 0.5f), (float)GAME_WIDTH, (float)GAME_HEIGHT, dim);
 
     const float top = 270.0f, bottom = 700.0f, half_w = 420.0f;
-    const Color panel = { 0.02f, 0.01f, 0.06f, 0.95f };
-    renderer_rect(r, vec2(cx, (top + bottom) * 0.5f), half_w * 2.0f, bottom - top, panel);
-    const Vec2 frame[4] = {
-        { -half_w, top - 540.0f }, { half_w, top - 540.0f },
-        { half_w, bottom - 540.0f }, { -half_w, bottom - 540.0f },
-    };
-    neon_poly(r, frame, 4, vec2(cx, 540.0f), 3.0f, FRAME);
+    neon_panel(r, vec2(cx, (top + bottom) * 0.5f), vec2(half_w * 2.0f, bottom - top), FRAME, 0.95f);   /* M12: the shared panel */
 
     font_draw_text(r, "PAUSED", vec2(cx, 310.0f), 90.0f, FONT_ALIGN_CENTER, HEADING);
     const MenuItemView items[ITEM_COUNT] = {

@@ -29,14 +29,14 @@ typedef enum ShipType {
 
 typedef struct ShipDef {
     const char *name;         /* "VANGUARD" */
-    const char *about;        /* one line for the title screen */
+    const char *about;        /* one line for the launch screen */
     float speed;              /* x the ship's speed */
     float cooldown;           /* x every weapon's cooldown (below 1 fires faster) */
     int   lives_delta;        /* + the difficulty's starting lives (never below 1) */
     bool  twin_shot;          /* the basic gun fires two parallel shots */
     bool  wave_shield;        /* a one-hit shield at the start of every wave */
     const char *unlock_id;    /* the achievement that unlocks it; NULL = always open */
-    const char *unlock_text;  /* how to unlock it, for the title screen */
+    const char *unlock_text;  /* how to unlock it, for the launch screen */
     Color color;              /* its neon colour (hull and icon) */
 } ShipDef;
 

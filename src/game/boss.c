@@ -133,6 +133,23 @@ static BossTypeInfo scaled_copy(const BossTypeInfo *in)
     return out;
 }
 
+int boss_damage_spots(const Boss *b, Vec2 out[4])
+{
+    if (b->state != BOSS_FIGHTING || b->max_hp <= 0) return 0;
+    int n = b->phase >= 3 ? 4 : b->phase == 2 ? 2 : (b->hp * 100 < b->max_hp * 85 ? 1 : 0);
+    Vec2 half = vec2_scale(boss_type_info(b->type)->hull_size, 0.36f);
+    for (int k = 0; k < n; k++) {
+        /* Two pseudo-random numbers per spot from its index and the type:
+         * the same boss always burns in the same places. */
+        Uint32 h = (Uint32)(k * 2654435761u) ^ (Uint32)((int)b->type * 40503 + 17);
+        h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
+        float fx = (float)(h & 0xFFFFu) / 65535.0f * 2.0f - 1.0f;
+        float fy = (float)((h >> 16) & 0xFFFFu) / 65535.0f * 2.0f - 1.0f;
+        out[k] = vec2(b->pos.x + fx * half.x, b->pos.y + fy * half.y * 0.7f);
+    }
+    return n;
+}
+
 const BossTypeInfo *boss_type_info(BossType t)
 {
     /* The scaled table is built once, on first use. 'static' inside a

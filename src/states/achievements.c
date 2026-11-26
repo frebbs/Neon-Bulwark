@@ -124,6 +124,13 @@ static void draw_row(App *app, int i, float y, bool selected)
                   color_scale(SELECT, pulse));
     }
 
+    /* M12: its icon, left of the name: bright once unlocked, a faint
+     * outline while locked. */
+    const Texture *icon = (d->icon >= 0 && d->icon < ACH_ICON_COUNT) ? art_get(&app->art, (ArtId)(ART_ICON_KILL + d->icon)) : NULL;
+    if (icon != NULL) {
+        float k = done ? 1.4f : 0.3f;
+        renderer_sprite(r, icon, vec2(left - 58.0f, y + ROW_HEIGHT * 0.5f - 8.0f), 64.0f, 64.0f, 0.0f, (Color){ k, k, k, 1.0f });
+    }
     font_draw_text(r, d->name, vec2(left, y + 4.0f), 32.0f, FONT_ALIGN_LEFT,
                    done ? NAME_ON : LOCKED);
     font_draw_text(r, d->desc, vec2(left, y + 46.0f), 20.0f, FONT_ALIGN_LEFT,
@@ -159,7 +166,7 @@ static void achievements_draw(App *app, float alpha)
     const Achievements *a = &app->achievements;
     const float cx = (float)GAME_WIDTH * 0.5f;
 
-    world_draw_backdrop(r, &app->art, app->ui_ticks);
+    world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
     if (app->show_stats) {
         draw_stats(app);
         return;

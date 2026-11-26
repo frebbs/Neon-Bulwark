@@ -57,6 +57,10 @@ typedef struct Player {
 
     PlayerMods mods;           /* upgrades (M9 stage 4) */
     ShipType   ship;           /* M11: which ship this is (its look, twin shot) */
+
+    /* M12 animation (visual only: the rules never read these). */
+    float      bank, prev_bank;   /* -1 banking left .. +1 right, eased from the stick */
+    float      thrust;            /* how hard the engine burns: the space speed (1 cruise, ~24 warp); set by the World */
 } Player;
 
 /* A fresh ship of type 'ship' in the middle, with the basic gun. Also used

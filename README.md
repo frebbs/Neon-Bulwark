@@ -47,13 +47,14 @@ them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 |---|---|
 | Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
 | Skip to the next wave | F10 |
-| All ships unlocked for this session (on the title screen; a game in an unearned ship counts as cheated) | F8 |
+| All ships unlocked for this session (on the launch screen; a game in an unearned ship counts as cheated) | F8 |
 
 A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is never saved, not
 even points scored before the cheat was switched on. Nothing that happens after the cheat is
 switched on counts towards achievements; achievements earned before it are kept.
 
-The game opens on the title screen (start, mode, difficulty, settings, achievements, quit).
+The game opens on the title screen (play, how to play, achievements, settings, quit). PLAY opens the launch
+screen, where you choose the mode, difficulty and ship (left/right changes each) and START.
 Leave the title alone for 25 seconds and the game plays a **demo** by itself; press any key or
 button to get back.
 
@@ -84,7 +85,7 @@ these four. HOW TO PLAY has a page on them.
 **Bonus stage:** after every boss (and its upgrade pick) comes a bonus stage: five flights of eight
 cross the screen on curves and nothing shoots back. 100 points each, 1,000 more for a whole flight,
 10,000 for all 40 (PERFECT). No combo and no capsules there; the walls come back with the next wave.
-**Ships:** choose one on the title screen (SHIP). **Vanguard**: balanced. **Strider** (unlocked by
+**Ships:** choose one on the launch screen (SHIP). **Vanguard**: balanced. **Strider** (unlocked by
 defeating a boss): 30% faster, a quicker gun, one life fewer. **Juggernaut** (unlocked by clearing
 wave 15): 20% slower, every weapon fires twin shots side by side (power-ups too), and it gets a shield at
 the start of every wave and with every new ship after a lost life. A
