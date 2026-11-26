@@ -19,13 +19,13 @@ static const Color FRAME   = { 0.3f, 0.85f, 1.0f, 0.8f };
 
 static void pause_enter(App *app)
 {
-    menu_init(&app->pause_menu, ITEM_COUNT, ITEM_RESUME);
+    menu_init(&app->screens.pause.menu, ITEM_COUNT, ITEM_RESUME);
     app_ui_sound(app, SFX_MENU_SELECT);
 }
 
 static void pause_update(App *app, float dt)
 {
-    Menu *m = &app->pause_menu;
+    Menu *m = &app->screens.pause.menu;
     switch (menu_update(m, &app->input, dt)) {
     case MENU_EVENT_MOVED:
         app_ui_sound(app, SFX_MENU_MOVE);
@@ -72,7 +72,7 @@ static void pause_draw(App *app, float alpha)
         [ITEM_SETTINGS] = { .label = "SETTINGS" },
         [ITEM_QUIT]     = { .label = "QUIT TO TITLE" },
     };
-    menu_draw(&app->pause_menu, r, items, 470.0f, 0.0f, app->ui_time);
+    menu_draw(&app->screens.pause.menu, r, items, 470.0f, 0.0f, app->ui_time);
 }
 
 const StateDef STATE_DEF_PAUSE = {

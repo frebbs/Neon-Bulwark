@@ -20,6 +20,7 @@
 /* Shots are HDR (above 1.0): the brightest things on screen. */
 static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
 static const Color ENEMY_SHOT   = { 2.4f, 1.2f, 0.4f, 1.0f };
+static const Color ENEMY_SHOT_CORE = { 2.6f, 2.4f, 2.1f, 1.0f };   /* white-hot (game review G-03) */
 static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 
 
@@ -306,7 +307,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     if (r->style.colour_aid) {
         bullet_pool_draw_arrows(&w->enemy_bullets, r, alpha, color_scale(NEON_AID_DANGER, 2.2f));
     } else {
-        bullet_pool_draw(&w->enemy_bullets, r, alpha, ENEMY_SHOT);
+        bullet_pool_draw_hot(&w->enemy_bullets, r, alpha, ENEMY_SHOT, ENEMY_SHOT_CORE);
     }
 
     /* The ship is hidden while dead; its explosion is made of particles. */

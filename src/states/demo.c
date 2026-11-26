@@ -41,15 +41,15 @@ static bool player_woke_up(App *app)
 static void demo_update(App *app, float dt)
 {
     World *w = &app->world;
-    app->demo_time += dt;
+    app->screens.demo.time += dt;
     bool over = w->phase == PHASE_GAME_OVER && w->phase_time > DEMO_GAME_OVER;
-    if (player_woke_up(app) || over || app->demo_time > DEMO_SECONDS) {
+    if (player_woke_up(app) || over || app->screens.demo.time > DEMO_SECONDS) {
         state_reset(app, STATE_TITLE);
         return;
     }
 
-    demo_bot_update(&app->demo_bot, w, &app->demo_input);
-    world_update(w, &app->demo_input, dt);
+    demo_bot_update(&app->screens.demo.bot, w, &app->screens.demo.input);
+    world_update(w, &app->screens.demo.input, dt);
     app_dispatch_events(app);
     app_play_music(app, app_music_for_world(w));
     audio_set_music_intensity(&app->audio, world_music_intensity(w));
@@ -60,20 +60,24 @@ static void demo_draw(App *app, float alpha)
     Renderer *r = &app->renderer;
     world_draw(&app->world, r, &app->art, alpha);
 
-    /* "DEMO" and the way out, low in the play area just above the walls,
-     * like an arcade cabinet's attract mode. (Under the HUD there's no room
-     * with the large HUD: it covered the top row. Mid-screen, y 520, it sat
-     * on top of the wave banner "WAVE 1 / GET READY" and the game-over text,
-     * which use y 400 - 680 (M11 fix).) Nobody is playing, so text over the
-     * play area hides nothing that matters. The hint pulses gently: no hard
-     * blink, so it's fine with reduce flashing too. */
-    const float cx = (float)GAME_WIDTH * 0.5f;
-    /* The upgrade pick and the bonus score card have their own text in
-     * this space (M12 fix: DEMO sat on the pick's "CHOOSE" hint). */
-    if (app->world.phase == PHASE_UPGRADE || app->world.phase == PHASE_BONUS_RESULT) return;
-    font_draw_text(r, "DEMO", vec2(cx, 690.0f), 52.0f, FONT_ALIGN_CENTER, color_with_alpha(DEMO_COLOR, 0.85f));
+    /* "DEMO" and the way out, in the middle of the strip UNDER the ground
+     * line, like the credit line of an arcade cabinet's attract mode. The
+     * HUD only uses that strip's left (power-up bar) and right (special
+     * slots) ends, and nothing in the game ever flies there, so the text
+     * hides no shot, boss or bonus flight. (Earlier homes all covered
+     * something: under the top HUD the large HUD's top row; mid-screen the
+     * wave banner and game-over text; just above the walls the boss's shot
+     * spiral and the bonus flights; game review G-01.) The hint pulses
+     * gently: no hard blink, so it's fine with reduce flashing too. */
+    const float cx = (float)GAME_WIDTH * 0.5f, mid = 1054.0f;   /* the strip's middle (hud.c HUD_BOTTOM_MID) */
+    const float demo_size = 30.0f, hint_size = 22.0f, gap = 40.0f;
+    float demo_w = font_text_width("DEMO", demo_size), hint_w = font_text_width("PRESS ANY KEY", hint_size);
+    float left = cx - (demo_w + gap + hint_w) * 0.5f;   /* both words centred as one line */
+    /* font_draw_text places text by its TOP edge: half the size above the middle. */
+    font_draw_text(r, "DEMO", vec2(left, mid - demo_size * 0.5f), demo_size, FONT_ALIGN_LEFT,
+                   color_with_alpha(DEMO_COLOR, 0.9f));
     float pulse = 0.55f + 0.45f * SDL_sinf(app->ui_time * 3.0f);
-    font_draw_text(r, "PRESS ANY KEY", vec2(cx, 752.0f), 26.0f, FONT_ALIGN_CENTER,
+    font_draw_text(r, "PRESS ANY KEY", vec2(left + demo_w + gap, mid - hint_size * 0.5f), hint_size, FONT_ALIGN_LEFT,
                    color_with_alpha(HINT_COLOR, HINT_COLOR.a * pulse));
 }
 

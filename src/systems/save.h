@@ -8,7 +8,7 @@
  *     difficulty = 1
  *     sprites = 1
  *     music_volume = 5
- *     hiscore_normal = 12340
+ *     hiscore_normal = 12340   (before M13: still read, see legacy_hi_scores)
  *     key_fire_1 = 44          (M10: a key binding, as an SDL scancode)
  *
  * A text format is easy to read and fix by hand, and tolerant: unknown keys
@@ -68,9 +68,12 @@ int save_speed_percent(int step);
 
 typedef struct SaveData {
     Settings settings;
-    /* Best score per mode and difficulty: hi_scores[mode][difficulty].
-     * A 2D array: MODE_COUNT rows of DIFFICULTY_COUNT ints, one block. */
-    int      hi_scores[MODE_COUNT][DIFFICULTY_COUNT];
+    /* Before M13 the best score per mode and difficulty lived here:
+     * legacy_hi_scores[mode][difficulty]. Now the top-10 tables do
+     * (systems/scores.h). Old files are still READ into this array, and the
+     * App moves each score into its empty table once; it is never written
+     * back. A 2D array: MODE_COUNT rows of DIFFICULTY_COUNT ints, one block. */
+    int      legacy_hi_scores[MODE_COUNT][DIFFICULTY_COUNT];
 } SaveData;
 
 /* Fills 'data' with the default settings and zero hi-scores. */

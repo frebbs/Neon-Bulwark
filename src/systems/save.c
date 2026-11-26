@@ -52,7 +52,8 @@ static const KeyDef KEYS[] = {
 };
 enum { KEY_COUNT = sizeof KEYS / sizeof KEYS[0] };
 
-/* Hi-score keys, one per mode and difficulty. Classic keeps the names it
+/* Hi-score keys, one per mode and difficulty (before M13; now only read,
+ * see legacy_hi_scores in save.h). Classic keeps the names it
  * had before modes existed ("hiscore_normal"), so old save files still
  * work; the others add the mode: "hiscore_endless_normal". */
 static const char *const DIFFICULTY_KEYS[DIFFICULTY_COUNT] = {
@@ -159,7 +160,7 @@ static void apply_key(SaveData *data, const char *key, long value)
             char name[48];
             hiscore_key(m, d, name, sizeof name);
             if (SDL_strcmp(key, name) == 0) {
-                data->hi_scores[m][d] = (int)SDL_clamp(value, 0L, (long)SAVE_MAX_SCORE);
+                data->legacy_hi_scores[m][d] = (int)SDL_clamp(value, 0L, (long)SAVE_MAX_SCORE);
                 return;
             }
         }
@@ -227,13 +228,8 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
         int value = (k->type == KEY_INT) ? *(const int *)field : (*(const bool *)field ? 1 : 0);
         APPEND("%s = %d\n", k->name, value);
     }
-    for (int m = 0; m < MODE_COUNT; m++) {
-        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-            char name[48];
-            hiscore_key(m, d, name, sizeof name);
-            APPEND("%s = %d\n", name, data->hi_scores[m][d]);
-        }
-    }
+    /* M13: hi-scores are no longer written here (systems/scores.c keeps
+     * the top-10 tables); old ones are still READ, once, for moving over. */
     for (int a = 0; a < ACTION_COUNT; a++) {
         if (bind_name((Action)a) == NULL) continue;
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {

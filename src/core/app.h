@@ -28,6 +28,8 @@
 #include "systems/achievements.h"
 #include "systems/stats.h"
 #include "ui/toast.h"
+#include "states/screens.h"
+#include "systems/scores.h"
 
 /* A 'struct' groups related variables into one type.
  *
@@ -68,29 +70,15 @@ typedef struct App {
     Toast          toast;                     /* "ACHIEVEMENT UNLOCKED" popup */
     Stats          stats;                     /* M10: lifetime statistics (a bus listener too) */
     char           stats_path[1024];          /* stats.cfg; empty = not saved */
+    Scores         scores;                    /* M13: the top-10 tables (scores.cfg) */
+    char           scores_path[1024];         /* empty = not saved */
 
-    /* Screens. Each menu belongs to one state but lives here, so a state
-     * keeps its selection when it's covered and uncovered again. */
+    /* Screens. The stack of what's showing, and each screen's own data
+     * (states/screens.h, M13: was loose fields here, TD-019). The data lives
+     * here, not in the screen, so a screen keeps its selection when it's
+     * covered and uncovered again. */
     StateStack     states;
-    Menu           title_menu;
-    Menu           launch_menu;            /* M12: the launch screen (mode, difficulty, ship, start) */
-    Menu           pause_menu;
-    Menu           settings_menu;
-    Menu           achievements_menu;
-    int            achievements_scroll;   /* first row shown on the achievements screen */
-    Menu           controls_menu;          /* M10: the controls screen */
-    int            controls_slot;          /* which of the two key slots is selected */
-    bool           controls_listening;     /* waiting for the new key */
-    bool           controls_pad;           /* showing the gamepad bindings (else the keyboard) */
-    int            help_page;              /* M10: the how-to-play page shown */
-    Menu           access_menu;            /* M10: the accessibility screen */
-    /* Attract mode (M10): after TITLE_IDLE_SECONDS on the title with no
-     * input, a bot plays a demo game in app->world. */
-    float          title_idle;             /* seconds the title has had no input */
-    float          demo_time;              /* seconds the current demo has run */
-    int            demo_count;             /* demos shown so far (picks the next one's seed) */
-    DemoBot        demo_bot;
-    Input          demo_input;             /* the bot's "controller" (no gamepads: nothing to close) */
+    Screens        screens;
     Bench          bench;                  /* M10 stage 6: NEON_BENCH=1 benchmark mode */
     bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
@@ -154,10 +142,22 @@ void app_start_demo(App *app);
  * setup's 'demo' flag should be set, so nothing the run does counts. */
 void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed);
 
-/* Stores a new hi-score for the current difficulty, and writes the
- * achievement progress if it changed. Cheap and safe to call every tick:
- * it only writes files when something changed. */
+/* Writes the score tables, achievement progress and stats if they changed.
+ * Cheap and safe to call every tick: it only writes files when something
+ * changed. */
 void app_record_progress(App *app);
+
+/* M13: today's local date as yyyymmdd (the Daily's day). */
+int app_today(void);
+
+/* M13: the place (0 = first) the game that just ended takes in its top-10
+ * table, or -1 if it doesn't make it (or doesn't count: cheats, slowed
+ * speed, the demo). */
+int app_score_rank(const App *app);
+
+/* M13: puts the game that just ended into its table under 'initials' and
+ * saves the tables. Returns its place, or -1. */
+int app_submit_score(App *app, const char *initials);
 
 /* Hands the World's events from the last update to every listener on the
  * bus, then shows a toast (and saves) for each newly unlocked achievement.

@@ -190,6 +190,26 @@ bool app_init(App *app, const char *title)
     }
     toast_init(&app->toast);
 
+    /* M13: the top-10 tables (scores.cfg). Hi-scores from before M13 (one
+     * number per mode and difficulty, read from save.cfg) move into their
+     * table once, as "..." with no wave, if that table is still empty. */
+    if (kv_pref_path("scores.cfg", app->scores_path, sizeof app->scores_path)) {
+        scores_read_file(&app->scores, app->scores_path);   /* missing on the first run: empty tables */
+    } else {
+        app->scores_path[0] = '\0';
+        scores_clear(&app->scores);
+    }
+    for (int m = 0; m < MODE_COUNT; m++) {
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            int old = app->save.legacy_hi_scores[m][d];
+            if (old > 0 && scores_table(&app->scores, (GameMode)m, (Difficulty)d)->count == 0) {
+                ScoreEntry e = { .score = old, .wave = 0, .ship = 0, .initials = "..." };
+                scores_insert(&app->scores, (GameMode)m, (Difficulty)d, &e);
+            }
+        }
+    }
+    scores_set_today(&app->scores, app_today());
+
     /* Who hears about game events. The 'ctx' pointers are the addresses of
      * structs INSIDE app, so they stay valid until app_shutdown. Order
      * matters a little: sounds first, then achievements. */
@@ -237,9 +257,11 @@ bool app_init(App *app, const char *title)
     app_apply_settings(app);
     app->running = true;
     SDL_Log("Started in %.0f ms", (double)(SDL_GetTicksNS() - init_start) / 1e6);
-    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */    if (bench_requested()) {
+    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
+    if (bench_requested()) {
         bench_start(app);   /* NEON_BENCH=1: measure, report, quit (core/bench.c) */
-    }    return true;
+    }
+    return true;
 }
 
 void app_run(App *app)
@@ -311,7 +333,10 @@ void app_shutdown(App *app)
      * tell you about it when the program exits. */
     /* Keep settings and any new hi-score. (A failed init has no save path
      * yet, so nothing is written then.) */
-    if (app->running || app->states.count > 0) {
+    /* A benchmark run saves nothing: it switches fullscreen and NATIVE on
+     * for itself, and those must not become the player's settings (game
+     * review §4). */
+    if ((app->running || app->states.count > 0) && !bench_requested()) {
         app_record_progress(app);
         app_save(app);
     }
@@ -352,6 +377,10 @@ static void app_handle_events(App *app)
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_EVENT_QUIT) {   /* window closed, or Ctrl+C in a terminal */
+            /* Logged so an unexpected exit can be told apart from the
+             * game's own (app_quit): SDL also sends this event for SIGINT
+             * and SIGTERM, e.g. from a 'timeout' wrapper (game review §4). */
+            SDL_Log("Quit requested from outside (window closed or a signal)");
             app->running = false;
         }
         /* Switching to another window mid-game pauses it. */
@@ -484,17 +513,34 @@ void app_save(App *app)
     }
 }
 
-/* Today's Daily seed, from the LOCAL date (so "today" changes at the
- * player's midnight). Falls back to a fixed day if the clock can't be read. */
-static Uint64 daily_seed(void)
+/* Today's LOCAL date (so "today" changes at the player's midnight) into
+ * the caller's variables. Falls back to a fixed day if the clock can't be
+ * read. */
+static void local_date(int *year, int *month, int *day)
 {
     SDL_Time now;
     SDL_DateTime dt;
     if (!SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &dt, true)) {
         SDL_Log("Daily: can't read the date (%s)", SDL_GetError());
-        return wavegen_daily_seed(2026, 1, 1);
+        *year = 2026; *month = 1; *day = 1;
+        return;
     }
-    return wavegen_daily_seed(dt.year, dt.month, dt.day);
+    *year = dt.year; *month = dt.month; *day = dt.day;
+}
+
+int app_today(void)
+{
+    int y, m, d;
+    local_date(&y, &m, &d);
+    return scores_date(y, m, d);
+}
+
+/* Today's Daily seed: the same for everyone all day. */
+static Uint64 daily_seed(void)
+{
+    int y, m, d;
+    local_date(&y, &m, &d);
+    return wavegen_daily_seed(y, m, d);
 }
 
 MusicId app_music_for_world(const World *w)
@@ -538,8 +584,9 @@ void app_start_game(App *app)
         .infinite_lives = app->dev_infinite_lives,
         .speed_percent  = save_speed_percent(app->save.settings.game_speed),
     };
+    if (mode == MODE_DAILY) scores_set_today(&app->scores, app_today());   /* a new day: a fresh Daily table */
     world_start(&app->world, &setup);
-    app->world.hi_score = app->save.hi_scores[app->world.mode][d];
+    app->world.hi_score = scores_best(&app->scores, app->world.mode, d);
     app_apply_settings(app);   /* world_init reset shake_strength */
     app_dispatch_events(app);  /* world_init emitted "game started" and "wave 1" */
 }
@@ -553,11 +600,11 @@ void app_start_demo(App *app)
     GameSetup setup = {
         .mode       = MODE_CLASSIC,
         .difficulty = DIFFICULTY_NORMAL,
-        .seed       = DEMO_SEEDS[app->demo_count % DEMO_SEED_COUNT],
+        .seed       = DEMO_SEEDS[app->screens.demo.count % DEMO_SEED_COUNT],
         .classic    = &app->classic_waves,
         .demo       = true,
     };
-    app->demo_count++;
+    app->screens.demo.count++;
     /* The bot's own seed changes every demo (from the clock), so even the
      * same game seed plays out differently each time it comes round. */
     app_start_demo_with(app, &setup, SDL_GetTicksNS());
@@ -566,14 +613,14 @@ void app_start_demo(App *app)
 void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed)
 {
     world_start(&app->world, setup);
-    app->world.hi_score = app->save.hi_scores[app->world.mode][app->world.difficulty];   /* shown, never raised */
+    app->world.hi_score = scores_best(&app->scores, app->world.mode, app->world.difficulty);   /* shown, never raised */
     app_apply_settings(app);   /* shake strength etc. (world_start reset them) */
     app_dispatch_events(app);  /* marked as cheated: only the sounds react */
-    demo_bot_init(&app->demo_bot, bot_seed);
+    demo_bot_init(&app->screens.demo.bot, bot_seed);
     /* A zeroed Input: nothing held. Its gamepad pointers are all NULL, so
      * it owns nothing and never needs input_shutdown. */
-    SDL_memset(&app->demo_input, 0, sizeof app->demo_input);
-    app->demo_time = 0.0f;
+    SDL_memset(&app->screens.demo.input, 0, sizeof app->screens.demo.input);
+    app->screens.demo.time = 0.0f;
 }
 
 static void save_achievements(App *app)
@@ -583,16 +630,36 @@ static void save_achievements(App *app)
     }
 }
 
+int app_score_rank(const App *app)
+{
+    /* A run that used a dev cheat at ANY point never makes the tables, even
+     * with points scored before the cheat was switched on: the whole run is
+     * void. The same goes for a run slowed by the game speed setting (M10)
+     * and the demo (world_hiscore_counts covers all three). */
+    const World *w = &app->world;
+    if (!world_hiscore_counts(w)) return -1;
+    return scores_rank(&app->scores, w->mode, w->difficulty, w->score);
+}
+
+int app_submit_score(App *app, const char *initials)
+{
+    const World *w = &app->world;
+    if (!world_hiscore_counts(w)) return -1;
+    ScoreEntry e = { .score = w->score, .wave = w->wave, .ship = (int)w->ship };
+    /* snprintf copies at most sizeof - 1 chars and always ends with '\0'. */
+    SDL_snprintf(e.initials, sizeof e.initials, "%s", initials);
+    int rank = scores_insert(&app->scores, w->mode, w->difficulty, &e);
+    SDL_snprintf(app->scores.last_initials, sizeof app->scores.last_initials, "%s", e.initials);
+    scores_clean_initials(app->scores.last_initials);
+    app->scores.dirty = true;
+    app_record_progress(app);   /* writes scores.cfg now: a crash later can't lose it */
+    return rank;
+}
+
 void app_record_progress(App *app)
 {
-    Difficulty d = app->world.difficulty;
-    /* A run that used a dev cheat at ANY point never saves a hi-score, even
-     * one reached before the cheat was switched on: the whole run is void.
-     * The same goes for a run slowed by the game speed setting (M10). */
-    int *best = &app->save.hi_scores[app->world.mode][d];   /* a pointer to the saved number */
-    if (world_hiscore_counts(&app->world) && app->world.hi_score > *best) {
-        *best = app->world.hi_score;
-        app_save(app);
+    if (app->scores.dirty && app->scores_path[0] != '\0') {
+        scores_write_file(&app->scores, app->scores_path);
     }
     if (app->achievements.dirty) {
         save_achievements(app);
@@ -639,6 +706,7 @@ void app_play_music(App *app, MusicId id)
 
 void app_quit(App *app)
 {
+    SDL_Log("Quitting (the game's own exit)");
     app->running = false;
 }
 

@@ -2,7 +2,7 @@
  * states/launch.c: the launch screen (M12): choose how to play, then START
  *
  * Opened by PLAY on the title. Three choices, each changed with left/right:
- *   MODE        Classic or Endless
+ *   MODE        Classic, Endless or Daily (M13)
  *   DIFFICULTY  Easy .. Insane
  *   SHIP        any ship; locked ones can be looked at but not flown
  * and START at the bottom. The chosen ship is shown on the right with its
@@ -23,9 +23,9 @@
 
 enum { ITEM_MODE, ITEM_DIFFICULTY, ITEM_SHIP, ITEM_START, ITEM_COUNT };
 
-/* How many modes are on offer. Daily comes with M13 (with its own
- * "best of the day" scores); until then only Classic and Endless. */
-enum { LAUNCH_MODES = 2 };
+/* How many modes are on offer: all three since M13 (Daily, with its own
+ * "best of the day" table). */
+enum { LAUNCH_MODES = MODE_COUNT };
 
 static const Color HEAD_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR  = { 0.3f, 0.85f, 1.0f, 0.8f };
@@ -34,8 +34,8 @@ static const Color HINT_COLOR = { 0.3f, 0.6f, 0.8f, 0.7f };
 static void launch_enter(App *app)
 {
     /* Open on START: most of the time the last choices are what you want. */
-    menu_init(&app->launch_menu, ITEM_COUNT, ITEM_START);
-    app->launch_menu.row_height = 84.0f;
+    menu_init(&app->screens.launch.menu, ITEM_COUNT, ITEM_START);
+    app->screens.launch.menu.row_height = 84.0f;
 }
 
 /* Steps one of the settings by 'delta' (+1 or -1), wrapping round 'count'.
@@ -57,7 +57,7 @@ static void change(App *app, int item, int delta)
 
 static void launch_update(App *app, float dt)
 {
-    Menu *m = &app->launch_menu;
+    Menu *m = &app->screens.launch.menu;
 
 #ifdef NEON_DEV_CHEATS
     /* F8 (Debug builds only, M11): every ship unlocked for this session,
@@ -157,16 +157,25 @@ static void launch_draw(App *app, float alpha)
     /* The menu is drawn centred on the screen; moving it left of centre
      * (renderer offset) leaves the right third for the ship. */
     renderer_set_offset(r, vec2(-330.0f, 0.0f));
-    menu_draw(&app->launch_menu, r, items, 330.0f, 760.0f, app->ui_time);
+    menu_draw(&app->screens.launch.menu, r, items, 330.0f, 760.0f, app->ui_time);
     renderer_set_offset(r, vec2(0.0f, 0.0f));
 
     /* A thin divider between the choices and the ship. */
     neon_line(r, vec2(1170.0f, 290.0f), vec2(1170.0f, 660.0f), 2.0f, color_with_alpha(SUB_COLOR, 0.35f));
     draw_ship_preview(app, ship, app_ship_unlocked(app, ship));
 
-    char hi_text[64];
-    snprintf(hi_text, sizeof hi_text, "HI SCORE  %07d", app->save.hi_scores[mode][d]);
+    /* The best of this mode and difficulty (Daily: today's), and whose. */
+    const ScoreTable *t = scores_table(&app->scores, mode, d);
+    char hi_text[80];
+    snprintf(hi_text, sizeof hi_text, "%s  %s %07d", mode == MODE_DAILY ? "BEST TODAY" : "HI SCORE",
+             t->count > 0 ? t->entries[0].initials : "...", t->count > 0 ? t->entries[0].score : 0);
     font_draw_text(r, hi_text, vec2(cx, 820.0f), 34.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    const char *about[MODE_COUNT] = {
+        [MODE_CLASSIC] = "THE HAND-MADE WAVES, THE SAME EVERY GAME",
+        [MODE_ENDLESS] = "NEW WAVES EVERY GAME, AS FAR AS YOU CAN GO",
+        [MODE_DAILY]   = "ONE RUN A DAY: THE SAME WAVES FOR EVERYONE",
+    };
+    font_draw_text(r, about[mode], vec2(cx, 880.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
 
     font_draw_text(r, "UP / DOWN: CHOOSE   LEFT / RIGHT: CHANGE   ENTER: START   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

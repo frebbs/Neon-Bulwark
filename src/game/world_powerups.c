@@ -27,8 +27,13 @@
 
 /* Bonuses (stage 3, numbers agreed). */
 #define COMBO_WINDOW         2.0f      /* seconds allowed between two kills of a chain */
-#define COMBO_STEP           4         /* kills per step up of the multiplier */
 #define COMBO_MAX            8
+/* Kills in a chain needed for each multiplier: x2 after 4, x3 after 9 ...
+ * x8 after 49. Each step takes one kill more than the last, so x8 needs
+ * nearly a whole wave without a 2-second gap: a feat, not the resting state
+ * (game review G-06: with a flat 4 kills per step, x8 came at 28 kills and
+ * the attract-mode bot sat on it from wave 1). Index = multiplier. */
+static const int COMBO_KILLS_FOR[COMBO_MAX + 1] = { 0, 0, 4, 9, 15, 22, 30, 39, 49 };
 #define FIRST_LIFE_SCORE     20000
 #define LIFE_SCORE_STEP      50000     /* then every 50,000 */
 #define EXTRA_LIVES_MAX      2         /* lives can go up to the starting number + this */
@@ -408,7 +413,8 @@ int powerups_register_kill(World *w)
     /* Within the window: the chain goes on. Otherwise this kill starts a new one. */
     w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
     w->combo_timer = COMBO_WINDOW;
-    int level = SDL_min(1 + w->combo_kills / COMBO_STEP, COMBO_MAX);
+    int level = 1;
+    while (level < COMBO_MAX && w->combo_kills >= COMBO_KILLS_FOR[level + 1]) level++;
     if (level != w->combo) {
         w->combo = level;
         world_emit(w, EVT_COMBO_CHANGED, level, w->player.pos.x);

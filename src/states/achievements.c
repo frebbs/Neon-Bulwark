@@ -4,7 +4,7 @@
  * Shows every achievement with its description and either UNLOCKED, a
  * progress bar (for counts above 1) or LOCKED. The list is longer than the
  * screen, so it SCROLLS: only VISIBLE_ROWS rows are drawn, starting at
- * app->achievements_scroll, and moving the selection past the edge moves
+ * app->screens.achievements.scroll, and moving the selection past the edge moves
  * that window along.
  * ============================================================================= */
 
@@ -38,25 +38,25 @@ static const Color SELECT      = { 1.0f, 0.3f, 0.85f, 1.0f };
 
 static void achievements_enter(App *app)
 {
-    menu_init(&app->achievements_menu, app->achievements.count, 0);
-    app->achievements_scroll = 0;
-    app->show_stats = false;
+    menu_init(&app->screens.achievements.menu, app->achievements.count, 0);
+    app->screens.achievements.scroll = 0;
+    app->screens.achievements.show_stats = false;
 }
 
 /* Keeps the selected row inside the visible window. */
 static void follow_selection(App *app)
 {
-    int sel = app->achievements_menu.selected;
-    if (sel < app->achievements_scroll) {
-        app->achievements_scroll = sel;
-    } else if (sel >= app->achievements_scroll + VISIBLE_ROWS) {
-        app->achievements_scroll = sel - VISIBLE_ROWS + 1;
+    int sel = app->screens.achievements.menu.selected;
+    if (sel < app->screens.achievements.scroll) {
+        app->screens.achievements.scroll = sel;
+    } else if (sel >= app->screens.achievements.scroll + VISIBLE_ROWS) {
+        app->screens.achievements.scroll = sel - VISIBLE_ROWS + 1;
     }
 }
 
 static void achievements_update(App *app, float dt)
 {
-    switch (menu_update(&app->achievements_menu, &app->input, dt)) {
+    switch (menu_update(&app->screens.achievements.menu, &app->input, dt)) {
     case MENU_EVENT_MOVED:
         app_ui_sound(app, SFX_MENU_MOVE);
         follow_selection(app);
@@ -69,7 +69,7 @@ static void achievements_update(App *app, float dt)
     case MENU_EVENT_LEFT:
     case MENU_EVENT_RIGHT:
         /* M10: left / right switch between ACHIEVEMENTS and STATS. */
-        app->show_stats = !app->show_stats;
+        app->screens.achievements.show_stats = !app->screens.achievements.show_stats;
         app_ui_sound(app, SFX_MENU_MOVE);
         break;
     case MENU_EVENT_NONE:
@@ -167,7 +167,7 @@ static void achievements_draw(App *app, float alpha)
     const float cx = (float)GAME_WIDTH * 0.5f;
 
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
-    if (app->show_stats) {
+    if (app->screens.achievements.show_stats) {
         draw_stats(app);
         return;
     }
@@ -181,11 +181,11 @@ static void achievements_draw(App *app, float alpha)
         font_draw_text(r, "NO ACHIEVEMENTS LOADED", vec2(cx, 500.0f), 34.0f, FONT_ALIGN_CENTER, LOCKED);
     }
 
-    int first = app->achievements_scroll;
+    int first = app->screens.achievements.scroll;
     int last  = SDL_min(first + VISIBLE_ROWS, a->count);   /* one past the last drawn */
     for (int i = first; i < last; i++) {
         float y = LIST_TOP + (float)(i - first) * ROW_HEIGHT;
-        draw_row(app, i, y, i == app->achievements_menu.selected);
+        draw_row(app, i, y, i == app->screens.achievements.menu.selected);
     }
     if (first > 0) {
         draw_arrow(r, cx, LIST_TOP - 26.0f, -1.0f);

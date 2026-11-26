@@ -230,6 +230,13 @@ static void draw_owned_upgrades(const Upgrades *u, Renderer *r)
     }
 }
 
+/* The largest size (up to 'size') at which 'text' fits in 'max_w' units. */
+static float fit_size(const char *text, float size, float max_w)
+{
+    float w = font_text_width(text, size);
+    return w > max_w ? size * max_w / w : size;
+}
+
 /* The pick screen after a boss: the game dimmed, three cards, the selected
  * one framed bright and lifted a little. */
 static void draw_upgrade_pick(const struct World *w, Renderer *r)
@@ -254,18 +261,29 @@ static void draw_upgrade_pick(const struct World *w, Renderer *r)
         renderer_rect(r, c, card_w, card_h, (Color){ 0.02f, 0.01f, 0.06f, 0.9f });
         /* The box's corners are offsets from 0,0; neon_poly adds 'c' to each. */
         neon_poly(r, box, 4, c, sel ? 3.5f : 2.0f, col);
-        font_draw_text(r, info->name, vec2(c.x, c.y - 100.0f), 30.0f, FONT_ALIGN_CENTER, col);
-        font_draw_text(r, info->line1, vec2(c.x, c.y - 30.0f), 18.0f, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
-        font_draw_text(r, info->line2, vec2(c.x, c.y), 18.0f, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
+        /* Game review G-02: this is the one screen where the player must read
+         * while the game waits, so the description is large (26, was 18; the
+         * vector font's strokes thicken with the size). A line too wide for
+         * the card shrinks to fit rather than spilling over its frame. */
+        font_draw_text(r, info->name, vec2(c.x, c.y - 108.0f), 34.0f, FONT_ALIGN_CENTER, col);
+        float desc = fit_size(info->line1, 26.0f, card_w - 40.0f);
+        desc = SDL_min(desc, fit_size(info->line2, 26.0f, card_w - 40.0f));
+        font_draw_text(r, info->line1, vec2(c.x, c.y - 36.0f), desc, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
+        font_draw_text(r, info->line2, vec2(c.x, c.y + 2.0f), desc, FONT_ALIGN_CENTER, sel ? VALUE : LABEL);
         int rank = upgrade_rank(&w->upgrades, w->offer[i]);
         if (info->max_rank > 1) snprintf(text, sizeof text, "RANK %d > %d OF %d", rank, rank + 1, info->max_rank);
         else                    snprintf(text, sizeof text, "ONE TIME ONLY");
-        font_draw_text(r, text, vec2(c.x, c.y + 80.0f), 18.0f, FONT_ALIGN_CENTER, col);
+        font_draw_text(r, text, vec2(c.x, c.y + 78.0f), 22.0f, FONT_ALIGN_CENTER, col);
     }
     /* The prompt appears once FIRE will be accepted. */
     if (w->phase_time > 0.8f) {
-        font_draw_text(r, "< > CHOOSE   FIRE: TAKE IT", vec2(cx, cy + card_h * 0.5f + 60.0f), 26.0f,
-                       FONT_ALIGN_CENTER, LABEL);
+        /* A dark plate behind the hint: the walls and medals sit just below
+         * it and used to run into the letters (game review G-02). */
+        const char *hint = "< > CHOOSE   FIRE: TAKE IT";
+        const float hint_y = cy + card_h * 0.5f + 50.0f, hint_size = 28.0f;
+        renderer_rect(r, vec2(cx, hint_y + hint_size * 0.5f), font_text_width(hint, hint_size) + 60.0f,
+                      hint_size + 28.0f, (Color){ 0.0f, 0.0f, 0.03f, 0.92f });
+        font_draw_text(r, hint, vec2(cx, hint_y), hint_size, FONT_ALIGN_CENTER, LABEL);
     }
 }
 

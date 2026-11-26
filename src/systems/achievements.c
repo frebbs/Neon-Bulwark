@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 #include "game/difficulty.h"
+#include "game/mode.h"        /* MODE_COUNT, game_mode_name: the 'mode =' filter (M13) */
 #include "systems/kvfile.h"
 
 void achievements_init(Achievements *a)
@@ -81,6 +82,7 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         fresh->count     = 1;
         fresh->scope     = ACH_SCOPE_LIFETIME;
         fresh->max_lives = -1;
+        fresh->mode      = -1;   /* any mode */
         fresh->icon      = -1;   /* M12: picked by default_icon unless the file names one */
     }
     AchievementDef *d = &a->defs[i];   /* a pointer INTO the array: changes go to the array */
@@ -117,6 +119,13 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         } else {
             SDL_Log("Achievement '%s': unknown difficulty '%s'", d->id, value);
         }
+    } else if (SDL_strcmp(key, "mode") == 0) {
+        /* M13: "classic", "endless" or "daily" (the names the menus show). */
+        d->mode = -1;
+        for (int m = 0; m < MODE_COUNT; m++) {
+            if (SDL_strcasecmp(value, game_mode_name((GameMode)m)) == 0) d->mode = m;
+        }
+        if (d->mode < 0) SDL_Log("Achievement '%s': unknown mode '%s'", d->id, value);
     } else if (SDL_strcmp(key, "value") == 0) {
         set_int(d->id, key, value, &d->value, -1000000, 1000000);
         d->need_value = true;
@@ -282,6 +291,7 @@ static bool matches(const AchievementDef *d, const GameEvent *e)
         && e->wave >= d->min_wave
         && e->score >= d->min_score
         && e->difficulty >= d->min_difficulty
+        && (d->mode < 0 || e->mode == d->mode)
         && (d->max_lives < 0 || e->lives <= d->max_lives)
         && (!d->need_flawless || e->flawless)
         && (!d->need_perfect || e->perfect)

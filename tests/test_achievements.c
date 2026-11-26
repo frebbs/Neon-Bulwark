@@ -269,7 +269,30 @@ static void test_real_data_file(void)
     }
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
-    CHECK(a.count == 45);   /* 19 + 14 for the M8/M9 content (M10) + 12 for M11 */
+    CHECK(a.count == 48);   /* 19 + 14 for the M8/M9 content (M10) + 12 for M11 + 3 Daily (M13) */
+    /* M13: the Daily ones count Daily games only. */
+    {
+        int first = achievements_find(&a, "daily_first"), hero = achievements_find(&a, "daily_hero");
+        CHECK(first >= 0 && hero >= 0);
+        if (first >= 0 && hero >= 0) {
+            CHECK(a.defs[first].mode == MODE_DAILY && a.defs[achievements_find(&a, "first_blood")].mode == -1);
+            GameEvent over = ev(EVT_GAME_OVER);
+            over.mode = MODE_ENDLESS;
+            achievements_on_event(&a, &over);
+            CHECK(!a.unlocked[first]);
+            over.mode = MODE_DAILY;
+            achievements_on_event(&a, &over);
+            CHECK(a.unlocked[first]);
+            GameEvent cleared = ev(EVT_WAVE_CLEARED);
+            cleared.mode = MODE_DAILY;
+            cleared.wave = 9;
+            achievements_on_event(&a, &cleared);
+            CHECK(!a.unlocked[hero]);
+            cleared.wave = 10;
+            achievements_on_event(&a, &cleared);
+            CHECK(a.unlocked[hero]);
+        }
+    }
     /* M12: every achievement has an icon; the rule and the overrides. */
     for (int i = 0; i < a.count; i++) CHECK(a.defs[i].icon >= 0 && a.defs[i].icon < ACH_ICON_COUNT);
     CHECK(a.defs[achievements_find(&a, "first_blood")].icon == ACH_ICON_KILL);
