@@ -18,6 +18,7 @@
 #include "render/renderer.h"
 #include "game/world.h"
 #include "game/demo_bot.h"
+#include "core/bench.h"
 #include "game/art.h"
 #include "systems/save.h"
 #include "states/state.h"
@@ -88,6 +89,7 @@ typedef struct App {
     int            demo_count;             /* demos shown so far (picks the next one's seed) */
     DemoBot        demo_bot;
     Input          demo_input;             /* the bot's "controller" (no gamepads: nothing to close) */
+    Bench          bench;                  /* M10 stage 6: NEON_BENCH=1 benchmark mode */
     bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */
@@ -131,6 +133,10 @@ void app_start_game(App *app);
 /* Starts a demo game (attract mode) in app->world, for the bot to play:
  * Classic on Normal, a different seed each time, nothing saved. */
 void app_start_demo(App *app);
+
+/* The same with a chosen setup and bot seed (the benchmark uses it). The
+ * setup's 'demo' flag should be set, so nothing the run does counts. */
+void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed);
 
 /* Stores a new hi-score for the current difficulty, and writes the
  * achievement progress if it changed. Cheap and safe to call every tick:

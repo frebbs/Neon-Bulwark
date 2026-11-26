@@ -89,6 +89,7 @@ add_library(neon_core STATIC
         src/states/controls.c
         src/states/help.c
         src/states/access.c
+        src/core/bench.c
         src/states/demo.c
         src/audio/sfx.c
         src/audio/audio.c

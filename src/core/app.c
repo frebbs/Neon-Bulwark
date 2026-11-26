@@ -30,7 +30,7 @@
  * every helper static unless it's meant to be part of the module's API. */
 static void app_handle_events(App *app);
 static void app_update(App *app, float dt);
-static void app_render(App *app, float alpha);
+static void app_render(App *app, float alpha, double *draw_ms, double *submit_ms);
 static void app_update_fps(App *app, Uint64 now_ns);
 
 /* Music loops, loaded into the mixer's music slots (slot = MusicId).
@@ -95,6 +95,7 @@ bool app_init(App *app, const char *title)
      * struct), not the size of the pointer itself. This is a classic place to
      * slip up: 'sizeof app' would be just 8 (the size of a pointer). */
     memset(app, 0, sizeof *app);
+    const Uint64 init_start = SDL_GetTicksNS();   /* for the "started in" log line */
 
     /* Bring up only the SDL subsystems we need. SDL functions return true on
      * success and false on failure, with details in SDL_GetError(). */
@@ -233,7 +234,11 @@ bool app_init(App *app, const char *title)
 
     app_apply_settings(app);
     app->running = true;
-    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */    return true;
+    SDL_Log("Started in %.0f ms", (double)(SDL_GetTicksNS() - init_start) / 1e6);
+    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
+    if (bench_requested()) {
+        bench_start(app);   /* NEON_BENCH=1: measure, report, quit (core/bench.c) */
+    }    return true;
 }
 
 void app_run(App *app)
@@ -245,6 +250,7 @@ void app_run(App *app)
     double accumulator = 0.0;
     app->fps_timer_ns  = previous_ns;
 
+    Uint64 last_frame_ns = previous_ns;
     while (app->running) {
         Uint64 now_ns = SDL_GetTicksNS();
         double frame_seconds = (double)(now_ns - previous_ns) / 1e9;
@@ -268,16 +274,32 @@ void app_run(App *app)
 
         app_handle_events(app);
 
+        Uint64 update_start = SDL_GetTicksNS();
+        int ticks = 0;
         while (accumulator >= tick_seconds && app->running) {
             input_update(&app->input);   /* sample input once PER TICK */
             app_update(app, GAME_TICK_DT);
             accumulator -= tick_seconds;
+            ticks++;
         }
+        double update_ms = (double)(SDL_GetTicksNS() - update_start) / 1e6;
 
         /* How far we are into the next tick, from 0.0 to just under 1.0. */
         float alpha = (float)(accumulator / tick_seconds);
-        app_render(app, alpha);
+        double draw_ms = 0.0, submit_ms = 0.0;
+        app_render(app, alpha, &draw_ms, &submit_ms);
         app_update_fps(app, now_ns);
+
+        /* Benchmark mode (NEON_BENCH): what this whole frame cost. The frame
+         * time runs from this frame's start to the previous one's start. */
+        if (app->bench.active) {
+            BenchFrame f = {
+                .frame_ms  = (double)(now_ns - last_frame_ns) / 1e6,
+                .update_ms = update_ms, .draw_ms = draw_ms, .submit_ms = submit_ms, .ticks = ticks,
+            };
+            bench_frame(app, &f);
+        }
+        last_frame_ns = now_ns;
     }
 }
 
@@ -352,14 +374,22 @@ static void app_update(App *app, float dt)
     }
 }
 
-static void app_render(App *app, float alpha)
+/* Draws one frame. 'draw_ms' gets the time spent building the vertex batch,
+ * 'submit_ms' the time in renderer_end_frame (upload, waiting for a
+ * swapchain image, recording the GPU passes): the benchmark reports both. */
+static void app_render(App *app, float alpha, double *draw_ms, double *submit_ms)
 {
+    Uint64 t0 = SDL_GetTicksNS();
     if (!renderer_begin_frame(&app->renderer)) {
         return;
     }
     state_draw(app, alpha);
     toast_draw(&app->toast, &app->renderer, app->ui_time);   /* above every screen */
+    Uint64 t1 = SDL_GetTicksNS();
     renderer_end_frame(&app->renderer);
+    Uint64 t2 = SDL_GetTicksNS();
+    *draw_ms   = (double)(t1 - t0) / 1e6;
+    *submit_ms = (double)(t2 - t1) / 1e6;
 }
 
 /* ---------------------------------------------------------------------------
@@ -469,11 +499,15 @@ void app_start_demo(App *app)
         .demo       = true,
     };
     app->demo_count++;
-    world_start(&app->world, &setup);
     /* The bot's own seed changes every demo (from the clock), so even the
      * same game seed plays out differently each time it comes round. */
-    Uint64 bot_seed = SDL_GetTicksNS();
-    app->world.hi_score = app->save.hi_scores[MODE_CLASSIC][DIFFICULTY_NORMAL];   /* shown, never raised */
+    app_start_demo_with(app, &setup, SDL_GetTicksNS());
+}
+
+void app_start_demo_with(App *app, const GameSetup *setup, Uint64 bot_seed)
+{
+    world_start(&app->world, setup);
+    app->world.hi_score = app->save.hi_scores[app->world.mode][app->world.difficulty];   /* shown, never raised */
     app_apply_settings(app);   /* shake strength etc. (world_start reset them) */
     app_dispatch_events(app);  /* marked as cheated: only the sounds react */
     demo_bot_init(&app->demo_bot, bot_seed);

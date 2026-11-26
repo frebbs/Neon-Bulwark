@@ -94,6 +94,11 @@ the mouse). To pick one, set `NEON_DISPLAY` to a monitor number (the game logs t
 start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_invaders` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
 also goes to that monitor.
 
+### Benchmark
+`NEON_BENCH=1 ./build/neon_invaders` runs about 2 minutes fullscreen with vsync off, playing 9
+scenes by itself, prints a frame-time report (lines starting with `BENCH`) and quits. Use a Release
+build for real numbers (`-DCMAKE_BUILD_TYPE=Release`); Debug adds the sanitizers' overhead.
+
 ## Achievements
 
 Achievements are defined in [data/achievements.txt](data/achievements.txt) (name, description,
