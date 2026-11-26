@@ -1,5 +1,5 @@
 /* =============================================================================
- * main.c: program entry point for Neon Invaders
+ * main.c: program entry point for Neon Bulwark
  *
  * main() is deliberately tiny. It creates the App, runs it and shuts it
  * down. All the real work lives in modules under src/.
@@ -23,7 +23,7 @@ int main(int argc, char *argv[])
      * on this one App rather than on copies of it. */
     App app;
 
-    if (!app_init(&app, "Neon Invaders")) {
+    if (!app_init(&app, "Neon Bulwark")) {
         return 1;   /* a non-zero exit code tells the shell something went wrong */
     }
 

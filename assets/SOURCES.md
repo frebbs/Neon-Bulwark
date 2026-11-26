@@ -7,7 +7,7 @@ reproduces the image. Full prompt + ComfyUI graph: `~/projects/<project>/out/<ke
 
 ## Sprites (`assets/sprites/`)
 
-artkit project `neon_invaders` (model **Z-Image-Turbo** `z_image_turbo_bf16`, 8 steps, cfg 1,
+artkit project `neon_invaders` (the game's old working title: the artkit projects keep that name on purpose, because their seeds derive from it; the game itself was renamed Neon Bulwark on 2026-11-26) (model **Z-Image-Turbo** `z_image_turbo_bf16`, 8 steps, cfg 1,
 project seed 80, 1024x1024). The project's style prefix is part of every prompt:
 
 > glowing neon vector line art, 1980s arcade vector graphics aesthetic, thin luminous outlines with soft glow, pure black background, crisp clean shapes,

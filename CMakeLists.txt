@@ -1,5 +1,5 @@
 # =============================================================================
-# CMakeLists.txt: build description for Neon Invaders
+# CMakeLists.txt: build description for Neon Bulwark
 #
 # CMake doesn't compile anything itself. It generates build files (Makefiles or
 # Ninja files) that do the compiling. CLion reads this file directly, so the
@@ -8,7 +8,7 @@
 
 cmake_minimum_required(VERSION 3.25)
 
-project(NeonInvaders
+project(NeonBulwark
         VERSION 0.1.0
         DESCRIPTION "An 80s-style neon space shooter"
         LANGUAGES C)
@@ -109,8 +109,8 @@ target_link_libraries(neon_core PUBLIC SDL3::SDL3 m)
 # when something CALLS a function in it, and nothing calls
 # __lsan_default_suppressions: the sanitizer looks it up itself at exit. In
 # the library, that file would be silently left out.
-add_executable(neon_invaders src/main.c src/core/sanitizer_suppressions.c)
-target_link_libraries(neon_invaders PRIVATE neon_core)
+add_executable(neon_bulwark src/main.c src/core/sanitizer_suppressions.c)
+target_link_libraries(neon_bulwark PRIVATE neon_core)
 
 # --- Tests -------------------------------------------------------------------
 # Headless tests of the game rules. Run: ctest --test-dir build --output-on-failure
@@ -145,7 +145,7 @@ add_test(NAME powerups COMMAND test_powerups)
 add_dependencies(test_bosses neon_assets)   # reads the real data/waves/classic.txt
 
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_invaders test_world test_audio test_systems test_achievements test_wavegen test_bosses test_powerups)
+set(NEON_TARGETS neon_core neon_bulwark test_world test_audio test_systems test_achievements test_wavegen test_bosses test_powerups)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
@@ -180,7 +180,7 @@ foreach(shader ${NEON_SHADERS})
 endforeach()
 
 add_custom_target(neon_shaders DEPENDS ${NEON_SHADER_OUTPUTS})
-add_dependencies(neon_invaders neon_shaders)
+add_dependencies(neon_bulwark neon_shaders)
 
 # --- Art and audio assets ----------------------------------------------------
 # The game loads images from assets/ NEXT TO THE EXECUTABLE (like the
@@ -203,7 +203,7 @@ list(APPEND NEON_ASSET_COPY_COMMANDS
                 ${CMAKE_CURRENT_BINARY_DIR}/data)
 add_custom_target(neon_assets ${NEON_ASSET_COPY_COMMANDS}
         COMMENT "Copying assets next to the executable")
-add_dependencies(neon_invaders neon_assets)
+add_dependencies(neon_bulwark neon_assets)
 add_dependencies(test_audio neon_assets)   # the audio test loads the music files
 add_dependencies(test_achievements neon_assets)   # checks the real data/achievements.txt
 add_dependencies(test_world neon_assets)          # plays the real data/waves/classic.txt

@@ -1,4 +1,4 @@
-# Neon Invaders
+# Neon Bulwark
 
 An 80s-style neon space shooter for Linux, written in C with SDL3.
 See [DESIGN.md](DESIGN.md) for the full plan and milestones.
@@ -10,10 +10,10 @@ Requirements: CMake 3.25+, a C17 compiler (GCC or Clang), and SDL3.
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-./build/neon_invaders
+./build/neon_bulwark
 ```
 
-**CLion:** open the project folder. CLion detects `CMakeLists.txt`, and the `neon_invaders`
+**CLion:** open the project folder. CLion detects `CMakeLists.txt`, and the `neon_bulwark`
 run configuration appears automatically.
 
 Debug builds include AddressSanitizer and UBSan, which report memory errors with the
@@ -84,18 +84,18 @@ up to 2 or 3 times; the tags at the top right show what you have.
 all slots full, a caught special is worth 250 points.
 If the invaders reach the bottom you lose a life and the wave starts again (with fresh walls).
 Losing window focus pauses the game. Settings and the hi-score per mode and difficulty are saved to
-`~/.local/share/neoninvaders/neon-invaders/save.cfg`, and achievement progress to
+`~/.local/share/neonbulwark/neon-bulwark/save.cfg`, and achievement progress to
 `achievements.cfg` in the same folder (readable text files; delete them to reset).
 
 ### Choosing the monitor
 
 On a multi-monitor desktop the game opens where the desktop puts it (on KDE, the monitor under
 the mouse). To pick one, set `NEON_DISPLAY` to a monitor number (the game logs the list at
-start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_invaders` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
+start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_bulwark` or `NEON_DISPLAY=ABC1234567` (a serial number). Fullscreen then
 also goes to that monitor.
 
 ### Benchmark
-`NEON_BENCH=1 ./build/neon_invaders` runs about 2 minutes fullscreen with vsync off, playing 9
+`NEON_BENCH=1 ./build/neon_bulwark` runs about 2 minutes fullscreen with vsync off, playing 9
 scenes by itself, prints a frame-time report (lines starting with `BENCH`) and quits. Use a Release
 build for real numbers (`-DCMAKE_BUILD_TYPE=Release`); Debug adds the sanitizers' overhead.
 

@@ -162,7 +162,7 @@ void stats_parse(Stats *s, const char *text)
 size_t stats_format(const Stats *s, char *buffer, size_t size)
 {
     size_t used = 0;
-    int n = SDL_snprintf(buffer, size, "# Neon Invaders lifetime statistics.\n");
+    int n = SDL_snprintf(buffer, size, "# Neon Bulwark lifetime statistics.\n");
     if (n < 0 || (size_t)n >= size) return 0;
     used = (size_t)n;
     for (int i = 0; i < STAT_COUNT; i++) {

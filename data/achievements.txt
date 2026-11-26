@@ -1,5 +1,5 @@
 # =============================================================================
-# Neon Invaders achievements
+# Neon Bulwark achievements
 #
 # One [id] section per achievement. The id is what the progress file uses,
 # so don't rename an id once players have progress (name/desc are free).

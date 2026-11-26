@@ -2,8 +2,8 @@
  * systems/save.h: settings and hi-scores, kept in a small text file
  *
  * Everything the game remembers between runs lives in one SaveData struct,
- * stored in SDL's "pref path" (on Linux ~/.local/share/neoninvaders/
- * neon-invaders/save.cfg) as plain "key = value" lines:
+ * stored in SDL's "pref path" (on Linux ~/.local/share/neonbulwark/
+ * neon-bulwark/save.cfg) as plain "key = value" lines:
  *
  *     difficulty = 1
  *     sprites = 1

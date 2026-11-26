@@ -1,9 +1,10 @@
-# CLAUDE.md: Neon Invaders
+# CLAUDE.md: Neon Bulwark
 
 Guidance for Claude (and anyone else) working in this repository.
 **Read HANDOVER.md (private, not in this repo) first** in every new session. It says where we left off.
 
 ## Project
+(Renamed from "Neon Invaders" on 2026-11-26. The artkit projects `~/projects/neon_invaders*` and the GitLab path keep the old name on purpose.)
 An original 80s-style neon-vector space shooter for Linux in **C17 + SDL3** (SDL_GPU on Vulkan), built with CMake.
 The developer uses **CLion** and has **basic C experience**. This project doubles as a way to learn C memory and pointers.
 
@@ -19,7 +20,7 @@ The developer uses **CLion** and has **basic C experience**. This project double
 ~~~sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-./build/neon_invaders          # Esc quits
+./build/neon_bulwark          # Esc quits
 ctest --test-dir build --output-on-failure   # headless game-rule tests
 ~~~
 - Debug builds use **ASan + UBSan**. LeakSanitizer suppresses the GPU driver's one-time `pthread_once` allocations (`src/core/sanitizer_suppressions.c`). Any other leak report is real and must be fixed.

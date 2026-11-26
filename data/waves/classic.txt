@@ -1,4 +1,4 @@
-# Neon Invaders: the Classic waves (hand-made). Read by src/game/wave.c.
+# Neon Bulwark: the Classic waves (hand-made). Read by src/game/wave.c.
 #
 # One [wave N] section per wave, numbered from 1 with no gaps.
 #   row = ...      5 rows, top row first, 10 letters each ('.' = empty cell)
