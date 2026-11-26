@@ -141,7 +141,15 @@ static void draw_row(App *app, const HelpRow *row, float y)
     if (row->pic == PIC_PICKUP) {
         pickup_draw_icon(r, &app->art, (PickupType)row->id, vec2(pic_x, y + 20.0f), 56.0f, 1.6f);
     } else if (row->pic == PIC_ENEMY) {
-        formation_draw_icon(r, (EnemyType)row->id, vec2(pic_x, y + 20.0f), row->id == ENEMY_ELITE ? 0.95f : 1.3f, app->ui_time);
+        /* Its sprite like the other enemies' rows, or its vector shape (vector graphics). */
+        const Texture *tex = art_get(&app->art, enemy_art((EnemyType)row->id));
+        if (tex != NULL) {
+            float aspect = (float)tex->width / (float)tex->height;
+            float w = aspect >= 1.0f ? 80.0f : 80.0f * aspect, h = aspect >= 1.0f ? 80.0f / aspect : 80.0f;
+            renderer_sprite(r, tex, vec2(pic_x, y + 20.0f), w, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
+        } else {
+            formation_draw_icon(r, (EnemyType)row->id, vec2(pic_x, y + 20.0f), row->id == ENEMY_ELITE ? 0.95f : 1.3f, app->ui_time);
+        }
     } else if (row->pic == PIC_ART) {
         const Texture *tex = art_get(&app->art, (ArtId)row->id);
         if (tex != NULL) {

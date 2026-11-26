@@ -279,3 +279,6 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
 /* One enemy's vector shape at 'p', 'size' times its design size (for the
  * how-to-play pages). */
 void formation_draw_icon(Renderer *r, EnemyType type, Vec2 p, float size, float t);
+
+/* The image an enemy type uses (ART_COUNT: none, it's always a vector shape). */
+ArtId enemy_art(EnemyType type);

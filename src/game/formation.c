@@ -1202,7 +1202,7 @@ static void draw_gunner(Renderer *r, Vec2 p, float t, Color c)
 }
 
 /* Drone: a small chevron pointing down, turned to where it's flying, with a
- * blinking eye. (Vector only: drones have no sprite.) */
+ * blinking eye. (Since the M11 art round drones also have a sprite.) */
 static void draw_drone(Renderer *r, Vec2 p, float t, float angle, Color c)
 {
     static const Vec2 SHAPE[] = {
@@ -1337,12 +1337,17 @@ static const ArtId ENEMY_ART[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITTER]  = ART_SPLITTER,
     [ENEMY_SPLITLING] = ART_SPLITLING,
     [ENEMY_GUNNER]    = ART_GUNNER,
-    [ENEMY_DRONE]     = ART_COUNT,   /* no sprite: always the vector shape */
-    [ENEMY_ESCORT]     = ART_COUNT,  /* M11 stage 4: vector shapes for now */
-    [ENEMY_TELEPORTER] = ART_COUNT,
-    [ENEMY_KAMIKAZE]   = ART_COUNT,
-    [ENEMY_ELITE]      = ART_COUNT,
+    [ENEMY_DRONE]      = ART_DRONE,   /* M11 art round */
+    [ENEMY_ESCORT]     = ART_ESCORT,
+    [ENEMY_TELEPORTER] = ART_TELEPORTER,
+    [ENEMY_KAMIKAZE]   = ART_KAMIKAZE,
+    [ENEMY_ELITE]      = ART_ELITE,
 };
+
+ArtId enemy_art(EnemyType type)
+{
+    return (type >= 0 && type < ENEMY_TYPE_COUNT) ? ENEMY_ART[type] : ART_COUNT;
+}
 
 /* On-screen width of each enemy sprite in logical units (the hitbox is
  * ENEMY_HIT_W x ENEMY_HIT_H and doesn't change). The height follows from
@@ -1356,6 +1361,11 @@ static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
     [ENEMY_SPLITTER]  = 64.0f,
     [ENEMY_SPLITLING] = 22.0f,   /* a tall diamond: about 39 high */
     [ENEMY_GUNNER]    = 44.0f,   /* the long cannon makes it about 67 high */
+    [ENEMY_DRONE]      = 44.0f,  /* M11 art round */
+    [ENEMY_ESCORT]     = 62.0f,  /* about 67 high */
+    [ENEMY_TELEPORTER] = 58.0f,  /* round */
+    [ENEMY_KAMIKAZE]   = 34.0f,  /* tall and thin: about 60 high */
+    [ENEMY_ELITE]      = 100.0f, /* about 96 high; its hit box is 102 x 75 */
 };
 /* Sprites are multiplied by this (HDR) so their bright lines bloom like
  * the vector outlines do. */
@@ -1374,8 +1384,10 @@ static float heading(const Enemy *e)
 }
 
 /* 'e' is borrowed, read-only (const): only its type, hp, heading and hit
- * flash are used. 'p' is where to draw it this frame (interpolated). */
-static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, Vec2 p, float t)
+ * flash are used. 'p' is where to draw it this frame (interpolated).
+ * 'charge' (0..1) brightens an Elite before a burst; 'a' is the opacity (a
+ * Teleporter about to jump flickers). */
+static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, Vec2 p, float t, float charge, float a)
 {
     EnemyType type = e->type;
     float w = ENEMY_SPRITE_WIDTH[type];
@@ -1409,13 +1421,24 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, V
     case ENEMY_GUNNER:
         p.y += 2.0f * SDL_sinf(t * 9.0f);     /* recoil ('p' is our own copy) */
         break;
+    case ENEMY_ESCORT:      /* M11: these point down and turn to where they fly */
+    case ENEMY_KAMIKAZE:
+    case ENEMY_DRONE:
+        angle = heading(e);
+        break;
+    case ENEMY_TELEPORTER:
+        angle = t * 1.5f;                     /* its broken ring turns */
+        break;
+    case ENEMY_ELITE:
+        glow *= 1.0f + 1.2f * charge;         /* charging a burst: the honest warning */
+        break;
     default:
         break;
     }
     if (e->hit_flash > 0.0f) {
         glow *= r->style.reduce_flashing ? 1.3f : 2.0f;   /* just hit: white-hot (softer with reduce flashing) */
     }
-    Color tint = { glow, glow, glow, 1.0f };
+    Color tint = { glow, glow, glow, a };
     renderer_sprite(r, tex, p, w, h, angle, tint);
     if (type == ENEMY_SHIELDED) draw_shield_ring(r, p, t, e->hp);
 }
@@ -1448,14 +1471,6 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         /* Drawn at design size, shrunk to WORLD_SCALE around its own centre. */
         renderer_set_scale(r, p, WORLD_SCALE);
 
-        /* A sprite if there is one for this type, else the vector shape. */
-        const Texture *tex = art_get(art, ENEMY_ART[e->type]);
-        if (tex != NULL) {
-            draw_enemy_sprite(r, tex, e, p, t);
-            renderer_reset_scale(r);
-            continue;
-        }
-
         float charge = 0.0f;
         if (e->type == ENEMY_ELITE && e->state == ENEMY_IN_FORMATION) {
             charge = clampf(1.0f - e->timer / ELITE_CHARGE, 0.0f, 1.0f);   /* 0 until the last ELITE_CHARGE seconds */
@@ -1465,7 +1480,15 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
             float fast = r->style.reduce_flashing ? 8.0f : 40.0f;
             c = color_with_alpha(c, 0.35f + 0.65f * SDL_fabsf(SDL_sinf(t * fast)));
         }
-        draw_shape(r, e->type, p, t, heading(e), e->hp, charge, c);
+
+        /* A sprite if there is one for this type, else the vector shape.
+         * Either way the extras below (ghost ring, health bar) are drawn. */
+        const Texture *tex = art_get(art, ENEMY_ART[e->type]);
+        if (tex != NULL) {
+            draw_enemy_sprite(r, tex, e, p, t, charge, c.a);
+        } else {
+            draw_shape(r, e->type, p, t, heading(e), e->hp, charge, c);
+        }
         renderer_reset_scale(r);
 
         if (e->type == ENEMY_TELEPORTER && e->tele_to > 0) {
