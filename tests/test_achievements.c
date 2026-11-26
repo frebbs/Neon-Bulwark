@@ -270,6 +270,14 @@ static void test_real_data_file(void)
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
     CHECK(a.count == 45);   /* 19 + 14 for the M8/M9 content (M10) + 12 for M11 */
+    /* M12: every achievement has an icon; the rule and the overrides. */
+    for (int i = 0; i < a.count; i++) CHECK(a.defs[i].icon >= 0 && a.defs[i].icon < ACH_ICON_COUNT);
+    CHECK(a.defs[achievements_find(&a, "first_blood")].icon == ACH_ICON_KILL);
+    CHECK(a.defs[achievements_find(&a, "untouchable")].icon == ACH_ICON_SKILL);
+    CHECK(a.defs[achievements_find(&a, "insanity")].icon == ACH_ICON_HARD);
+    CHECK(a.defs[achievements_find(&a, "warden_down")].icon == ACH_ICON_BOSS);
+    CHECK(a.defs[achievements_find(&a, "rock_breaker")].icon == ACH_ICON_COSMOS);
+    CHECK(a.defs[achievements_find(&a, "first_boss")].icon == ACH_ICON_SHIP);   /* named in the file */
     /* Every ship's unlock names a real achievement (a typo would lock it forever). */
     for (int s = 0; s < SHIP_COUNT; s++) {
         const char *id = ship_def((ShipType)s)->unlock_id;

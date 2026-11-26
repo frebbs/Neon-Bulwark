@@ -16,6 +16,7 @@
 #include "game/pickup.h"
 #include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
+#include "core/app.h"   /* app_music_for_world (M12) */
 
 static int g_failures = 0;
 
@@ -2601,6 +2602,122 @@ static void test_ships(void)
     CHECK(most >= 2 && most <= 2 * weapon_level(WEAPON_BASIC, 1)->max_shots);
 }
 
+/* M12 stage 2: the living space behind the game (visual only). */
+static void test_space(void)
+{
+    /* The warp hump between waves: cruising at the edges, a big peak in the middle. */
+    CHECK(space_warp_curve(0.0f) == 1.0f && space_warp_curve(2.0f) == 1.0f);
+    CHECK(space_warp_curve(0.7f) > 20.0f);
+    CHECK(space_warp_curve(1.3f) < space_warp_curve(0.7f) && space_warp_curve(1.3f) > 1.0f);
+
+    /* A game: the stars fly much faster during the wave intro's warp than
+     * in play, slower in a boss fight, and steadily fast in a bonus stage. */
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 61, DIFFICULTY_NORMAL);
+    float t0 = w.space.travel;
+    for (int t = 0; t < 54; t++) world_update(&w, &in, GAME_TICK_DT);   /* 0.9 s into the intro */
+    float warp_dist = w.space.travel - t0;
+    to_playing(&w, &in);
+    for (int t = 0; t < GAME_TICK_RATE * 2; t++) world_update(&w, &in, GAME_TICK_DT);   /* settle */
+    t0 = w.space.travel;
+    for (int t = 0; t < 54; t++) world_update(&w, &in, GAME_TICK_DT);
+    float cruise_dist = w.space.travel - t0;
+    CHECK(warp_dist > 5.0f * cruise_dist && cruise_dist > 0.0f);
+    CHECK(SDL_fabsf(w.space.speed - 1.0f) < 0.05f && w.space.mood == SPACE_PLAY);
+    while (w.wave < 4) world_cheat_skip_wave(&w);   /* the first boss */
+    for (int t = 0; t < GAME_TICK_RATE * 5; t++) world_update(&w, &in, GAME_TICK_DT);
+    CHECK(w.space.mood == SPACE_BOSS && w.space.speed < 0.7f);
+    CHECK(app_music_for_world(&w) == MUSIC_BOSS);
+    reach_bonus(&w, &in, 62);
+    for (int t = 0; t < GAME_TICK_RATE * 2; t++) world_update(&w, &in, GAME_TICK_DT);
+    CHECK(w.space.mood == SPACE_BONUS && w.space.speed > 5.0f);
+    CHECK(app_music_for_world(&w) == MUSIC_BONUS);   /* M12 stage 6: its own music */
+
+    /* Visual only: the same game with and without looking at space plays out
+     * the same (space has no random numbers of its own and the rules never
+     * read it), so two runs match exactly. */
+    static World a, b;
+    start_game(&a, 63, DIFFICULTY_NORMAL);
+    start_game(&b, 63, DIFFICULTY_NORMAL);
+    b.space.travel = 123456.0f;   /* a different view... */
+    for (int t = 0; t < GAME_TICK_RATE * 20; t++) {
+        bot_input(&in, (Uint64)t);
+        world_update(&a, &in, GAME_TICK_DT);
+        world_update(&b, &in, GAME_TICK_DT);
+    }
+    CHECK(a.score == b.score && a.lives == b.lives && a.formation.alive_count == b.formation.alive_count);   /* ...the same game */
+
+    /* M12 stage 3: the ship leans into turns and straightens out again, and
+     * its exhaust follows the warp. */
+    start_game(&w, 64, DIFFICULTY_NORMAL);
+    to_playing(&w, &in);
+    for (int t = 0; t < GAME_TICK_RATE / 2; t++) { fake_input(&in, false, 1.0f); world_update(&w, &in, GAME_TICK_DT); }
+    CHECK(w.player.bank > 0.8f);
+    for (int t = 0; t < GAME_TICK_RATE / 2; t++) { fake_input(&in, false, -1.0f); world_update(&w, &in, GAME_TICK_DT); }
+    CHECK(w.player.bank < -0.8f);
+    for (int t = 0; t < GAME_TICK_RATE; t++) { fake_input(&in, false, 0.0f); world_update(&w, &in, GAME_TICK_DT); }
+    CHECK(SDL_fabsf(w.player.bank) < 0.05f);
+    CHECK(w.player.thrust == w.space.speed);
+
+    /* M12 stage 4: a boss burns more as it weakens, on its hull, and the
+     * burning spots puff smoke (particles: visual only). */
+    start_game(&w, 65, DIFFICULTY_NORMAL);
+    while (w.wave < 4) world_cheat_skip_wave(&w);
+    for (int t = 0; t < GAME_TICK_RATE * 5 && w.boss.state != BOSS_FIGHTING; t++) world_update(&w, &in, GAME_TICK_DT);
+    Vec2 spots[4];
+    CHECK(w.boss.state == BOSS_FIGHTING && boss_damage_spots(&w.boss, spots) == 0);   /* healthy: no fire */
+    w.boss.hp = w.boss.max_hp * 7 / 10;
+    CHECK(boss_damage_spots(&w.boss, spots) == 1);
+    w.boss.phase = 3;
+    int n = boss_damage_spots(&w.boss, spots);
+    CHECK(n == 4);
+    Vec2 hull = boss_type_info(w.boss.type)->hull_size;
+    for (int k = 0; k < n; k++) {
+        CHECK(SDL_fabsf(spots[k].x - w.boss.pos.x) <= hull.x * 0.5f && SDL_fabsf(spots[k].y - w.boss.pos.y) <= hull.y * 0.5f);
+    }
+    int smoke = 0;
+    w.player.invuln_timer = 1e9f;
+    for (int t = 0; t < GAME_TICK_RATE; t++) {
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < PARTICLE_MAX; i++) smoke += (w.particles.items[i].alive && w.particles.items[i].kind == PARTICLE_SMOKE && w.particles.items[i].age < GAME_TICK_DT * 1.5f) ? 1 : 0;
+    }
+    CHECK(smoke >= 20);   /* ~11 puffs a second from each of 4 spots */
+
+    /* Planets come by sector: every two waves a new one (M12 feedback),
+     * set by the world from its wave number. */
+    CHECK(w.space.sector == SDL_max(w.wave - 1, 0) / 2);
+
+    /* The streamer is asked for the planet that's on screen, and the next;
+     * after a sector change, also the one still leaving. */
+    SpaceView v;
+    space_init(&v);
+    ArtId want[3];
+    CHECK(space_planets_wanted(&v, want) == 0);   /* no sector yet: no planet */
+    space_set_sector(&v, 0);
+    CHECK(space_planets_wanted(&v, want) == 2);
+    CHECK(want[0] >= ART_PLANET_GAS && want[0] <= ART_PLANET_VIOLET && want[1] != want[0]);
+    ArtId first = want[0];
+    v.travel = 500.0f;
+    space_set_sector(&v, 0);                       /* same sector: nothing changes */
+    CHECK(v.sector_start == 0.0f);
+    space_set_sector(&v, 1);
+    CHECK(v.prev_sector == 0 && v.sector_start > 0.0f);
+    CHECK(space_planets_wanted(&v, want) == 3 && want[0] == first && want[1] != first);
+    /* All seven planets turn up before any comes round again. */
+    bool seen[ART_PLANET_COUNT] = { false };
+    for (int k = 0; k < ART_PLANET_COUNT; k++) {
+        space_set_sector(&v, k);
+        space_planets_wanted(&v, want);
+        int cur = (v.prev_sector >= 0) ? 1 : 0;   /* the current one comes after the leaving one */
+        seen[want[cur] - ART_PLANET_GAS] = true;
+    }
+    for (int k = 0; k < ART_PLANET_COUNT; k++) CHECK(seen[k]);
+    SpaceView m1 = space_menu_view(10.0f), m2 = space_menu_view(20.0f);
+    CHECK(m2.travel > m1.travel && m1.mood == SPACE_CALM);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -2623,6 +2740,7 @@ int main(void)
     test_wave_events();
     test_phase_rules();
     test_ships();
+    test_space();
     test_campaign_balance();
     test_juice();
     test_difficulty();

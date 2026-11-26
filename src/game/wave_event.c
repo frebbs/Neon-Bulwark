@@ -137,13 +137,30 @@ int wave_event_update(WaveEvent *ev, float dt, float fall_speed, float ground_y,
     return entered;
 }
 
-void wave_event_draw(const WaveEvent *ev, Renderer *r, float alpha, bool soft)
+void wave_event_draw(const WaveEvent *ev, Renderer *r, const Art *art, float alpha, bool soft)
 {
+    const Texture *dot = art_dot(art);
     /* Meteors: a jagged rock outline, turning, with a short glowing tail. */
     for (int i = 0; i < METEOR_MAX; i++) {
         const Meteor *m = &ev->meteors[i];
         if (!m->alive) continue;
         Vec2 p = vec2_lerp(m->prev_pos, m->pos, alpha);
+        Vec2 tail = vec2_sub(p, vec2_scale(m->vel, 0.12f));
+        bool big = m->radius > 25.0f * WORLD_SCALE;
+        const Texture *tex = art_get(art, big ? ART_METEOR_BIG : ART_METEOR_SMALL);
+        if (tex != NULL) {
+            /* M12: the generated rock, turning, with a glowing tail of soft
+             * dots behind it (brighter near the rock). */
+            for (int k = 1; k <= 6 && dot != NULL; k++) {
+                float f = (float)k / 6.0f;
+                Vec2  q = vec2_lerp(p, tail, f);
+                float s = m->radius * 2.0f * (1.0f - 0.7f * f);
+                renderer_sprite(r, dot, q, s, s, 0.0f, (Color){ 1.4f, 0.6f, 0.2f, 0.35f * (1.0f - f) });
+            }
+            float size = m->radius * 2.7f;
+            renderer_sprite(r, tex, p, size, size, m->spin, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
+            continue;
+        }
         enum { N = 7 };
         static const float BUMPS[N] = { 1.0f, 0.8f, 1.05f, 0.85f, 1.0f, 0.75f, 0.95f };
         Vec2 pts[N];
@@ -152,7 +169,6 @@ void wave_event_draw(const WaveEvent *ev, Renderer *r, float alpha, bool soft)
             pts[k] = vec2(m->radius * BUMPS[k] * SDL_cosf(a), m->radius * BUMPS[k] * SDL_sinf(a));
         }
         neon_poly(r, pts, N, p, 2.5f, METEOR_COLOR);
-        Vec2 tail = vec2_sub(p, vec2_scale(m->vel, 0.12f));
         neon_line(r, p, tail, 3.0f, color_with_alpha(METEOR_COLOR, 0.5f));
     }
     /* The flare: a wide band of light sweeping down. */
@@ -160,7 +176,22 @@ void wave_event_draw(const WaveEvent *ev, Renderer *r, float alpha, bool soft)
         float y = ev->prev_flare_y + (ev->flare_y - ev->prev_flare_y) * alpha;
         Color c = FLARE_COLOR;
         c.a = soft ? 0.18f : 0.35f;
-        renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, y - FLARE_BAND * 0.5f), (float)GAME_WIDTH + 80.0f, FLARE_BAND, c);
+        if (dot != NULL) {
+            /* M12: a soft-edged band (the dot stretched across the screen,
+             * in overlapping pieces so the ends stay soft too), a hot core
+             * line, and heat shimmer: thin wavy lines rising off its front. */
+            for (int k = 0; k < 5; k++) {
+                float x = (float)GAME_WIDTH * ((float)k + 0.5f) / 5.0f;
+                renderer_sprite(r, dot, vec2(x, y - FLARE_BAND * 0.4f), (float)GAME_WIDTH * 0.45f, FLARE_BAND * 2.2f, 0.0f, c);
+            }
+            for (int k = 0; k < 9; k++) {
+                float x0 = 100.0f + (float)k * 215.0f, sway = 14.0f * SDL_sinf(ev->stage_time * 9.0f + (float)k * 1.7f);
+                neon_line(r, vec2(x0 + sway, y - 30.0f), vec2(x0 - sway, y - 90.0f), 1.5f,
+                          color_with_alpha(FLARE_COLOR, soft ? 0.12f : 0.25f));
+            }
+        } else {
+            renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, y - FLARE_BAND * 0.5f), (float)GAME_WIDTH + 80.0f, FLARE_BAND, c);
+        }
         neon_line(r, vec2(-40.0f, y), vec2((float)GAME_WIDTH + 40.0f, y), 4.0f, color_with_alpha(FLARE_COLOR, soft ? 0.5f : 0.9f));
     }
 }

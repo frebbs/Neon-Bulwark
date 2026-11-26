@@ -39,6 +39,7 @@ typedef enum StateId {
     STATE_HELP,           /* M10: how to play (from the title) */
     STATE_ACCESS,         /* M10: accessibility options (from settings) */
     STATE_DEMO,           /* M10: attract mode, a bot plays (from an idle title) */
+    STATE_LAUNCH,         /* M12: choose mode, difficulty and ship (from PLAY on the title) */
     STATE_COUNT
 } StateId;
 
@@ -69,6 +70,7 @@ extern const StateDef STATE_DEF_CONTROLS;
 extern const StateDef STATE_DEF_HELP;
 extern const StateDef STATE_DEF_ACCESS;
 extern const StateDef STATE_DEF_DEMO;
+extern const StateDef STATE_DEF_LAUNCH;
 
 /* Stack operations. They call the new top state's 'enter'. Call them from
  * a state's update and return straight after: the stack has changed.

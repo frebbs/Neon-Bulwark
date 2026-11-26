@@ -1443,8 +1443,59 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, V
     if (type == ENEMY_SHIELDED) draw_shield_ring(r, p, t, e->hp);
 }
 
+/* M12: the soft glows and flight trails under the enemies, all drawn in
+ * ONE pass before any sprite: they all use the soft dot texture, so they
+ * batch into a single draw run. (Interleaved with the sprites, every enemy
+ * switched texture twice and a big wave could hit the renderer's run limit.) */
+static void draw_enemy_glows(const Formation *f, Renderer *r, const Art *art, float alpha)
+{
+    const Texture *dot = art_dot(art);
+    if (dot == NULL) return;
+    for (int i = 0; i < FORMATION_CAPACITY; i++) {
+        const Enemy *e = &f->enemies[i];
+        if (!e->alive || formation_enemy_waiting(e)) continue;
+        float t = f->anim_time + (float)i * 0.37f;
+        Vec2  p;
+        if (e->state == ENEMY_IN_FORMATION) {
+            p = vec2_lerp(slot_at(f, e, true), slot_at(f, e, false), alpha);
+            p.y += 3.0f * SDL_sinf(t * 2.0f);
+        } else {
+            p = vec2_lerp(e->prev_pos, e->pos, alpha);
+        }
+        Color c = { 1.0f, 1.0f, 1.0f, 1.0f };
+        if (e->type == ENEMY_TELEPORTER && e->tele_to > 0) {
+            float fast = r->style.reduce_flashing ? 8.0f : 40.0f;
+            c.a = 0.35f + 0.65f * SDL_fabsf(SDL_sinf(t * fast));
+        }
+        renderer_set_scale(r, p, WORLD_SCALE);
+        /* M12: a soft neon glow under every enemy in its own colour,
+         * breathing slowly; and a short fading trail behind any that are
+         * flying (diving, flying in, returning, bonus flyers, Splitlings). */
+        {
+            Color base = ENEMY_COLORS[e->type];
+            float breathe = 0.10f + 0.04f * SDL_sinf(t * 1.7f);
+            float glow_size = (e->type == ENEMY_ELITE ? 190.0f : 110.0f);
+            renderer_sprite(r, dot, p, glow_size, glow_size * 0.8f, 0.0f, color_with_alpha(base, breathe * c.a));
+            bool flying = e->state != ENEMY_IN_FORMATION;
+            float speed = vec2_length(e->vel);
+            if (flying && speed > 40.0f) {
+                Vec2 back = vec2_scale(e->vel, -1.0f / speed);   /* a unit vector pointing back along the path */
+                for (int k = 1; k <= 6; k++) {
+                    float frac = (float)k / 6.0f;
+                    Vec2  q = vec2_add(p, vec2_scale(back, (12.0f + SDL_min(speed, 900.0f) * 0.045f) * (float)k));
+                    float sz = 22.0f * (1.0f - frac * 0.7f);
+                    renderer_sprite(r, dot, q, sz, sz, 0.0f, color_with_alpha(base, 0.35f * (1.0f - frac) * c.a));
+                }
+            }
+        }
+
+        renderer_reset_scale(r);
+    }
+}
+
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha)
 {
+    draw_enemy_glows(f, r, art, alpha);
 
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &f->enemies[i];

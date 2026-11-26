@@ -169,7 +169,7 @@ static void help_draw(App *app, float alpha)
     (void)alpha;
     Renderer *r = &app->renderer;
     const float cx = (float)GAME_WIDTH * 0.5f;
-    world_draw_backdrop(r, &app->art, app->ui_ticks);
+    world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
     const HelpPage *page = &PAGES[app->help_page];
     font_draw_text(r, page->title, vec2(cx, 120.0f), 60.0f, FONT_ALIGN_CENTER, HEADING);
 

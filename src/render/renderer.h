@@ -64,12 +64,14 @@ typedef struct Vertex {
 enum { RENDERER_MAX_VERTICES = 65536 };
 
 /* Maximum texture changes per frame (see "draw runs" above). */
-enum { RENDERER_MAX_RUNS = 256 };
+enum { RENDERER_MAX_RUNS = 1024 };   /* M12: up from 256 (glows and soft particles add texture switches); 16 KB */
 
 /* A stretch of the vertex batch that uses one texture: one draw call. */
 typedef struct DrawRun {
     SDL_GPUTexture *texture;   /* BORROWED: owned by whoever loaded it */
     Uint32          first;     /* index of its first vertex */
+    bool            flow;      /* M12: drawn with the flow shader (the nebula), not the shape one */
+    float           params[4]; /* M12: its uniforms (time, drift, breathe, unused) */
 } DrawRun;
 
 /* Drawing options for accessibility. All false = the normal look, which is
@@ -88,6 +90,7 @@ typedef struct Renderer {
 
     /* OWNED GPU objects: the renderer creates these and must release them. */
     SDL_GPUGraphicsPipeline *pipeline;        /* shaders + how to draw       */
+    SDL_GPUGraphicsPipeline *flow_pipeline;   /* M12: the same, with flow.frag (the nebula in flux); NULL = fall back to 'pipeline' */
     SDL_GPUBuffer           *vertex_buffer;   /* GPU memory the draw reads   */
     SDL_GPUTransferBuffer   *transfer_buffer; /* CPU-writable staging memory */
     SDL_GPUSampler          *sampler;         /* how textures are filtered    */
@@ -119,6 +122,7 @@ typedef struct Renderer {
      * the final pass scale it up to the window (cheaper on big screens);
      * false = draw at the window's full resolution (sharpest, up to 4K). */
     bool                  cap_1080;
+    Uint32                scene_width;   /* M12: pixels across the last frame's scene (> 1920: 4K art pays off) */
 } Renderer;
 
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
@@ -158,5 +162,12 @@ void renderer_line(Renderer *r, Vec2 a, Vec2 b, float thickness, Color color);
  * is down). Each texel is multiplied by 'tint', which may be HDR (> 1) to
  * make a sprite glow, or have a < 1 to fade it out. Does nothing if 'tex'
  * isn't loaded, so callers should check and draw a fallback. */
+/* M12: like renderer_sprite (no rotation), but drawn through the flow
+ * shader: the image's content drifts and curls by up to 'drift' texture
+ * units and its patches brighten/dim by 'breathe', evolving with 'time'
+ * (seconds). Used for the nebula. Each call is its own draw run. */
+void renderer_flow_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,
+                          Color tint, float time, float drift, float breathe);
+
 void renderer_sprite(Renderer *r, const Texture *tex, Vec2 center, float w, float h,
                      float angle, Color tint);

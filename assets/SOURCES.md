@@ -124,6 +124,68 @@ chroma moved half way to the reference's saturation, float Lanczos resize to 192
 | `bg_09.png` | `bg_crimson_s` | 3442936027393412110 | wide view of deep space, faint swirling wispy nebula clouds spread across the frame, no milky way, no galaxy band, in dark crimson and deep magenta, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
 | `bg_10.png` | `bg_plum_v` | 7988909816966141785 | wide view of deep space, faint glowing veils of nebula gas with soft curling filaments, no milky way, no galaxy band, in dark plum purple and deep indigo, scattered tiny dim stars, mostly black, very dark, low contrast, nothing else, no planets, no objects, no text |
 
+**4K versions (M12 stage 1):** each background was rebuilt from its original 1280x720 generation (the keys above;
+`nebula.png` from `nebula_c`): `tools/upscale.py <generated.png> <master.png> --model ~/ai/ComfyUI/models/upscale_models/4xNomosWebPhoto_RealPLKSR.pth`
+(4x to 5120x2880, 16-bit; RealPLKSR by Philip Hofmann, CC BY 4.0, see THIRD-PARTY-NOTICES.md; Real-ESRGAN x4 was
+tried first and left a plastic, painted texture in the dark areas), then `tools/process_background.py <master.png> <out> --ref <the old 1080p nebula.png>`
+twice: `--size 3840x2160` -> `assets/backgrounds/4k/<name>.png`, converted to JPEG (`magick <png> -quality 95 -sampling-factor 4:4:4 <name>.jpg`;
+~1 MB instead of ~9 MB, no visible difference at game brightness), and `--size 1920x1080` -> `assets/backgrounds/<name>.png`
+(the 1080p files were replaced too: from the 4x master they're sharper than the old ones stretched up from 720p;
+mean brightness unchanged within 1 %).
+
+## 4K pass (M12 stage 7)
+
+Measured first: at 4K the in-game sprites are drawn at ~120-140 px, smaller than their 256 px files, and a Ray processed
+at 512 px looks identical at that size to the 256 px one (shrunk the same way), so the sprites were NOT all redone.
+Only sprites drawn bigger than their files were: the three ships (the title preview draws them ~280 px at 4K), now
+`tools/process_sprite.py <original> assets/sprites/<ship|strider|juggernaut>.png --size 512` from the same originals
+(`ship_c`, `ship_strider_a`, `ship_juggernaut_b`). Bosses (1024 px), planets (1536 px at 4K) and backgrounds (4K) were
+already big enough.
+
+## Meteors and achievement icons (M12 stage 5, `assets/sprites/`)
+
+Same project and style prefix as the sprites (`neon_invaders`). Meteors use the sprite suffix (", seen from directly
+above, centred, single object filling the middle of the frame, plain pure black background, nothing else in the image,
+no text"); icons end with ", a simple bold emblem icon, centred, single object filling the middle of the frame, plain
+pure black background, nothing else in the image, no text". Candidates in git-ignored `review/m12-art/`. Processed with `tools/process_sprite.py` as the other sprites.
+
+| File | Key | Seed | Subject |
+|---|---|---|---|
+| `meteor_big.png` | `meteor_b` | 1597653966515831588 | a jagged lumpy asteroid rock with a glowing molten crack across it, hot orange and amber neon outlines |
+| `meteor_small.png` | `meteor_c` | 4391905938099796170 | a jagged lumpy asteroid rock with a glowing molten crack across it, hot orange and amber neon outlines |
+| `icon_kill.png` | `icon_kill_b` | 7225678976698763698 | a targeting crosshair reticle with four corner brackets, hot red neon outlines |
+| `icon_wave.png` | `icon_wave_a` | 1519457324426129935 | three stacked chevrons pointing upward like rising waves, cyan neon outlines |
+| `icon_skill.png` | `icon_skill_a` | 8257954699940868412 | a five pointed star inside a thin circle, bright gold neon outlines |
+| `icon_score.png` | `icon_score_a` | 906480491099841318 | a trophy cup with two handles, bright gold and amber neon outlines |
+| `icon_hard.png` | `icon_hard_a` | 2357122004176169508 | a lightning bolt inside a heraldic shield, hot orange neon outlines |
+| `icon_boss.png` | `icon_boss_a` | 5645682472877659789 | a crowned alien battle fortress seen from above, violet neon outlines |
+| `icon_power.png` | `icon_power_a` | 7544574417169656498 | a power capsule pill shape with a lightning bolt on it, lime green neon outlines |
+| `icon_bonus.png` | `icon_bonus_a` | 6862559982801465636 | a faceted diamond gem with small sparkles around it, magenta pink neon outlines |
+| `icon_cosmos.png` | `icon_cosmos_a` | 7625359667826351822 | a ringed planet with a small comet passing it, sky blue neon outlines |
+| `icon_ship.png` | `icon_ship_a` | 6954475700077587238 | a sleek arrowhead starfighter pointing straight up, cyan neon outlines |
+
+## Planets and moons (M12 stage 2, `assets/space/`)
+
+Z-Image-Turbo, artkit project `neon_invaders_bg` (style prefix "astrophotography style deep space image, dark, subtle"),
+1024x1024: `/usr/bin/python3 ~/ai/artkit.py gen neon_invaders_bg <key> --prompt "<subject>, a single complete planet fully
+visible in the centre of the frame with space around it, lit from the upper left so one side is in shadow, isolated on a
+pure black background, no stars, no other objects, nothing else, no text" --size 1024x1024`. Two keys each (`_a/_b`),
+compared in git-ignored `review/m12-planets/`.
+
+| File | Key | Subject |
+|---|---|---|
+| `gas.png` | `planet_gas_b` | a distant banded gas giant planet with soft swirling storm bands in warm amber, cream and rust |
+| `ice.png` | `planet_ice_b` | a distant icy moon with a cracked frozen pale blue and white surface |
+| `moon.png` | `planet_moon_b` | a small distant grey moon covered in craters |
+| `ocean.png` | `planet_ocean_b` | a distant deep blue ocean planet with swirling white cloud bands and a thin blue atmosphere glow |
+| `red.png` | `planet_red_a` | a distant rusty red desert planet with faint canyons and a thin glowing atmosphere rim |
+| `ringed.png` | `planet_ringed_a` | a distant pale teal ice giant planet with wide thin bright rings, tilted |
+| `violet.png` | `planet_violet_b` | a distant exotic violet and magenta storm planet with glowing swirling cloud bands |
+
+(Seeds: `~/projects/neon_invaders_bg/out/<key>_<seed>.png`, derived from the key as always.)
+Processing: `tools/upscale.py <gen.png> <x4.png> --model .../4xNomosWebPhoto_RealPLKSR.pth`, then
+`tools/cutout.py <gen.png> assets/space/<name>.png assets/space/4k/<name>.png --master <x4.png>` (768 / 1536 px squares).
+
 ## Power-up icons and the carrier (M9 stage 5, `assets/sprites/pu_*.png`, `carrier.png`)
 
 Z-Image-Turbo via `/usr/bin/python3 ~/ai/artkit.py gen neon_invaders <key> --prompt "<prompt>"` (artkit project
@@ -180,6 +242,18 @@ style but sounded too happy, so those loops were dropped. Current tags ("dark" r
 **Processing:** `~/ai/ComfyUI/.venv/bin/python -I tools/make_loop.py <flac> assets/music/dark_<bpm>.ogg --bpm <bpm> --start-bar 8 --bars 16`
 (bars 8-24, 1-beat equal-power crossfade of the following beat into the loop start,
 peak normalised to -3 dBFS, Vorbis q5). Source FLACs: `~/ai/ComfyUI/output/audio/neon_<name>_00001.flac`.
+
+### Bonus-stage music (M12 stage 6): `bonus_144.ogg` (+ `bonus_144_calm.ogg`)
+
+Same model and settings, `tools/gen_music.py bonus144_<seed> --bpm 144 --bars 32 --seed <seed> --key "A minor" --tags "<tags>"`, seeds 31/32/33, tags:
+
+> driving euphoric retro video game music with a modern twist: chiptune 8-bit square wave lead melody and fast minor-key arpeggios over modern dark synthwave production, warp speed bonus round, exhilarating and bright but still mysterious, driving punchy electronic drums, deep pulsing sidechained bass, shimmering analog synth pads, arcade space shooter soundtrack, instrumental, seamless loop
+
+Looped like the others (`make_loop.py ... --bpm 144 --start-bar 8 --bars 16`, 26.7 s); calm layer with
+`tools/make_stems.py` (stems within 2.4 % RMS; the vocal stem is at -42.7 dB: instrumental). **Provisional pick: seed 32**
+(chosen by measurement, not by ear: the steadiest spectrogram, loudness -13.3 LUFS next to the game
+tracks' -13.0/-13.2; seed 31 has a breakdown mid-loop, 33 builds up halfway, which would jar every 27 s). All three loops
+are in git-ignored `review/m12-music/` to judge by ear.
 
 ### Calm layers (M10 adaptive music): `dark_120_calm.ogg`, `dark_128_calm.ogg`, `dark_136_calm.ogg`
 

@@ -23,6 +23,7 @@ void player_init(Player *p, ShipType ship)
 {
     memset(p, 0, sizeof *p);
     p->ship     = ship;
+    p->thrust   = 1.0f;
     p->pos      = vec2((float)GAME_WIDTH * 0.5f, PLAYER_Y);
     p->prev_pos = p->pos;
     p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
@@ -96,6 +97,9 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
 {
     p->prev_pos   = p->pos;
     p->anim_time += dt;
+    /* M12: lean into the turn, easing in and out (exponential smoothing). */
+    p->prev_bank = p->bank;
+    p->bank += (clampf(input->move_x, -1.0f, 1.0f) - p->bank) * (1.0f - SDL_expf(-10.0f * dt));
     if (p->invuln_timer > 0.0f) {
         p->invuln_timer -= dt;
     }
@@ -211,6 +215,26 @@ static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
     }
 }
 
+/* M12: the engine's glow and exhaust plume. A hot core at the nozzle and a
+ * soft plume streaming back (down the screen); it flickers, and grows long
+ * and bright when the ship warps between waves ('thrust'), so the jump is
+ * felt on the ship too. Drawn with the soft dot (nothing without it). */
+static void draw_exhaust(const Player *p, Renderer *r, const Art *art, Vec2 o)
+{
+    const Texture *dot = art_dot(art);
+    if (dot == NULL) return;
+    float t      = p->anim_time;
+    float boost  = SDL_min(SDL_max(p->thrust - 1.0f, 0.0f) / 23.0f, 1.0f);   /* 0 cruising .. 1 full warp */
+    float length = 26.0f + 10.0f * SDL_sinf(t * 31.0f) + 160.0f * boost;
+    Vec2  nozzle = vec2(o.x, o.y + 30.0f);
+    /* The plume: one long stretched dot, centred half its length behind the nozzle. */
+    renderer_sprite(r, dot, vec2(nozzle.x, nozzle.y + length * 0.45f), 18.0f + 6.0f * boost, length,
+                    0.0f, (Color){ 1.0f, 0.45f + 0.3f * boost, 0.15f + 0.6f * boost, 0.55f });
+    /* The hot core, pulsing fast. */
+    float core = 16.0f + 3.0f * SDL_sinf(t * 47.0f);
+    renderer_sprite(r, dot, nozzle, core, core, 0.0f, (Color){ 1.8f, 1.2f, 0.6f, 0.9f });
+}
+
 void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
 {
     /* Draw BETWEEN the last two ticks' positions, so movement looks smooth
@@ -239,6 +263,8 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     float flicker = 14.0f + 6.0f * SDL_sinf(p->anim_time * 40.0f);
     const Color flame = { 1.0f, 0.45f, 0.1f, 0.9f };
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
+    draw_exhaust(p, r, art, o);
+    float bank = p->prev_bank + (p->bank - p->prev_bank) * alpha;
 
     /* The generated sprite, if loaded, replaces the vector hull. The
      * flame above stays procedural: it must never be still. */
@@ -246,7 +272,10 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     if (tex != NULL) {
         Vec2 size = ship_sprite_size(tex, p->ship, 1.0f);
         Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
-        renderer_sprite(r, tex, o, size.x, size.y, 0.0f, tint);
+        /* M12: banking. Seen from above a ship rolling into a turn gets
+         * narrower (its wings tip up) and yaws a little towards the turn. */
+        float roll = 1.0f - 0.16f * SDL_fabsf(bank);
+        renderer_sprite(r, tex, o, size.x * roll, size.y, bank * 0.12f, tint);
         renderer_reset_scale(r);
         return;
     }

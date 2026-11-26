@@ -26,6 +26,7 @@
 #include "core/math.h"
 #include "core/rng.h"
 #include "render/renderer.h"
+#include "game/art.h"
 
 typedef enum WaveEventType {
     WEVENT_NONE,
@@ -98,5 +99,6 @@ bool wave_event_active(const WaveEvent *ev, WaveEventType type);
 int  wave_event_meteor_count(const WaveEvent *ev);
 
 /* Draws the meteors and the flare band ('alpha' interpolates). The banner
- * is the HUD's job. 'soft' = reduce flashing: the flare is a gentle glow. */
-void wave_event_draw(const WaveEvent *ev, Renderer *r, float alpha, bool soft);
+ * is the HUD's job. 'soft' = reduce flashing: the flare is a gentle glow.
+ * 'art' (M12) gives the meteor sprites and the soft dot; NULL: outlines. */
+void wave_event_draw(const WaveEvent *ev, Renderer *r, const Art *art, float alpha, bool soft);

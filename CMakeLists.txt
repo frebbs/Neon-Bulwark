@@ -69,6 +69,7 @@ add_library(neon_core STATIC
         src/game/wavegen.c
         src/game/wave_event.c
         src/game/ship.c
+        src/game/space.c
         src/game/weapon.c
         src/game/pickup.c
         src/game/storage.c
@@ -84,6 +85,7 @@ add_library(neon_core STATIC
         src/ui/toast.c
         src/states/state.c
         src/states/title.c
+        src/states/launch.c
         src/states/play.c
         src/states/pause.c
         src/states/settings.c
@@ -159,6 +161,7 @@ find_program(GLSLC glslc REQUIRED)
 set(NEON_SHADERS
         assets/shaders/shape.vert
         assets/shaders/shape.frag
+        assets/shaders/flow.frag
         assets/shaders/fullscreen.vert
         assets/shaders/bloom_down.frag
         assets/shaders/bloom_up.frag
@@ -189,7 +192,7 @@ add_dependencies(neon_bulwark neon_shaders)
 # shaders), so copy them into the build folder. copy_directory_if_different
 # only copies files that changed, and the target runs on every build, so a
 # replaced PNG shows up after the next build.
-set(NEON_ASSET_DIRS sprites backgrounds music)
+set(NEON_ASSET_DIRS sprites backgrounds music space)   # space: M12 planets
 set(NEON_ASSET_COPY_COMMANDS "")
 foreach(dir ${NEON_ASSET_DIRS})
     list(APPEND NEON_ASSET_COPY_COMMANDS
@@ -209,6 +212,7 @@ add_dependencies(neon_bulwark neon_assets)
 add_dependencies(test_audio neon_assets)   # the audio test loads the music files
 add_dependencies(test_achievements neon_assets)   # checks the real data/achievements.txt
 add_dependencies(test_world neon_assets)          # plays the real data/waves/classic.txt
+add_dependencies(test_systems neon_assets)        # M12: checks the background and planet files
 
 # --- Warnings: treat the compiler as a teacher -------------------------------
 # These flags make the compiler point out suspicious code: unused variables,

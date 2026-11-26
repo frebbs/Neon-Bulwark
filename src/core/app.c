@@ -41,12 +41,14 @@ static const char *const APP_MUSIC_CALM_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120_calm.ogg",
     [MUSIC_GAME] = "assets/music/dark_128_calm.ogg",
     [MUSIC_BOSS] = "assets/music/dark_136_calm.ogg",
+    [MUSIC_BONUS] = "assets/music/bonus_144_calm.ogg",
 };
 
 static const char *const APP_MUSIC_PATHS[MUSIC_COUNT] = {
     [MUSIC_MENU] = "assets/music/dark_120.ogg",
     [MUSIC_GAME] = "assets/music/dark_128.ogg",
     [MUSIC_BOSS] = "assets/music/dark_136.ogg",
+    [MUSIC_BONUS] = "assets/music/bonus_144.ogg",
 };
 
 /* Which monitor to open on. Normally 0 ("let the desktop decide", which on
@@ -376,8 +378,41 @@ static void app_update(App *app, float dt)
 /* Draws one frame. 'draw_ms' gets the time spent building the vertex batch,
  * 'submit_ms' the time in renderer_end_frame (upload, waiting for a
  * swapchain image, recording the GPU passes): the benchmark reports both. */
+/* M12: tells the background streamer what this frame needs. In a game (the
+ * play or demo state at the bottom of the stack: pause and settings sit on
+ * top of it) that's this wave's background, then the NEXT wave's (loaded
+ * early, so it's ready when the wave changes), the last one (still fading
+ * out during the intro) and the menus' nebula; otherwise just the nebula.
+ * 4K files are used once the scene is drawn bigger than 1920 pixels. */
+static void stream_backgrounds(App *app)
+{
+    ArtId want[12];   /* 3 backgrounds + nebula + up to 3 game planets + up to 3 menu planets */
+    int   count = 0;
+    StateId bottom = app->states.count > 0 ? app->states.items[0] : STATE_COUNT;
+    bool in_game = (bottom == STATE_PLAY || bottom == STATE_DEMO);
+    if (in_game) {
+        int wave = SDL_max(app->world.wave, 1);
+        want[count++] = art_background(wave);
+        want[count++] = art_background(wave + 1);
+        if (wave > 1) want[count++] = art_background(wave - 1);
+    }
+    want[count++] = ART_NEBULA;   /* the menus' backdrop: kept so leaving a game never shows a blank sky */
+    /* M12: the planet drifting past now, and the next one. */
+    SpaceView menu = space_menu_view((float)app->ui_ticks * GAME_TICK_DT);
+    if (in_game) count += space_planets_wanted(&app->world.space, &want[count]);
+    /* The menus' planets: on the title, and also over a game when a menu
+     * with the backdrop is on top (settings opened from the pause menu). */
+    StateId top = state_top(&app->states);
+    if (!in_game || (top != STATE_PLAY && top != STATE_PAUSE && top != STATE_DEMO)) {
+        count += space_planets_wanted(&menu, &want[count]);
+    }
+    bool hires = app->renderer.scene_width > (Uint32)GAME_WIDTH;
+    art_stream(&app->art, app->gpu, want, count, hires);
+}
+
 static void app_render(App *app, float alpha, double *draw_ms, double *submit_ms)
 {
+    stream_backgrounds(app);
     Uint64 t0 = SDL_GetTicksNS();
     if (!renderer_begin_frame(&app->renderer)) {
         return;
@@ -460,6 +495,12 @@ static Uint64 daily_seed(void)
         return wavegen_daily_seed(2026, 1, 1);
     }
     return wavegen_daily_seed(dt.year, dt.month, dt.day);
+}
+
+MusicId app_music_for_world(const World *w)
+{
+    if (w->phase == PHASE_BONUS || w->phase == PHASE_BONUS_RESULT) return MUSIC_BONUS;
+    return boss_active(&w->boss) ? MUSIC_BOSS : MUSIC_GAME;
 }
 
 bool app_ship_unlocked(const App *app, ShipType ship)

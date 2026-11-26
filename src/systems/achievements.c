@@ -81,6 +81,7 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         fresh->count     = 1;
         fresh->scope     = ACH_SCOPE_LIFETIME;
         fresh->max_lives = -1;
+        fresh->icon      = -1;   /* M12: picked by default_icon unless the file names one */
     }
     AchievementDef *d = &a->defs[i];   /* a pointer INTO the array: changes go to the array */
 
@@ -126,8 +127,37 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         d->need_flawless = (SDL_strcmp(value, "1") == 0);
     } else if (SDL_strcmp(key, "perfect") == 0) {
         d->need_perfect = (SDL_strcmp(value, "1") == 0);
+    } else if (SDL_strcmp(key, "icon") == 0) {
+        static const char *const ICON_KEYS[ACH_ICON_COUNT] = {
+            "kill", "wave", "skill", "score", "hard", "boss", "power", "bonus", "cosmos", "ship",
+        };
+        d->icon = -1;
+        for (int k = 0; k < ACH_ICON_COUNT; k++) {
+            if (SDL_strcmp(value, ICON_KEYS[k]) == 0) d->icon = k;
+        }
+        if (d->icon < 0) SDL_Log("Achievement '%s': unknown icon '%s'", d->id, value);
     } else {
         SDL_Log("Achievement '%s': unknown key '%s'", d->id, key);
+    }
+}
+
+/* M12: the icon an achievement gets when the file doesn't name one: from
+ * what it counts, with the "how" filters (no life lost, no shot missed, a
+ * hard difficulty) winning over the plain event. */
+static int default_icon(const AchievementDef *d)
+{
+    if (d->need_flawless || d->need_perfect || d->max_lives >= 0) return ACH_ICON_SKILL;
+    if (d->min_difficulty > 1) return ACH_ICON_HARD;
+    switch (d->event) {
+    case EVT_ENEMY_KILLED: case EVT_SHOT_CLASH: case EVT_BOMB_SHOT:            return ACH_ICON_KILL;
+    case EVT_WAVE_CLEARED: case EVT_GAME_OVER: case EVT_GAME_STARTED:          return ACH_ICON_WAVE;
+    case EVT_SCORE_CHANGED:                                                    return ACH_ICON_SCORE;
+    case EVT_BOSS_DEFEATED:                                                    return ACH_ICON_BOSS;
+    case EVT_POWERUP_COLLECTED: case EVT_SPECIAL_USED: case EVT_SHIELD_BROKEN:
+    case EVT_UPGRADE_CHOSEN:                                                   return ACH_ICON_POWER;
+    case EVT_METEOR_DESTROYED: case EVT_WAVE_EVENT_ENDED:
+    case EVT_WAVE_EVENT_STARTED:                                               return ACH_ICON_COSMOS;
+    default:                                                                   return ACH_ICON_BONUS;
     }
 }
 
@@ -148,6 +178,7 @@ int achievements_parse_defs(Achievements *a, const char *text)
         if (keep != i) {
             a->defs[keep] = a->defs[i];   /* struct assignment copies every field */
         }
+        if (a->defs[keep].icon < 0) a->defs[keep].icon = default_icon(&a->defs[keep]);
         keep++;
     }
     a->count = keep;

@@ -91,11 +91,18 @@ void particles_update(ParticleSystem *ps, float dt)
  * Drawing
  * --------------------------------------------------------------------------- */
 
-void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
+void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha, const Texture *dot)
 {
+    /* Two passes (M12): first everything drawn with the soft dot (embers,
+     * smoke, flashes), then the plain shapes (sparks, shards, rings, dots).
+     * In pool order they alternate, and each switch between "textured" and
+     * "plain" starts a new draw run; grouped, they make just two. */
+    for (int pass = 0; pass < 2; pass++)
     for (int i = 0; i < PARTICLE_MAX; i++) {
         const Particle *p = &ps->items[i];
         if (!p->alive) continue;
+        bool soft = dot != NULL && (p->kind == PARTICLE_EMBER || p->kind == PARTICLE_SMOKE || p->kind == PARTICLE_FLASH);
+        if (soft != (pass == 0)) continue;
 
         Vec2  pos  = vec2_lerp(p->prev_pos, p->pos, alpha);
         /* Sizes (and ring radii) at WORLD_SCALE; where it flies is unchanged. */
@@ -125,6 +132,26 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
             renderer_line(r, vec2_sub(pos, half), vec2_add(pos, half), p->size, c);
             break;
         }
+        case PARTICLE_EMBER: {
+            /* A hot dot that flickers (two sines per ember, from its slot)
+             * and shrinks as it cools. */
+            float flick = 0.75f + 0.25f * SDL_sinf(p->age * 37.0f + (float)i);
+            float s = p->size * (1.0f - 0.5f * t);
+            Color e = color_scale(c, flick);
+            if (dot != NULL) renderer_sprite(r, dot, pos, s, s, 0.0f, e);
+            else             renderer_rect(r, pos, s * 0.4f, s * 0.4f, e);
+            break;
+        }
+        case PARTICLE_SMOKE: {
+            /* A soft puff growing to twice its size, thinning as it goes;
+             * its alpha rises quickly first (it billows out) then fades. */
+            if (dot == NULL) break;
+            float s = p->size * (1.0f + 1.2f * t);
+            Color sm = p->color;
+            sm.a *= SDL_min(t * 6.0f, 1.0f) * fade;
+            renderer_sprite(r, dot, pos, s, s, p->angle, sm);
+            break;
+        }
         case PARTICLE_FLASH: {
             /* A round glow that swells a little as it fades. It used to be a
              * square DOT, which showed as a hard white box, worst during the
@@ -136,7 +163,8 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
                 radius *= 0.7f;
                 c = color_scale(c, 0.3f);
             }
-            renderer_glow(r, pos, radius, c);
+            if (dot != NULL) renderer_sprite(r, dot, pos, radius * 2.6f, radius * 2.6f, 0.0f, c);   /* M12: softer, and 6 vertices instead of 72 */
+            else             renderer_glow(r, pos, radius, c);
             break;
         }
         case PARTICLE_RING: {
@@ -237,12 +265,52 @@ static void spawn_shards(ParticleSystem *ps, Vec2 pos, Color color, int count,
     }
 }
 
+/* M12: glowing embers thrown out slowly, floating and cooling. */
+static void spawn_embers(ParticleSystem *ps, Vec2 pos, Color color, int count, float speed_max, float life_max)
+{
+    for (int i = 0; i < count; i++) {
+        Particle *p = particle_spawn(ps, PARTICLE_EMBER, pos);
+        if (p == NULL) return;
+        p->vel     = vec2_scale(random_dir(&ps->rng), rng_float_range(&ps->rng, 30.0f, speed_max));
+        p->color   = color_scale(whiten(color, 0.3f), 2.2f);
+        p->size    = rng_float_range(&ps->rng, 7.0f, 14.0f);
+        p->life    = rng_float_range(&ps->rng, life_max * 0.5f, life_max);
+        p->drag    = 1.6f;
+        p->gravity = -12.0f;   /* hot: they rise a little */
+    }
+}
+
+/* M12: smoke puffs: dark, tinted a little by the blast's colour, drifting up. */
+static void spawn_smoke(ParticleSystem *ps, Vec2 pos, Color color, int count, float size, float life)
+{
+    for (int i = 0; i < count; i++) {
+        Vec2 at = vec2_add(pos, vec2_scale(random_dir(&ps->rng), rng_float_range(&ps->rng, 0.0f, size * 0.3f)));
+        Particle *p = particle_spawn(ps, PARTICLE_SMOKE, at);
+        if (p == NULL) return;
+        p->vel   = vec2(rng_float_range(&ps->rng, -25.0f, 25.0f), rng_float_range(&ps->rng, -45.0f, -10.0f));
+        p->color = (Color){ 0.10f + 0.10f * color.r, 0.09f + 0.10f * color.g, 0.12f + 0.10f * color.b, 0.55f };
+        p->size  = size * rng_float_range(&ps->rng, 0.7f, 1.2f);
+        p->life  = life * rng_float_range(&ps->rng, 0.7f, 1.2f);
+        p->angle = rng_float_range(&ps->rng, 0.0f, 6.28f);
+        p->drag  = 0.8f;
+    }
+}
+
+void particles_damage_puff(ParticleSystem *ps, Vec2 pos)
+{
+    const Color fire = { 1.0f, 0.5f, 0.15f, 1.0f };
+    spawn_smoke(ps, pos, fire, 1, 46.0f, 1.4f);
+    if (rng_float01(&ps->rng) < 0.35f) spawn_embers(ps, pos, fire, 2, 90.0f, 0.9f);
+}
+
 void particles_explosion(ParticleSystem *ps, Vec2 pos, Color color)
 {
     spawn_flash(ps, pos, color, 44.0f, 0.08f);
     spawn_ring(ps, pos, color, 12.0f, 80.0f, 0.35f);
     spawn_sparks(ps, pos, color, 22, 200.0f, 750.0f, 0.25f, 0.65f);
     spawn_shards(ps, pos, color, 6, 260.0f, 10.0f, 20.0f, 0.9f);
+    spawn_embers(ps, pos, color, 8, 160.0f, 0.9f);    /* M12: glowing bits that linger... */
+    spawn_smoke(ps, pos, color, 3, 60.0f, 1.0f);      /* ...and a puff of smoke */
 }
 
 void particles_player_explosion(ParticleSystem *ps, Vec2 pos)
@@ -255,6 +323,9 @@ void particles_player_explosion(ParticleSystem *ps, Vec2 pos)
     spawn_sparks(ps, pos, cyan, 70, 250.0f, 1100.0f, 0.5f, 1.3f);
     spawn_sparks(ps, pos, magenta, 25, 150.0f, 600.0f, 0.4f, 1.0f);
     spawn_shards(ps, pos, cyan, 16, 420.0f, 16.0f, 36.0f, 1.5f);
+    spawn_embers(ps, pos, cyan, 22, 260.0f, 1.6f);     /* M12 */
+    spawn_embers(ps, pos, magenta, 10, 200.0f, 1.3f);
+    spawn_smoke(ps, pos, cyan, 8, 110.0f, 1.8f);
 }
 
 void particles_muzzle_flash(ParticleSystem *ps, Vec2 pos, Color color)

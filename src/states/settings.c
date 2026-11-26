@@ -117,7 +117,7 @@ static void settings_draw(App *app, float alpha)
 
     /* A full screen of its own (not an overlay): the bright neon of the
      * title or game would shine through any dimming. */
-    world_draw_backdrop(r, &app->art, app->ui_ticks);
+    world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
 
     font_draw_text(r, "SETTINGS", vec2(cx, 130.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
     const MenuItemView items[ITEM_COUNT] = {

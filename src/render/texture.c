@@ -134,7 +134,7 @@ static bool upload(Texture *out, SDL_GPUDevice *gpu, int width, int height,
     return true;
 }
 
-bool texture_load(Texture *out, SDL_GPUDevice *gpu, const char *path)
+bool texture_decode(TexturePixels *out, const char *path)
 {
     memset(out, 0, sizeof *out);
 
@@ -155,7 +155,7 @@ bool texture_load(Texture *out, SDL_GPUDevice *gpu, const char *path)
 
     /* Decode. The last argument (4) asks for 4 channels (RGBA) whatever the
      * file has. stb_image allocates the pixel array; we own it until
-     * stbi_image_free. */
+     * stbi_image_free (texture_pixels_free). */
     int width = 0, height = 0, channels_in_file = 0;
     Uint8 *pixels = stbi_load_from_memory(file_data, (int)file_size,
                                           &width, &height, &channels_in_file, 4);
@@ -176,11 +176,37 @@ bool texture_load(Texture *out, SDL_GPUDevice *gpu, const char *path)
         px[1] = (Uint8)((px[1] * a + 127) / 255);
         px[2] = (Uint8)((px[2] * a + 127) / 255);
     }
+    out->pixels = pixels;
+    out->width  = width;
+    out->height = height;
+    return true;
+}
 
-    bool ok = upload(out, gpu, width, height, pixels, mip_levels(width, height));
-    stbi_image_free(pixels);   /* the GPU has its own copy now */
+bool texture_upload(Texture *out, SDL_GPUDevice *gpu, const TexturePixels *px)
+{
+    memset(out, 0, sizeof *out);
+    if (px == NULL || px->pixels == NULL) return false;
+    return upload(out, gpu, px->width, px->height, px->pixels, mip_levels(px->width, px->height));
+}
+
+void texture_pixels_free(TexturePixels *px)
+{
+    if (px->pixels != NULL) stbi_image_free(px->pixels);
+    px->pixels = NULL;
+    px->width = px->height = 0;
+}
+
+bool texture_load(Texture *out, SDL_GPUDevice *gpu, const char *path)
+{
+    TexturePixels px;
+    if (!texture_decode(&px, path)) {
+        memset(out, 0, sizeof *out);
+        return false;
+    }
+    bool ok = texture_upload(out, gpu, &px);
+    texture_pixels_free(&px);   /* the GPU has its own copy now */
     if (ok) {
-        SDL_Log("Loaded %s (%dx%d)", path, width, height);
+        SDL_Log("Loaded %s (%dx%d)", path, out->width, out->height);
     }
     return ok;
 }

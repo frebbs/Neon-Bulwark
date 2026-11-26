@@ -15,7 +15,8 @@ shifts:
      nebula core can't get much brighter than the reference's brightest parts.
   3. COLOUR: scale the chroma (Cb, Cr) so the average saturation moves HALF
      way to the reference's: themes keep their colour, but none is louder.
-  4. Resize to 1920x1080 (Lanczos, in float), dither to 8-bit RGB.
+  4. Resize to 1920x1080 (or --size, M12: 3840x2160 for 4K; Lanczos, in float),
+     dither to 8-bit RGB.
 """
 import argparse
 import subprocess
@@ -58,7 +59,9 @@ def main():
     ap.add_argument("src")
     ap.add_argument("dst")
     ap.add_argument("--ref", required=True)
+    ap.add_argument("--size", default="1920x1080", help="output size, e.g. 3840x2160 for the 4K version (M12)")
     a = ap.parse_args()
+    out_w, out_h = (int(v) for v in a.size.split("x"))
     ry, rcb, rcr = to_ycc(load(a.ref))
     y, cb, cr = to_ycc(load(a.src))
 
@@ -77,7 +80,7 @@ def main():
     # Resize in float (one channel at a time, Pillow's 32-bit float mode), THEN
     # dither to 8 bits: a dark gradient only spans ~20 of the 256 levels, so
     # plain rounding shows steps; +-0.5 level of triangular noise hides them.
-    chans = [np.asarray(Image.fromarray(out[..., c], mode="F").resize((1920, 1080), Image.LANCZOS)) for c in range(3)]
+    chans = [np.asarray(Image.fromarray(out[..., c], mode="F").resize((out_w, out_h), Image.LANCZOS)) for c in range(3)]
     big = np.stack(chans, axis=-1)
     rng = np.random.default_rng(1)   # fixed seed: the same file every run
     noise = rng.random(big.shape) - rng.random(big.shape)

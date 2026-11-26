@@ -230,7 +230,8 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
         }
 
         Vec2  o     = vec2_lerp(c->prev_pos, c->pos, alpha);
-        /* Drawn at design size (PICKUP_DRAW_SIZE), shrunk to WORLD_SCALE around its centre. */
+        /* M12: a gentle bob while it falls (not once it's on the ground). */
+        if (c->ground <= 0.0f) o.x += 4.0f * SDL_sinf(c->age * 2.6f);
         renderer_set_scale(r, o, WORLD_SCALE);
         Color col   = pickup_color(c->type);
         /* A pulse between 0.8x and 1.2x (neon_line then doubles it to HDR):
@@ -251,6 +252,15 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
             } else {
                 draw_ring(r, o, PICKUP_DRAW_SIZE * 0.74f, color_with_alpha(line, 0.8f));
                 pickup_draw_icon(r, art, c->type, o, PICKUP_DRAW_SIZE * 1.1f, 2.0f * pulse);
+                /* M12: a glint running round the ring, like light catching a
+                 * turning capsule. */
+                const Texture *dot = art_dot(art);
+                if (dot != NULL) {
+                    float a = c->age * 3.2f, rad = PICKUP_DRAW_SIZE * 0.74f;
+                    Vec2  g = vec2(o.x + SDL_cosf(a) * rad, o.y + SDL_sinf(a) * rad);
+                    renderer_sprite(r, dot, g, 16.0f, 16.0f, 0.0f, (Color){ 2.0f, 2.0f, 2.0f, 0.8f });
+                    renderer_sprite(r, dot, g, 34.0f, 34.0f, 0.0f, color_with_alpha(col, 0.35f));
+                }
             }
             renderer_reset_scale(r);
             continue;

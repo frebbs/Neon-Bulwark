@@ -415,6 +415,7 @@ void world_start(World *w, const GameSetup *setup)
     w->run_seed   = setup->seed;
     w->classic    = setup->classic;
     w->shake_strength = 1.0f;
+    space_init(&w->space);   /* M12: the view behind the game (visual only) */
     rng_seed(&w->rng, setup->seed, 1);
     particles_init(&w->particles, setup->seed);
     /* The cheat switch must be set BEFORE start_new_game: that's where the
@@ -1507,6 +1508,38 @@ float world_music_intensity(const World *w)
  * Update
  * --------------------------------------------------------------------------- */
 
+/* M12: how fast the fleet flies past the stars, and the mood. Between waves
+ * it warps (the intro); a bonus stage is a steady warp; a boss fight slows
+ * everything to an ominous crawl; game over drifts to a halt. */
+static void update_space(World *w, float dt)
+{
+    SpaceMood mood   = SPACE_PLAY;
+    float     target = 1.0f;
+    switch (w->phase) {
+    case PHASE_WAVE_INTRO:   target = space_warp_curve(w->phase_time); break;
+    case PHASE_BONUS:        target = 7.0f; mood = SPACE_BONUS; break;
+    case PHASE_BONUS_RESULT: target = 3.0f; mood = SPACE_BONUS; break;
+    case PHASE_PLAYER_DEAD:  target = 0.6f; break;
+    case PHASE_GAME_OVER:    target = 0.3f; break;
+    case PHASE_UPGRADE:      target = 0.5f; break;
+    case PHASE_PLAYING:      break;
+    }
+    if (boss_active(&w->boss) && w->phase != PHASE_WAVE_INTRO) {
+        mood   = SPACE_BOSS;
+        target = SDL_min(target, 0.55f);
+    }
+    space_update(&w->space, dt, target, w->player.pos.x, mood);
+    space_set_sector(&w->space, SDL_max(w->wave - 1, 0) / 2);   /* a new planet every two waves */
+    w->player.thrust = w->space.speed;   /* the ship's exhaust follows the warp (visual only) */
+    /* M12: a hurt boss burns: smoke and embers from its damage spots,
+     * about 11 puffs a second each (the effects' own random numbers). */
+    Vec2 spots[4];
+    int  n = boss_damage_spots(&w->boss, spots);
+    for (int k = 0; k < n; k++) {
+        if (rng_float01(&w->particles.rng) < dt * 11.0f) particles_damage_puff(&w->particles, spots[k]);
+    }
+}
+
 void world_update(World *w, const Input *input, float dt)
 {
     events_clear(&w->events);   /* last tick's events have been dispatched by now */
@@ -1522,6 +1555,7 @@ void world_update(World *w, const Input *input, float dt)
 
     w->tick++;
     w->phase_time += dt;
+    update_space(w, dt);   /* M12: the stars fly by (visual only: nothing below reads it) */
 
     /* Effects keep moving in every phase (an explosion plays out even
      * during game over). Updating them first means particles spawned

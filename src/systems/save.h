@@ -31,8 +31,8 @@
  * into renderer/audio/world values (see app_apply_settings). */
 typedef struct Settings {
     int  difficulty;      /* a Difficulty value */
-    int  mode;            /* a GameMode value: the mode START GAME plays */
-    int  ship;            /* M11: a ShipType value: the ship START GAME flies (if it's unlocked) */
+    int  mode;            /* a GameMode value: the mode START plays (launch screen) */
+    int  ship;            /* M11: a ShipType value: the ship START flies (if it's unlocked) */
     bool sprites;         /* true: generated sprites, false: vector graphics */
     bool background;      /* nebula background on/off */
     bool bloom;

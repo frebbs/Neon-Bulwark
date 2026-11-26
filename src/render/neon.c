@@ -30,6 +30,22 @@ void neon_warning_line(Renderer *r, Vec2 a, Vec2 b, float width, Color color)
     }
 }
 
+void neon_panel(Renderer *r, Vec2 center, Vec2 size, Color color, float fill_alpha)
+{
+    const float hw = size.x * 0.5f, hh = size.y * 0.5f;
+    renderer_rect(r, center, size.x, size.y, (Color){ 0.02f, 0.01f, 0.06f, fill_alpha });
+    const Vec2 frame[4] = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } };
+    neon_poly(r, frame, 4, center, 1.5f, color_with_alpha(color, color.a * 0.45f));
+    /* Corner accents: two short strokes from each corner, brighter. */
+    const float len = SDL_min(hw, hh) * 0.18f;
+    for (int k = 0; k < 4; k++) {
+        float sx = (k == 0 || k == 3) ? -1.0f : 1.0f, sy = (k < 2) ? -1.0f : 1.0f;
+        Vec2  c  = vec2(center.x + sx * hw, center.y + sy * hh);
+        neon_line(r, c, vec2(c.x - sx * len, c.y), 3.0f, color);
+        neon_line(r, c, vec2(c.x, c.y - sy * len), 3.0f, color);
+    }
+}
+
 void neon_poly(Renderer *r, const Vec2 *points, int count, Vec2 offset, float width, Color color)
 {
     for (int i = 0; i < count; i++) {

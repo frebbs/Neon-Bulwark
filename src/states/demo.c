@@ -51,7 +51,7 @@ static void demo_update(App *app, float dt)
     demo_bot_update(&app->demo_bot, w, &app->demo_input);
     world_update(w, &app->demo_input, dt);
     app_dispatch_events(app);
-    app_play_music(app, boss_active(&w->boss) ? MUSIC_BOSS : MUSIC_GAME);
+    app_play_music(app, app_music_for_world(w));
     audio_set_music_intensity(&app->audio, world_music_intensity(w));
 }
 
@@ -68,6 +68,9 @@ static void demo_draw(App *app, float alpha)
      * play area hides nothing that matters. The hint pulses gently: no hard
      * blink, so it's fine with reduce flashing too. */
     const float cx = (float)GAME_WIDTH * 0.5f;
+    /* The upgrade pick and the bonus score card have their own text in
+     * this space (M12 fix: DEMO sat on the pick's "CHOOSE" hint). */
+    if (app->world.phase == PHASE_UPGRADE || app->world.phase == PHASE_BONUS_RESULT) return;
     font_draw_text(r, "DEMO", vec2(cx, 690.0f), 52.0f, FONT_ALIGN_CENTER, color_with_alpha(DEMO_COLOR, 0.85f));
     float pulse = 0.55f + 0.45f * SDL_sinf(app->ui_time * 3.0f);
     font_draw_text(r, "PRESS ANY KEY", vec2(cx, 752.0f), 26.0f, FONT_ALIGN_CENTER,

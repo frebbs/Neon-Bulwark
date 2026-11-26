@@ -184,7 +184,7 @@ static void controls_draw(App *app, float alpha)
     (void)alpha;
     Renderer *r = &app->renderer;
     const float cx = (float)GAME_WIDTH * 0.5f;
-    world_draw_backdrop(r, &app->art, app->ui_ticks);
+    world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
     font_draw_text(r, "CONTROLS", vec2(cx, 130.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
 
     /* Each action row: its label, and both keys as the value, the selected
