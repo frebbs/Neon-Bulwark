@@ -236,7 +236,7 @@ static Vec2 bezier3(Vec2 a, Vec2 b, Vec2 c, Vec2 d, float t)
 
 bool formation_enemy_waiting(const Enemy *e)
 {
-    return e->state == ENEMY_ENTERING && e->enter_delay > 0.0f;
+    return (e->state == ENEMY_ENTERING || e->state == ENEMY_FLYBY) && e->enter_delay > 0.0f;
 }
 
 /* One step along the entry curve. 'dt' is already scaled by the enemy speed. */
@@ -261,6 +261,95 @@ static void update_entering(Formation *f, Enemy *e, float dt)
     if (e->enter_t >= 1.0f) {
         e->state = ENEMY_IN_FORMATION;   /* arrived: from now on its slot moves it */
         e->vel   = vec2(0.0f, 0.0f);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+ * Bonus stage flights (M11 stage 5)
+ * --------------------------------------------------------------------------- */
+
+#define BONUS_START      2.2f    /* seconds before the first flight (the "BONUS STAGE" banner) */
+#define BONUS_GROUP_GAP  2.1f    /* between one flight setting off and the next */
+#define BONUS_STEP       0.13f   /* between neighbours in a flight */
+#define BONUS_PATHS      5
+
+/* The five flight paths, as Bezier control points (start, two pulls, end),
+ * for a flight coming from the left. Every point stays above y 680, like
+ * the entrances: the flyers never come near the ship. */
+static const Vec2 BONUS_PATH[BONUS_PATHS][4] = {
+    { { -80.0f, 160.0f }, { 640.0f, 680.0f },  { 1280.0f, 680.0f }, { 2000.0f, 160.0f } },  /* swoop: down and up again */
+    { { 360.0f, -80.0f }, { 240.0f, 680.0f },  { 1680.0f, 680.0f }, { 1560.0f, -80.0f } },  /* dip: in from the top, out at the top */
+    { { -80.0f, 560.0f }, { 760.0f, -40.0f },  { 1160.0f, 680.0f }, { 2000.0f, 200.0f } },  /* an S across the screen */
+    { { -80.0f, 640.0f }, { 560.0f, -60.0f },  { 1360.0f, -60.0f }, { 2000.0f, 640.0f } },  /* a high arch */
+    { { -80.0f, 120.0f }, { 1900.0f, 300.0f }, { 20.0f, 560.0f },   { 2000.0f, 520.0f } },  /* a Z: across, back, across */
+};
+
+/* Looks for the flights: types that take one hit. */
+static const EnemyType BONUS_LOOKS[] = {
+    ENEMY_RAY, ENEMY_HEX, ENEMY_SHARD, ENEMY_DIVER, ENEMY_ESCORT, ENEMY_KAMIKAZE, ENEMY_TELEPORTER,
+};
+
+void formation_bonus(Formation *f, int number, Rng *rng)
+{
+    formation_clear(f);
+    /* The paths in a random order (a "Fisher-Yates" shuffle: swap each
+     * place with a random one at or before it), each maybe mirrored. */
+    int order[BONUS_PATHS];
+    for (int i = 0; i < BONUS_PATHS; i++) order[i] = i;
+    for (int i = BONUS_PATHS - 1; i > 0; i--) {
+        int j = rng_range(rng, 0, i + 1);
+        int tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+    }
+    /* Later bonus stages fly faster: 3.6 s a curve, 0.2 s less each time, down to 2.4. */
+    float time = clampf(3.6f - 0.2f * (float)(number - 1), 2.4f, 3.6f);
+    enum { LOOKS = sizeof BONUS_LOOKS / sizeof BONUS_LOOKS[0] };
+    int first_look = rng_range(rng, 0, LOOKS);
+
+    for (int g = 0; g < BONUS_GROUPS; g++) {
+        const Vec2 *path = BONUS_PATH[order[g % BONUS_PATHS]];
+        bool mirror = rng_range(rng, 0, 2) == 1;
+        EnemyType look = BONUS_LOOKS[(first_look + g) % LOOKS];
+        Vec2 pts[4];
+        for (int k = 0; k < 4; k++) {
+            pts[k] = mirror ? vec2((float)GAME_WIDTH - path[k].x, path[k].y) : path[k];
+        }
+        for (int m = 0; m < BONUS_GROUP_SIZE; m++) {
+            /* The grid slots are free in a bonus stage; the index is only
+             * a place in the array here. */
+            Enemy *e = &f->enemies[g * BONUS_GROUP_SIZE + m];
+            *e = (Enemy){
+                .type  = look,
+                .state = ENEMY_FLYBY,
+                .alive = true,
+                .hp    = 1,
+                .group = g,
+                .enter_from = pts[0], .enter_c1 = pts[1], .enter_c2 = pts[2], .enter_to = pts[3],
+                .enter_time = time,
+                .enter_delay = BONUS_START + (float)g * BONUS_GROUP_GAP + (float)m * BONUS_STEP,
+            };
+            e->pos = e->prev_pos = vec2(pts[0].x, ENTRY_WAIT_Y);   /* parked out of reach until its turn */
+            f->alive_count++;
+        }
+    }
+}
+
+/* One step of a bonus flyer: wait, then along its curve at an even pace,
+ * then gone. */
+static void update_flyby(Formation *f, Enemy *e, float dt)
+{
+    if (e->enter_delay > 0.0f) {
+        e->enter_delay -= dt;
+        if (e->enter_delay <= 0.0f) e->pos = e->prev_pos = e->enter_from;   /* its turn: appear at the start */
+        return;
+    }
+    e->enter_t = SDL_min(e->enter_t + dt / e->enter_time, 1.0f);
+    e->pos = bezier3(e->enter_from, e->enter_c1, e->enter_c2, e->enter_to, e->enter_t);
+    if (dt > 0.0f) e->vel = vec2_scale(vec2_sub(e->pos, e->prev_pos), 1.0f / dt);   /* for its heading (and the bot's aim) */
+    if (e->enter_t >= 1.0f) {
+        /* Off the screen: gone, unshot. */
+        e->alive = false;
+        f->alive_count--;
+        if (e->group >= 0 && e->group < BONUS_GROUPS) f->flew_off[e->group]++;
     }
 }
 
@@ -522,6 +611,10 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
         update_entering(f, e, dt * s);
         break;
 
+    case ENEMY_FLYBY:
+        update_flyby(f, e, dt * s);
+        break;
+
     case ENEMY_IN_FORMATION:
         break;
     }
@@ -602,21 +695,24 @@ void formation_update(Formation *f, float dt, bool moving)
 
     int grid_alive = 0;
     f->entering = 0;
+    for (int g = 0; g < BONUS_GROUPS; g++) f->flew_off[g] = 0;
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         Enemy *e = &f->enemies[i];
         if (!e->alive) continue;
         e->hit_flash = SDL_max(e->hit_flash - dt, 0.0f);
-        if (e->state != ENEMY_IN_FORMATION) {
+        if (f->frozen && e->state != ENEMY_ENTERING && e->state != ENEMY_FLYBY) {
+            e->prev_pos = e->pos;   /* frozen: stays put (and isn't smeared between ticks) */
+        } else if (e->state != ENEMY_IN_FORMATION) {
             update_mover(f, e, dt, moving);
         }
         if (e->state == ENEMY_ENTERING) f->entering++;   /* counted AFTER its move: it may just have arrived */
-        if (i < FORMATION_MAX) grid_alive++;
+        if (i < FORMATION_MAX && e->state != ENEMY_FLYBY) grid_alive++;   /* bonus flyers aren't the grid */
     }
 
     /* The grid holds still until everyone has flown in, so nobody chases
      * a moving slot. */
     f->jumps = 0;
-    if (!moving || grid_alive == 0 || f->entering > 0) {
+    if (!moving || f->frozen || grid_alive == 0 || f->entering > 0) {
         return;
     }
     update_teleporters(f, dt);
@@ -1271,7 +1367,7 @@ static const float ENEMY_SPRITE_WIDTH[ENEMY_TYPE_COUNT] = {
 static float heading(const Enemy *e)
 {
     if (e->state != ENEMY_DIVING && e->state != ENEMY_RETURNING && e->state != ENEMY_ENTERING &&
-        e->type != ENEMY_DRONE) return 0.0f;
+        e->state != ENEMY_FLYBY && e->type != ENEMY_DRONE) return 0.0f;
     if (e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->timer > 0.0f) return 0.0f;   /* still shaking in place */
     if (e->vel.x == 0.0f && e->vel.y == 0.0f) return 0.0f;
     return -SDL_atan2f(e->vel.x, e->vel.y);

@@ -391,6 +391,7 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
      * later ones, in the top row, spaced out along it. Drawn after
      * everything else, so they never change the steps above. */
     int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
+    /* (Step 8, the wave event, is drawn below after the Elites.) */
     if (wave >= elite_from) {
         int elites = 0;
         if (wave == elite_from || rng_float01(&rng) < SDL_min(0.3f + 0.03f * (float)(wave - elite_from), 0.6f)) elites = 1;
@@ -411,5 +412,12 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
                 out->cells[top][cols[n - 1 - n / 4]] = ENEMY_ELITE;
             }
         }
+    }
+
+    /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance
+     * that grows from 25% to 50% of a meteor shower, an EMP or a solar
+     * flare. Drawn last of all. */
+    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&rng) < SDL_min(0.25f + 0.02f * (float)(wave - WAVEGEN_EVENT_FROM), 0.5f)) {
+        out->event = (WaveEventType)rng_range(&rng, WEVENT_METEORS, WEVENT_COUNT);
     }
 }

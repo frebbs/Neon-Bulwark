@@ -22,6 +22,7 @@
  *                                 '~' it weaves up and down
  *     modifiers = fast, barrage  <- optional twists (see WAVE_MOD_*)
  *     spread = 1.2             <- M11, optional: wider spacing (1 .. 1.35)
+ *     event = meteors          <- M11, optional: meteors, emp or flare during the wave
  *     entry = sides            <- M11, optional: how the enemies fly in:
  *                                 sides, top, loop, cross (none = already there)
  *   (a row shorter than the wave's widest is centred under it)
@@ -41,6 +42,7 @@
 #include "game/formation.h"   /* EnemyType, FORMATION_ROWS / _COLS */
 #include "game/mode.h"        /* GameMode: which modes use which waves */
 #include "game/boss.h"        /* BossVariant */
+#include "game/wave_event.h"  /* WaveEventType (M11) */
 
 typedef enum WaveKind {
     WAVE_FORMATION,
@@ -95,6 +97,7 @@ typedef struct WaveDef {
      * spread out (up to WAVE_SPREAD_MAX) to use more of the screen. */
     float     spread;
     EntryStyle entry;         /* M11: how the enemies fly in (ENTRY_NONE = already in place) */
+    WaveEventType event;      /* M11: a meteor shower, EMP or solar flare during the wave (WEVENT_NONE: none) */
     BossType    boss_type;    /* WAVE_BOSS: which boss */
     BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;

@@ -1030,7 +1030,9 @@ static void test_upgrade_pick(void)
     tick(&w, &in, true);
     CHECK(count_events(&w, EVT_UPGRADE_CHOSEN, (int)chosen) == 1);
     CHECK(upgrade_rank(&w.upgrades, chosen) == 1);
-    CHECK(w.phase == PHASE_WAVE_INTRO && w.wave == wave + 1);
+    CHECK(w.phase == PHASE_BONUS && w.wave == wave);   /* M11: the bonus stage comes first... */
+    for (int t = 0; t < 40 * GAME_TICK_RATE && w.phase != PHASE_WAVE_INTRO; t++) tick(&w, &in, false);
+    CHECK(w.phase == PHASE_WAVE_INTRO && w.wave == wave + 1);   /* ...then the next wave */
 
     /* Upgrades survive a death; a new game starts without them. */
     w.upgrades.rank[UPG_SPEED] = 2;

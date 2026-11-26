@@ -227,7 +227,7 @@ bool achievements_read_progress(Achievements *a, const char *path)
 
 bool achievements_write_progress(Achievements *a, const char *path)
 {
-    char text[4096];   /* ~60 bytes per achievement: plenty for ACH_MAX */
+    char text[8192];   /* ~60 bytes per achievement: plenty for ACH_MAX (64 x 60 = 3840; doubled for long ids) */
     size_t len = achievements_format_progress(a, text, sizeof text);
     if (len == 0) {
         SDL_Log("Achievements: text buffer too small");

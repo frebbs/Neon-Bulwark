@@ -588,6 +588,33 @@ static void test_generator_entries(void)
     for (int s = ENTRY_SIDES; s < ENTRY_STYLE_COUNT; s++) CHECK(seen[s]);
 }
 
+/* M11 stage 6: wave events only from WAVEGEN_EVENT_FROM, on some waves,
+ * all three kinds, never on a boss wave. */
+static void test_generator_events(void)
+{
+    int with = 0, formation = 0;
+    bool seen[WEVENT_COUNT] = { false };
+    for (Uint64 seed = 1; seed <= 40; seed++) {
+        for (int wave = 1; wave <= 40; wave++) {
+            WaveDef def;
+            wavegen_build(&def, seed, wave, DIFFICULTY_NORMAL);
+            if (def.kind != WAVE_FORMATION) {
+                CHECK(def.event == WEVENT_NONE);
+                continue;
+            }
+            CHECK(def.event >= WEVENT_NONE && def.event < WEVENT_COUNT);
+            if (wave < WAVEGEN_EVENT_FROM) CHECK(def.event == WEVENT_NONE);
+            if (wave < WAVEGEN_EVENT_FROM) continue;
+            formation++;
+            if (def.event != WEVENT_NONE) with++;
+            seen[def.event] = true;
+        }
+    }
+    printf("  wave events: %d of %d generated formation waves from wave %d\n", with, formation, WAVEGEN_EVENT_FROM);
+    CHECK(with > formation / 5 && with < formation * 3 / 5);
+    for (int t = WEVENT_METEORS; t < WEVENT_COUNT; t++) CHECK(seen[t]);
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -602,6 +629,7 @@ int main(void)
     test_world_modifiers();
     test_boss_variants();
     test_generator_entries();
+    test_generator_events();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

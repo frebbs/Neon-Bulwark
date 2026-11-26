@@ -62,5 +62,8 @@ int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size);
 int barriers_erase_circle(Barriers *b, Vec2 center, float radius);
 
 int  barriers_alive_count(const Barriers *b);   /* living segments in all walls */
+/* M11: true if a living segment stands right above x (the solar flare's
+ * shade: the ship at x is covered). */
+bool barriers_cover_x(const Barriers *b, float x);
 void barriers_update(Barriers *b, float dt);    /* fades the hit flashes */
 void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick);

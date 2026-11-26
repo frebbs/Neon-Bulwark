@@ -55,6 +55,7 @@ typedef enum EnemyState {
     ENEMY_RETURNING,      /* came back in from the top, flying to its slot */
     ENEMY_FREE,           /* no slot (Splitlings, drones): drifts down until shot or grounded */
     ENEMY_ENTERING,       /* M11: flying in along a curve to its slot at the start of a wave */
+    ENEMY_FLYBY,          /* M11 bonus stage: flying a curve across the screen and away (no slot) */
 } EnemyState;
 
 /* How a wave's enemies arrive (M11 "fly-in entrances"). */
@@ -95,6 +96,11 @@ typedef struct Enemy {
     Vec2       offset;
     float      timer;
     int        tele_to;
+    /* FLYBY (M11 bonus stage): it flies enter_from -> enter_c1 -> enter_c2
+     * -> 'enter_to' (all fixed points) and is gone at the end. 'group' is
+     * which flight it belongs to. */
+    Vec2       enter_to;
+    int        group;
 
     /* ENTERING (M11): a curve from 'enter_from' through two control points
      * to its slot (the slot is read live, so a weaving row still lines up).
@@ -112,6 +118,8 @@ enum {
     FORMATION_MAX      = FORMATION_COLS * FORMATION_ROWS,   /* slots in the grid */
     FORMATION_EXTRA    = 24,                                /* spare slots for Splitlings */
     FORMATION_CAPACITY = FORMATION_MAX + FORMATION_EXTRA,   /* the whole array */
+    BONUS_GROUPS       = 5,    /* M11 bonus stage: flights of... */
+    BONUS_GROUP_SIZE   = 8,    /* ...this many enemies each */
 };
 
 /* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
@@ -155,6 +163,13 @@ typedef struct Formation {
      * to show (sparks and a sound): where each one left and arrived. */
     int   jumps;
     Vec2  jump_from[4], jump_to[4];
+    /* Bonus-stage flyers that flew off the screen during the LAST update,
+     * per group (the World reports them as escaped). */
+    int   flew_off[BONUS_GROUPS];
+    /* M11 EMP: while true, nothing moves at all (the grid, divers, drones,
+     * Splitlings); only enemies still flying in, and bonus flyers, carry
+     * on. The World sets it every tick. */
+    bool  frozen;
 } Formation;
 
 /* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
@@ -215,6 +230,12 @@ const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
  * 'target_x' (M11: or an Escort, when there's neither). Up to two Escorts
  * near it go along as wingmen. Returns the leader, or NULL if nobody can go. */
 Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x);
+
+/* M11 bonus stage: replaces the formation with BONUS_GROUPS flights of
+ * BONUS_GROUP_SIZE enemies that fly curves across the screen (FLYBY) and
+ * away. 'number' is which bonus stage of the game this is (1, 2...): later
+ * ones fly faster. 'rng' picks the paths, the order and the looks. */
+void formation_bonus(Formation *f, int number, Rng *rng);
 
 /* M11 stage 4: the wingmen flying beside 'leader' (an enemy inside f). */
 int formation_escort_count(const Formation *f, const Enemy *leader);

@@ -110,10 +110,12 @@ static void test_full_session(void)
         for (int i = 0; i < w.events.count; i++) {
             const GameEvent *e = &w.events.items[i];
             if (e->type == EVT_ENEMY_KILLED)  tick_kills++;
+            if (e->type == EVT_BONUS_HIT)     tick_kills++;   /* M11: a bonus flyer shot down leaves play too */
             if (e->type == EVT_ENEMY_SPAWNED) tick_spawned++;
             if (e->type == EVT_ENEMY_ESCAPED) tick_escaped++;
             if (e->type == EVT_SCORE_CHANGED) tick_points += e->value;
             if (e->type == EVT_WAVE_STARTED)  wave_started = true;
+            if (e->type == EVT_BONUS_STARTED) wave_started = true;   /* M11: a bonus stage brings its flights all at once */
             if (e->type == EVT_GAME_STARTED)  game_started = true;
             if (e->type == EVT_GAME_OVER)     game_overs++;
             if (e->type == EVT_WAVE_CLEARED) {
@@ -1761,6 +1763,13 @@ static void test_boss(void)
         fake_input(&in, (t % 2) == 0, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
     }
+    /* M11: then the bonus stage; left alone, its flights cross and go, and wave 5 follows. */
+    CHECK(w.phase == PHASE_BONUS && w.bonus.number == 1 && !boss_active(&w.boss));
+    CHECK(w.formation.alive_count == BONUS_GROUPS * BONUS_GROUP_SIZE);
+    for (int t = 0; t < 40 * GAME_TICK_RATE && w.phase != PHASE_WAVE_INTRO; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
     CHECK(w.wave == 5 && !boss_active(&w.boss));
     CHECK(w.formation.alive_count == wave_enemy_count(&w.wave_def));
 
@@ -2122,6 +2131,361 @@ static void test_backgrounds(void)
     }
 }
 
+/* M11 stage 5: the bonus stage after a boss. */
+static void reach_bonus(World *w, Input *in, Uint64 seed)
+{
+    go_to_first_boss(w, in, DIFFICULTY_NORMAL, seed);
+    w->player.invuln_timer = 1000.0f;
+    w->slowmo_time = 30.0f;   /* slow-mo still on as the boss dies: the bonus stage must switch it off */
+    w->boss.hp = 1;   /* one shot at the core finishes it */
+    Vec2 core = boss_core_pos(&w->boss);
+    bullet_spawn(&w->player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
+    for (int t = 0; t < 15 * GAME_TICK_RATE && w->phase != PHASE_BONUS; t++) {
+        w->player.invuln_timer = 1000.0f;
+        fake_input(in, (t % 2) == 0 && w->phase == PHASE_UPGRADE && w->phase_time > 0.5f, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+static void test_bonus_stage(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+
+    /* Left alone: the flights cross and leave, nothing shoots, nothing
+     * hurts, no walls in the way; then the score card and the next wave. */
+    reach_bonus(&w, &in, 31);
+    CHECK(w.phase == PHASE_BONUS && w.bonus.number == 1);
+    CHECK(w.slowmo_time == 0.0f);
+    CHECK(w.formation.alive_count == BONUS_GROUPS * BONUS_GROUP_SIZE);
+    CHECK(barriers_alive_count(&w.barriers) == 0);
+    w.player.invuln_timer = 0.0f;
+    int  lives = w.lives, escaped = 0, ended = -1, seen_max = 0;
+    bool quiet = true, high = true, perfect_flag = true, wave_started = false;
+    int  t = 0;
+    for (; t < 40 * GAME_TICK_RATE && w.phase != PHASE_WAVE_INTRO; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        if (bullet_pool_count(&w.enemy_bullets) > 0) quiet = false;
+        int on_screen = 0;
+        for (int i = 0; i < FORMATION_CAPACITY; i++) {
+            const Enemy *e = &w.formation.enemies[i];
+            if (!e->alive || formation_enemy_waiting(e)) continue;
+            on_screen++;
+            if (e->pos.y > 690.0f) high = false;
+        }
+        seen_max = SDL_max(seen_max, on_screen);
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *ev = &w.events.items[i];
+            if (ev->type == EVT_ENEMY_ESCAPED) escaped++;
+            if (ev->type == EVT_BONUS_ENDED) { ended = ev->value; perfect_flag = ev->perfect; }
+            if (ev->type == EVT_WAVE_STARTED) wave_started = true;
+        }
+    }
+    CHECK(quiet && high);
+    CHECK(w.lives == lives);
+    CHECK(escaped == BONUS_GROUPS * BONUS_GROUP_SIZE);
+    CHECK(ended == 0 && !perfect_flag);
+    CHECK(seen_max > 0 && seen_max <= 2 * BONUS_GROUP_SIZE);   /* a flight or two at a time, not all at once */
+    CHECK(t < 30 * GAME_TICK_RATE);                             /* the whole stage: well under half a minute */
+    CHECK(wave_started && w.phase == PHASE_WAVE_INTRO && w.wave == 5);
+    CHECK(barriers_alive_count(&w.barriers) > 0);               /* the walls are back */
+
+    /* Every flyer shot down: 100 each, 1000 a flight, 10000 for the lot,
+     * no combo and no capsules. */
+    reach_bonus(&w, &in, 32);
+    int score = w.score, groups = 0;
+    bool perfect = false, combo_up = false, dropped = false, killed = false;
+    for (t = 0; t < 40 * GAME_TICK_RATE && w.phase == PHASE_BONUS; t++) {
+        for (int i = 0; i < FORMATION_CAPACITY; i++) {
+            const Enemy *e = &w.formation.enemies[i];
+            /* A shot just under each flyer that has come on screen. */
+            if (e->alive && !formation_enemy_waiting(e) && e->pos.y > 20.0f && e->pos.x > 20.0f &&
+                e->pos.x < (float)GAME_WIDTH - 20.0f && bullet_pool_count(&w.player_bullets) < 40) {
+                bullet_spawn(&w.player_bullets, vec2(e->pos.x, e->pos.y + 6.0f), vec2(0.0f, -10.0f));
+            }
+        }
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        for (int i = 0; i < w.events.count; i++) {
+            if (w.events.items[i].type == EVT_BONUS_GROUP) groups++;
+            if (w.events.items[i].type == EVT_BONUS_ENDED) perfect = w.events.items[i].perfect;
+            if (w.events.items[i].type == EVT_COMBO_CHANGED && w.events.items[i].value > 1) combo_up = true;
+            if (w.events.items[i].type == EVT_PICKUP_DROPPED) dropped = true;
+            if (w.events.items[i].type == EVT_ENEMY_KILLED) killed = true;
+        }
+    }
+    CHECK(w.phase == PHASE_BONUS_RESULT && w.bonus.perfect && perfect);
+    CHECK(w.bonus.hits == BONUS_GROUPS * BONUS_GROUP_SIZE && groups == BONUS_GROUPS);
+    CHECK(w.score - score == 40 * 100 + 5 * 1000 + 10000);   /* Normal: x1 */
+    CHECK(!combo_up && !dropped);
+    CHECK(!killed);   /* bonus hits aren't kills (stats, per-type achievements) */
+
+    /* The demo bot plays one: it should hit a fair share. */
+    reach_bonus(&w, &in, 33);
+    DemoBot bot;
+    demo_bot_init(&bot, 33);
+    for (t = 0; t < 40 * GAME_TICK_RATE && w.phase == PHASE_BONUS; t++) {
+        demo_bot_update(&bot, &w, &in);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    printf("  bonus stage: the bot hit %d of %d\n", w.bonus.hits, BONUS_GROUPS * BONUS_GROUP_SIZE);
+    CHECK(w.bonus.hits >= 10);
+
+    /* Later bonus stages fly faster. */
+    static Formation f;
+    Rng rng;
+    rng_seed(&rng, 5, 5);
+    formation_bonus(&f, 1, &rng);
+    float first = f.enemies[0].enter_time;
+    formation_bonus(&f, 4, &rng);
+    CHECK(f.enemies[0].enter_time < first);
+}
+
+
+/* M11 stage 6: wave events (meteor showers, EMPs, solar flares). */
+static void to_playing(World *w, Input *in)
+{
+    for (int t = 0; t < 10 * GAME_TICK_RATE && w->phase != PHASE_PLAYING; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+    formation_finish_entry(&w->formation);
+}
+
+/* Runs until the event is ACTIVE (it was set to start at once). */
+static void to_event(World *w, Input *in)
+{
+    for (int t = 0; t < 10 * GAME_TICK_RATE && w->wevent.stage != WEV_ACTIVE; t++) {
+        fake_input(in, false, 0.0f);
+        world_update(w, in, GAME_TICK_DT);
+    }
+}
+
+static void test_wave_events(void)
+{
+    static WaveSet set;
+    CHECK(wave_set_parse(&set,
+        "[wave 1]\nevent = meteors\nrow = RRRR\n"
+        "[wave 2]\nevent = quake\nrow = RRRR\n"));
+    CHECK(wave_set_get(&set, 1)->event == WEVENT_METEORS);
+    CHECK(wave_set_get(&set, 2)->event == WEVENT_NONE);   /* an unknown word is ignored */
+    CHECK(wave_event_from_key("FLARE") == WEVENT_FLARE && wave_event_from_key("x") == WEVENT_COUNT);
+    CHECK(wave_set_get(&g_classic, 13)->event == WEVENT_METEORS && wave_set_get(&g_classic, 14)->event == WEVENT_EMP &&
+          wave_set_get(&g_classic, 15)->event == WEVENT_FLARE);
+
+    /* The timeline: waiting, a warning, the event, done. */
+    static WaveEvent ev;
+    Rng rng;
+    rng_seed(&rng, 3, 3);
+    wave_event_reset(&ev, WEVENT_METEORS, 1.0f);
+    int warn_tick = -1, active_tick = -1, done_tick = -1, most = 0, spawned = 0;
+    for (int t = 0; t < 20 * GAME_TICK_RATE; t++) {
+        int before = wave_event_meteor_count(&ev);
+        int entered = wave_event_update(&ev, GAME_TICK_DT, 1.0f, WORLD_GROUND_Y, &rng);
+        if (wave_event_meteor_count(&ev) > before) spawned += wave_event_meteor_count(&ev) - before;
+        if (entered == WEV_WARNING) warn_tick = t;
+        if (entered == WEV_ACTIVE) active_tick = t;
+        if (entered == WEV_DONE) done_tick = t;
+        most = SDL_max(most, wave_event_meteor_count(&ev));
+    }
+    CHECK(warn_tick >= GAME_TICK_RATE - 1 && warn_tick <= GAME_TICK_RATE + 1);
+    CHECK(active_tick - warn_tick >= (int)(WEVENT_WARNING_TIME * (float)GAME_TICK_RATE) - 1);   /* a fair warning */
+    CHECK(done_tick > active_tick && spawned >= 12 && most >= 3);
+    CHECK(wave_event_meteor_count(&ev) == 0);   /* all landed by the end */
+    wave_event_reset(&ev, WEVENT_NONE, 0.0f);
+    CHECK(ev.stage == WEV_DONE);
+
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+
+    /* Meteors: one above the ship kills it (cause 2); a big one takes two
+     * shots and pays; one landing on a wall blows a hole in it. */
+    start_game(&w, 71, DIFFICULTY_NORMAL);
+    to_playing(&w, &in);
+    w.enemy_fire_timer = 1e9f;
+    w.dive_timer = 1e9f;
+    w.player.invuln_timer = 0.0f;
+    Meteor *m = &w.wevent.meteors[0];
+    *m = (Meteor){ .alive = true, .pos = vec2(w.player.pos.x, w.player.pos.y - 120.0f), .vel = vec2(0.0f, 300.0f),
+                   .radius = 20.0f * WORLD_SCALE, .hp = 1 };
+    m->prev_pos = m->pos;
+    Meteor *far = &w.wevent.meteors[1];   /* a second one, far off: the death must clear it too */
+    *far = (Meteor){ .alive = true, .pos = vec2(200.0f, 100.0f), .vel = vec2(0.0f, 10.0f), .radius = 20.0f * WORLD_SCALE, .hp = 1 };
+    far->prev_pos = far->pos;
+    int lives = w.lives;
+    bool hit = false;
+    for (int t = 0; t < GAME_TICK_RATE && !hit; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        hit = saw_event(&w, EVT_PLAYER_HIT, 2);
+    }
+    CHECK(hit && w.lives == lives - 1);
+    CHECK(wave_event_meteor_count(&w.wevent) == 0);   /* a death clears the sky... */
+    CHECK(w.wevent.stage == WEV_DONE);                /* ...and ends the event for that life */
+
+    start_game(&w, 72, DIFFICULTY_NORMAL);
+    to_playing(&w, &in);
+    w.enemy_fire_timer = 1e9f;
+    w.dive_timer = 1e9f;
+    m = &w.wevent.meteors[0];
+    *m = (Meteor){ .alive = true, .pos = vec2(300.0f, 400.0f), .vel = vec2(0.0f, 0.0f), .radius = 30.0f * WORLD_SCALE, .hp = 2 };
+    m->prev_pos = m->pos;
+    int score = w.score;
+    shoot_up_at(&w, &in, m->pos);
+    CHECK(m->alive && m->hp == 1);
+    shoot_up_at(&w, &in, m->pos);
+    CHECK(!m->alive && w.score == score + 50);
+    int segments = barriers_alive_count(&w.barriers);
+    const BarrierSegment *seg = &w.barriers.segments[1][3];
+    *m = (Meteor){ .alive = true, .pos = vec2(seg->pos.x, seg->pos.y - 200.0f), .vel = vec2(0.0f, 300.0f),
+                   .radius = 30.0f * WORLD_SCALE, .hp = 2 };
+    m->prev_pos = m->pos;
+    for (int t = 0; t < GAME_TICK_RATE && m->alive; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(!m->alive && barriers_alive_count(&w.barriers) < segments);
+
+    /* EMP: the formation freezes and holds fire, shields drop, and the
+     * ship's power-up weapon goes; afterwards everything moves again. */
+    start_game(&w, 73, DIFFICULTY_NORMAL);
+    while (w.wave < 3) world_cheat_skip_wave(&w);   /* Classic wave 3 has Shielded */
+    to_playing(&w, &in);
+    w.player.invuln_timer = 1e9f;
+    player_give_weapon(&w.player, WEAPON_SPREAD);
+    wave_event_reset(&w.wevent, WEVENT_EMP, 0.05f);
+    to_event(&w, &in);
+    CHECK(wave_event_active(&w.wevent, WEVENT_EMP));
+    bool shields_down = true;
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        const Enemy *e = &w.formation.enemies[k];
+        if (e->alive && e->type == ENEMY_SHIELDED && e->hp > 1) shields_down = false;
+    }
+    CHECK(shields_down);
+    /* A diver that set off is frozen in place too, not sent home. */
+    Enemy *diver = formation_launch_diver(&w.formation, &w.rng, w.player.pos.x);
+    Vec2 diver_at = diver != NULL ? diver->pos : vec2(0.0f, 0.0f);
+    bullet_pool_clear(&w.enemy_bullets);
+    w.enemy_fire_timer = 0.0f;
+    w.dive_timer = 0.0f;
+    Vec2 origin = w.formation.origin;
+    bool frozen = true, silent = true;
+    for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+        if (w.formation.origin.x != origin.x || w.formation.origin.y != origin.y) frozen = false;
+        if (bullet_pool_count(&w.enemy_bullets) > 0) silent = false;
+    }
+    CHECK(frozen && silent);
+    CHECK(diver != NULL && diver->state == ENEMY_DIVING && diver->pos.x == diver_at.x && diver->pos.y == diver_at.y);
+    CHECK(w.player.weapon == WEAPON_BASIC);
+    for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
+        fake_input(&in, false, 0.0f);
+        world_update(&w, &in, GAME_TICK_DT);
+    }
+    CHECK(!wave_event_active(&w.wevent, WEVENT_EMP));
+    CHECK(w.formation.origin.x != origin.x || w.formation.origin.y != origin.y);
+    CHECK(!w.formation.frozen);
+
+    /* Solar flare: in a wall's shade the gun is fine; out in the open it
+     * jams. Either way the band hurts the formation. */
+    for (int open = 0; open < 2; open++) {
+        start_game(&w, 74, DIFFICULTY_NORMAL);
+        to_playing(&w, &in);
+        w.enemy_fire_timer = 1e9f;
+        w.dive_timer = 1e9f;
+        w.player.invuln_timer = 1e9f;
+        /* Under the middle of wall 1, or halfway between walls 1 and 2. */
+        float x = open ? (w.barriers.segments[1][3].pos.x + w.barriers.segments[2][3].pos.x) * 0.5f
+                       : w.barriers.segments[1][3].pos.x;
+        w.player.pos.x = w.player.prev_pos.x = x;
+        CHECK(barriers_cover_x(&w.barriers, x) == !open);
+        int alive = w.formation.alive_count;
+        player_give_weapon(&w.player, WEAPON_RAPID);
+        wave_event_reset(&w.wevent, WEVENT_FLARE, 0.05f);
+        to_event(&w, &in);
+        float weapon_time = w.player.weapon_time;
+        bool ended = false;
+        bool overheated = false, fired = false;
+        for (int t = 0; t < 4 * GAME_TICK_RATE; t++) {
+            fake_input(&in, open && (t % 2) == 0, 0.0f);   /* (under a wall it would shoot its own cover away) */
+            world_update(&w, &in, GAME_TICK_DT);
+            overheated = overheated || saw_event(&w, EVT_SHIP_OVERHEATED, 0);
+            ended = ended || saw_event(&w, EVT_WAVE_EVENT_ENDED, WEVENT_FLARE);
+            if (overheated && w.overheat > 0.0f && saw_event(&w, EVT_SHOT_FIRED, 0)) fired = true;
+        }
+        CHECK(overheated == (open == 1));
+        CHECK(!fired);                          /* a jammed gun never fires... */
+        CHECK(w.player.weapon == WEAPON_BASIC || w.player.weapon_time < weapon_time - 3.0f);   /* ...but its power-up clock runs */
+        CHECK(ended);                           /* lived through it */
+        CHECK(w.formation.alive_count < alive);            /* the band burned some of them... */
+        CHECK(w.formation.alive_count > alive / 2);        /* ...but nowhere near all */
+        CHECK(w.wave == 1);
+    }
+}
+
+/* TD-026 (partly, M11): one game walked through EVERY phase (intro, playing,
+ * a death, the upgrade pick, the bonus stage and its score card, game over),
+ * checking on every tick what each phase may and may not change. */
+static void test_phase_rules(void)
+{
+    static World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    bool seen[PHASE_BONUS_RESULT + 1] = { false };
+    int  bad_lives = 0, bad_score = 0, bad_shots = 0, bad_meteors = 0, bad_count = 0;
+
+    reach_bonus(&w, &in, 41);   /* intro, playing and the upgrade pick on the way */
+    seen[PHASE_WAVE_INTRO] = seen[PHASE_PLAYING] = seen[PHASE_UPGRADE] = true;
+    DemoBot bot;
+    demo_bot_init(&bot, 41);
+    for (int t = 0; t < 240 * GAME_TICK_RATE && w.phase != PHASE_GAME_OVER; t++) {
+        WorldPhase phase = w.phase;
+        int lives = w.lives, score = w.score, alive = w.formation.alive_count;
+        demo_bot_update(&bot, &w, &in);
+        if (phase == PHASE_PLAYING && t % 3 == 0) w.player.invuln_timer = 0.0f;   /* let it die now and then */
+        if (phase == PHASE_PLAYING && w.wave >= 6) {   /* then hurry the end: a shot on the ship every tick */
+            w.player.invuln_timer = 0.0f;
+            w.player.shield = false;
+            bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
+        }
+        world_update(&w, &in, GAME_TICK_DT);
+        seen[w.phase] = true;
+        int points = 0, killed = 0, spawned = 0, escaped = 0;
+        bool restarted = false;
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *e = &w.events.items[i];
+            if (e->type == EVT_SCORE_CHANGED) points += e->value;
+            if (e->type == EVT_ENEMY_KILLED || e->type == EVT_BONUS_HIT) killed++;
+            if (e->type == EVT_ENEMY_SPAWNED) spawned++;
+            if (e->type == EVT_ENEMY_ESCAPED) escaped++;
+            if (e->type == EVT_WAVE_STARTED || e->type == EVT_BONUS_STARTED) restarted = true;
+        }
+        /* Lives only change while playing or dying (losses, extra lives). */
+        if (w.lives != lives && phase != PHASE_PLAYING && phase != PHASE_PLAYER_DEAD &&
+            phase != PHASE_BONUS && phase != PHASE_WAVE_INTRO) bad_lives++;
+        if (w.score - score != points) bad_score++;            /* every point is reported */
+        if (!restarted && w.formation.alive_count - alive != spawned - killed - escaped) bad_count++;
+        /* No enemy shots in the safe phases, no meteors outside play. */
+        if ((w.phase == PHASE_BONUS || w.phase == PHASE_BONUS_RESULT || w.phase == PHASE_UPGRADE) &&
+            bullet_pool_count(&w.enemy_bullets) > 0) bad_shots++;
+        if (w.phase != PHASE_PLAYING && w.phase != PHASE_PLAYER_DEAD && wave_event_meteor_count(&w.wevent) > 0) bad_meteors++;
+        if (w.phase == PHASE_UPGRADE && phase == PHASE_UPGRADE) {   /* take a card */
+            fake_input(&in, (t % 2) == 0, 0.0f);
+        }
+    }
+    for (int p = 0; p <= PHASE_BONUS_RESULT; p++) {
+        if (!seen[p]) printf("  phase %d never seen\n", p);
+        CHECK(seen[p]);
+    }
+    CHECK(bad_lives == 0 && bad_score == 0 && bad_count == 0);
+    CHECK(bad_shots == 0 && bad_meteors == 0);
+    CHECK(w.events.dropped == 0);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -2140,6 +2504,9 @@ int main(void)
     test_living_formations();
     test_fly_in();
     test_m11_enemies();
+    test_bonus_stage();
+    test_wave_events();
+    test_phase_rules();
     test_campaign_balance();
     test_juice();
     test_difficulty();

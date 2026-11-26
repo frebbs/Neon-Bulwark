@@ -36,7 +36,7 @@
 #include "core/events.h"
 
 enum {
-    ACH_MAX      = 48,   /* at most this many achievements are loaded */
+    ACH_MAX      = 64,   /* at most this many achievements are loaded (M11: 43 in the data file) */
     ACH_ID_LEN   = 32,   /* sizes INCLUDE the terminating '\0' */
     ACH_NAME_LEN = 32,
     ACH_DESC_LEN = 64,

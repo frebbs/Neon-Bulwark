@@ -80,6 +80,14 @@ empty places in the formation; a ghost ring shows where), **Kamikazes** (shake, 
 where you were; an orange mark shows where) and **Elites** (mini-bosses: ten hits, aimed bursts
 when their core glows, always drop a capsule). Wave file letters: `R H S D O X G`, and `W T K E` for
 these four. HOW TO PLAY has a page on them.
+**Bonus stage:** after every boss (and its upgrade pick) comes a bonus stage: five flights of eight
+cross the screen on curves and nothing shoots back. 100 points each, 1,000 more for a whole flight,
+10,000 for all 40 (PERFECT). No combo and no capsules there; the walls come back with the next wave.
+**Wave events:** from wave 13 a wave may be interrupted (always with a warning first): a **meteor
+shower** (shoot the rocks for points or get clear; marks show where they land), an **EMP** (every
+enemy freezes and shields drop, but your power-up weapon goes too) or a **solar flare** (it burns
+some enemies; hide in a wall's shade or your gun overheats for 3 seconds). Wave files: `event = meteors`
+(or `emp`, `flare`).
 **Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
 seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
 a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold

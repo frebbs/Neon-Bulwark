@@ -13,6 +13,7 @@
 #   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low
 #   spread = 1.2   M11, optional: wider spacing for the later, bigger waves (1 .. 1.35)
 #   entry = sides  M11, optional: how the enemies fly in: sides, top, loop, cross (none: already there)
+#   event = emp    M11, optional: something happens mid-wave: meteors, emp or flare
 #   (a row shorter than the wave's widest is centred under it)
 # After the last wave, the waves from [loop] "from" onwards repeat forever.
 #
@@ -122,6 +123,7 @@ boss = prism
 
 [wave 13]
 entry = top
+event = meteors
 spread = 1.2
 row = O............O
 row = GG..........GG
@@ -132,6 +134,7 @@ row = ...RRRRRRRR...
 
 [wave 14]
 entry = loop
+event = emp
 spread = 1.2
 row = OOOOOO..OOOOOO
 row = GGGGGG..GGGGGG ~
@@ -142,6 +145,7 @@ row = RKRKRK..KRKRKR
 
 [wave 15]
 entry = cross
+event = flare
 spread = 1.2
 row = GOGOGOGOGOGOGO
 row = XTXTXTXTXT <
@@ -166,6 +170,7 @@ row = ......SS......
 
 [wave 18]
 entry = loop
+event = meteors
 spread = 1.25
 row = OO..OO..OO..OO
 row = GG..GG..GG..GG <
@@ -178,7 +183,7 @@ row = RR..RR..RR..RR
 entry = cross
 spread = 1.25
 row = OOOOOOOOOOOOOO
-row = GG...E..E...GG
+row = GG....E.....GG
 row = XX..........XX
 row = DDDDDD >>
 row = SS..........SS
@@ -189,6 +194,7 @@ boss = stinger
 
 [wave 21]
 entry = top
+event = flare
 spread = 1.3
 row = OOOO......OOOO <
 row = GGGGG....GGGGG >
@@ -199,6 +205,7 @@ row = GGGGG....GGGGG >
 
 [wave 22]
 entry = sides
+event = emp
 spread = 1.3
 row = O.O.O.O.O.O.O.
 row = .G.G.G.G.G.G.G ~

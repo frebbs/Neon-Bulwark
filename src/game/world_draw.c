@@ -169,6 +169,45 @@ static void draw_kamikaze_marks(const World *w, Renderer *r)
     }
 }
 
+/* Wave events (M11) on the ground: where each meteor will land (they fly
+ * straight), the walls' shade before and during a solar flare (the safe
+ * places), and a faint blue veil while an EMP holds. */
+static void draw_wave_event_ground(const World *w, Renderer *r)
+{
+    const WaveEvent *ev = &w->wevent;
+    Color mark = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+    for (int i = 0; i < METEOR_MAX; i++) {
+        const Meteor *m = &ev->meteors[i];
+        if (!m->alive || m->vel.y <= 0.0f) continue;
+        float x = m->pos.x + m->vel.x * (WORLD_GROUND_Y - m->pos.y) / m->vel.y;
+        float closeness = clampf(1.0f - (WORLD_GROUND_Y - m->pos.y) / 800.0f, 0.0f, 1.0f);
+        Color c = mark;
+        c.a = 0.3f + 0.7f * closeness;
+        const float y0 = WORLD_GROUND_Y + 10.0f, half = m->radius + 10.0f;
+        neon_line(r, vec2(x - half, y0), vec2(x + half, y0), 3.0f, c);
+        neon_line(r, vec2(x, y0), vec2(x, y0 - 12.0f), 3.0f, c);
+    }
+    bool flare_coming = ev->type == WEVENT_FLARE &&
+        (ev->stage == WEV_WARNING || (ev->stage == WEV_ACTIVE && ev->flare_y < w->player.pos.y + 40.0f));
+    if (flare_coming) {
+        /* Each living segment casts a column of shade down to the ground. */
+        const Color shade = { 0.3f, 0.8f, 1.0f, 0.07f };
+        for (int b = 0; b < BARRIER_COUNT; b++) {
+            for (int s = 0; s < BARRIER_SEGMENTS; s++) {
+                const BarrierSegment *seg = &w->barriers.segments[b][s];
+                if (seg->hp <= 0) continue;
+                float top = seg->pos.y + BARRIER_SEG_H * 0.5f;
+                renderer_rect(r, vec2(seg->pos.x, (top + WORLD_GROUND_Y) * 0.5f), BARRIER_SEG_W + BARRIER_GAP,
+                              WORLD_GROUND_Y - top, shade);
+            }
+        }
+    }
+    if (wave_event_active(ev, WEVENT_EMP)) {
+        renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, (float)GAME_HEIGHT * 0.5f), (float)GAME_WIDTH + 80.0f,
+                      (float)GAME_HEIGHT + 80.0f, (Color){ 0.2f, 0.5f, 1.0f, 0.05f });
+    }
+}
+
 /* A committed missile flies straight, so where it will land is known:
  * mark that spot on the ground (projecting its line down to the ground). */
 static void draw_missile_marks(const World *w, Renderer *r)
@@ -214,6 +253,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     draw_danger_marks(w, r);
     draw_missile_marks(w, r);
     draw_kamikaze_marks(w, r);
+    draw_wave_event_ground(w, r);
     carrier_draw(&w->carrier, r, art, alpha);
     formation_draw(&w->formation, r, art, alpha);
     /* Each boss type's hull image, in BossType order. */
@@ -223,6 +263,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     };
     boss_draw(&w->boss, r, art_get(art, BOSS_ART[w->boss.type]), alpha, WORLD_GROUND_Y, w->beam_reach);
     hazards_draw(&w->hazards, r, alpha, w->tick);
+    wave_event_draw(&w->wevent, r, alpha, r->style.reduce_flashing);
     pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
@@ -233,7 +274,8 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     }
 
     /* The ship is hidden while dead; its explosion is made of particles. */
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE) {
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE ||
+        w->phase == PHASE_BONUS || w->phase == PHASE_BONUS_RESULT) {
         player_draw(&w->player, r, art, alpha);
     }
 

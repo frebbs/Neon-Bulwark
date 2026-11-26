@@ -183,6 +183,13 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         /* A decimal number: SDL_atof reads "1.25" (0 if it isn't one). */
         float s = (float)SDL_atof(value);
         ps->current->spread = SDL_clamp(s, 1.0f, WAVE_SPREAD_MAX);
+    } else if (strcmp(key, "event") == 0) {
+        WaveEventType type = wave_event_from_key(value);
+        if (type == WEVENT_COUNT) {
+            SDL_Log("Waves: unknown event '%s' (meteors, emp, flare or none)", value);
+        } else {
+            ps->current->event = type;
+        }
     } else if (strcmp(key, "entry") == 0) {
         EntryStyle style = wave_entry_from_key(value);
         if (style == ENTRY_STYLE_COUNT) {

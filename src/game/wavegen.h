@@ -40,6 +40,10 @@ void wavegen_pick_boss(Uint64 seed, int number, BossType *type, BossVariant *var
  * them on the same waves). */
 int wavegen_unlock_wave(EnemyType type);
 
+/* M11: generated waves can have a wave event (meteors, EMP, flare) from
+ * this wave on (Classic introduces them on waves 13-15). */
+#define WAVEGEN_EVENT_FROM 13
+
 /* What an enemy type costs from the wave budget. */
 int wavegen_cost(EnemyType type);
 

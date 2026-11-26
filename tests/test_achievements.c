@@ -269,7 +269,32 @@ static void test_real_data_file(void)
     }
     Achievements a;
     CHECK(achievements_load_defs(&a, path));
-    CHECK(a.count == 33);   /* 19 + 14 for the M8/M9 content (M10) */
+    CHECK(a.count == 43);   /* 19 + 14 for the M8/M9 content (M10) + 10 for M11 */
+
+    /* M11: the enemy numbers the file uses, and the bonus-stage filters. */
+    CHECK(ENEMY_ESCORT == 9 && ENEMY_TELEPORTER == 10 && ENEMY_KAMIKAZE == 11 && ENEMY_ELITE == 12);
+    {
+        int giant = achievements_find(&a, "giant_slayer"), perfect = achievements_find(&a, "perfect_bonus");
+        int sharp = achievements_find(&a, "sharp_eye");
+        CHECK(giant >= 0 && perfect >= 0 && sharp >= 0);
+        if (giant >= 0 && perfect >= 0 && sharp >= 0) {
+            GameEvent kill = ev(EVT_ENEMY_KILLED);
+            kill.value = ENEMY_KAMIKAZE;
+            achievements_on_event(&a, &kill);
+            CHECK(!a.unlocked[giant]);
+            kill.value = ENEMY_ELITE;
+            achievements_on_event(&a, &kill);
+            CHECK(a.unlocked[giant]);
+            GameEvent bonus = ev(EVT_BONUS_ENDED);
+            bonus.value = 29;
+            achievements_on_event(&a, &bonus);
+            CHECK(!a.unlocked[sharp] && !a.unlocked[perfect]);
+            bonus.value = 40;
+            bonus.perfect = true;
+            achievements_on_event(&a, &bonus);
+            CHECK(a.unlocked[sharp] && a.unlocked[perfect]);
+        }
+    }
     for (int i = 0; i < a.count; i++) {
         CHECK(a.defs[i].desc[0] != '\0');
     }
