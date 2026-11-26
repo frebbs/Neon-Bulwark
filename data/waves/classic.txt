@@ -1,16 +1,23 @@
 # Neon Bulwark: the Classic waves (hand-made). Read by src/game/wave.c.
 #
 # One [wave N] section per wave, numbered from 1 with no gaps.
-#   row = ...      5 rows, top row first, 10 letters each ('.' = empty cell)
+#   row = ...      up to 7 rows, top row first, up to 14 letters each ('.' = empty cell);
+#                  rows are left-aligned, the formation centres the columns it uses
+#   row = ... <    M11: the row slides on its own, starting left ('>' right; '<<' '>>' fast)
+#   row = ... ~    M11: the row weaves up and down
 #   boss = warden  a boss fight instead of a formation
 # Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner
 #   boss = hive    the boss: warden, hive, prism, helix, stinger or bastion
 #   variant = ...  optional twist: fortified, brood, lancer, gunship
 #   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low
+#   spread = 1.2   M11, optional: wider spacing for the later, bigger waves (1 .. 1.35)
+#   (a row shorter than the wave's widest is centred under it)
 # After the last wave, the waves from [loop] "from" onwards repeat forever.
 #
 # Each boss appears once: Warden 4, Hive Carrier 8, Prism Lance 12, Helix 16,
 # Stinger 20, Bastion 24. From wave 13 the formations take shapes.
+# M11: the waves grow from 10 x 5 to 14 x 7, mix types in a row, and from
+# wave 5 have rows that slide on their own or weave.
 #
 # Each new enemy type gets a wave of its own to be introduced.
 
@@ -23,141 +30,171 @@ row = RRRRRRRRRR
 
 [wave 2]
 # Divers
-row = SSSSSSSSSS
-row = DDDDDDDDDD
-row = HHHHHHHHHH
-row = RRRRRRRRRR
-row = RRRRRRRRRR
+row = SSSSSSSSSSS
+row = DDDDDDDDDDD
+row = HHHHHHHHHHH
+row = RRRRRRRRRRR
+row = RRRRRRRRRRR
 
 [wave 3]
-# Shielded
-row = OOOOOOOOOO
-row = HHHHHHHHHH
-row = DDDDDDDDDD
-row = RRRRRRRRRR
-row = RRRRRRRRRR
+# Shielded, and a mixed row
+row = OOOOOOOOOOOO
+row = HHHHHHHHHHHH
+row = DDDDDDDDDDDD
+row = RHRHRHRHRHRH
+row = RRRRRRRRRRRR
 
 [wave 4]
 boss = warden
 
 [wave 5]
-# Splitters
-row = SSSSSSSSSS
-row = XXXXXXXXXX
-row = HHHHHHHHHH
-row = DDDDDDDDDD
-row = RRRRRRRRRR
+# Splitters; the first rows that slide on their own
+row = SSSSSSSS <
+row = XXXXXXXX >
+row = HHHHHHHHHHHH
+row = DDDDDDDDDDDD
+row = RRRRRRRRRRRR
+row = RRRRRRRRRRRR
 
 [wave 6]
-# Gunners
-row = OOOOOOOOOO
-row = GGGGGGGGGG
-row = DDDDDDDDDD
-row = HHHHHHHHHH
-row = RRRRRRRRRR
+# Gunners; the first weaving rows
+row = OOOOOOOOOOOO
+row = GGGGGGGGGGGG ~
+row = DDDDDDDDDDDD
+row = HHHHHHHHHHHH
+row = RRRRRRRRRRRR ~
+row = RRRRRRRRRRRR
 
 [wave 7]
-row = GGGGGGGGGG
-row = OOOOOOOOOO
-row = XXXXXXXXXX
-row = DDDDDDDDDD
-row = RRRRRRRRRR
+# every row on its own, neighbours the other way
+row = GGGGGGGGGG <
+row = OOOOOOOOOO >
+row = XXXXXXXXXX <
+row = DDDDDDDDDD >
+row = RRRRRRRRRR <
 
 [wave 8]
 boss = hive
 
 [wave 9]
-row = OOOOOOOOOO
-row = GGGGGGGGGG
-row = XXXXXXXXXX
-row = DDDDDDDDDD
-row = DDDDDDDDDD
+spread = 1.1
+row = OOOOOOOOOOOOO
+row = GGGGGGGG >>
+row = XXXXXXXXXXXXX
+row = DDDDDDDD <<
+row = DXDXDXDXDXDXD
+row = RRRRRRRRRRRRR
 
 [wave 10]
-row = OOOOOOOOOO
-row = GGGGGGGGGG
-row = DDDDDDDDDD
-row = HHHHHHHHHH
-row = RRRRRRRRRR
+spread = 1.1
+row = OOOOOOOOOOOOO
+row = GGGGGGGGGGGGG ~
+row = DHDHDHDHDHDHD
+row = HHHHHHHHHHHHH ~
+row = RRRRRRRRRRRRR
+row = RSRSRSRSRSRSR
 
 [wave 11]
-row = GGGGGGGGGG
-row = OOOOOOOOOO
-row = XXXXXXXXXX
-row = DDDDDDDDDD
-row = RRRRRRRRRR
+spread = 1.1
+row = GGGGGGGGGGGGGG
+row = OOOOOOOOOOOOOO
+row = XXXXXXX <
+row = XXXXXXX >
+row = DDDDDDDDDDDDDD
+row = RRRRRRRRRRRRRR
 
 [wave 12]
 boss = prism
 
 [wave 13]
-row = O........O
-row = GG......GG
-row = XXX....XXX
-row = .DDD..DDD.
-row = ..HHHHHH..
+spread = 1.2
+row = O............O
+row = GG..........GG
+row = XXX........XXX
+row = .DDD......DDD.
+row = ..HHH....HHH..
+row = ...RRRRRRRR...
 
 [wave 14]
-row = OOOO..OOOO
-row = GGGG..GGGG
-row = DDDD..DDDD
-row = XXXX..XXXX
-row = RRRR..RRRR
+spread = 1.2
+row = OOOOOO..OOOOOO
+row = GGGGGG..GGGGGG ~
+row = DDDDDD..DDDDDD
+row = XXXXXX..XXXXXX ~
+row = RRRRRR..RRRRRR
+row = RRRRRR..RRRRRR
 
 [wave 15]
-row = GOGOGOGOGO
-row = XXXXXXXXXX
-row = DDDDDDDDDD
-row = SSSSSSSSSS
-row = HHHHHHHHHH
+spread = 1.2
+row = GOGOGOGOGOGOGO
+row = XXXXXXXXXX <
+row = DDDDDDDDDD >
+row = SSSSSSSSSSSSSS
+row = HSHSHSHSHSHSHS
+row = HHHHHHHHHHHHHH
 
 [wave 16]
 boss = helix
 
 [wave 17]
-row = ....OO....
-row = ..GGGGGG..
-row = XXXXXXXXXX
-row = ..DDDDDD..
-row = ....SS....
+spread = 1.25
+row = ......OO......
+row = ....GGGGGG....
+row = ..XXXXXXXXXX..
+row = DDDDDDDDDDDDDD ~
+row = ..DDDDDDDDDD..
+row = ....SSSSSS....
+row = ......SS......
 
 [wave 18]
-row = OO..OO..OO
-row = GG..GG..GG
-row = XX..XX..XX
-row = DD..DD..DD
-row = DD..DD..DD
+spread = 1.25
+row = OO..OO..OO..OO
+row = GG..GG..GG..GG <
+row = XX..XX..XX..XX
+row = DD..DD..DD..DD >
+row = DD..DD..DD..DD
+row = RR..RR..RR..RR
 
 [wave 19]
-row = OOOOOOOOOO
-row = GG......GG
-row = XX......XX
-row = DD......DD
-row = SSSSSSSSSS
+spread = 1.25
+row = OOOOOOOOOOOOOO
+row = GG..........GG
+row = XX..........XX
+row = DDDDDD >>
+row = SS..........SS
+row = SSSSSSSSSSSSSS
 
 [wave 20]
 boss = stinger
 
 [wave 21]
-row = OOO....OOO
-row = GGGG..GGGG
-row = XXXXXXXXXX
-row = DDDD..DDDD
-row = DDD....DDD
+spread = 1.3
+row = OOOO......OOOO <
+row = GGGGG....GGGGG >
+row = XXXXXXXXXXXXXX <
+row = DDDDDDDDDDDDDD >
+row = XXXXXXXXXXXXXX <
+row = GGGGG....GGGGG >
 
 [wave 22]
-row = O.O.O.O.O.
-row = .G.G.G.G.G
-row = X.X.X.X.X.
-row = .D.D.D.D.D
-row = S.S.S.S.S.
+spread = 1.3
+row = O.O.O.O.O.O.O.
+row = .G.G.G.G.G.G.G ~
+row = X.X.X.X.X.X.X.
+row = .D.D.D.D.D.D.D ~
+row = S.S.S.S.S.S.S.
+row = .H.H.H.H.H.H.H ~
+row = R.R.R.R.R.R.R.
 
 [wave 23]
-row = OOOOOOOOOO
-row = GGGGGGGGGG
-row = XXXXXXXXXX
-row = DDDDDDDDDD
-row = OOOOOOOOOO
+spread = 1.3
+row = OOOOOOOOOOOOOO
+row = GXGXGXGXGXGXGX ~
+row = XXXXXXXXXXXXXX
+row = DDDDDDD <<
+row = DDDDDDD >>
+row = OHOHOHOHOHOHOH ~
+row = OOOOOOOOOOOOOO
 
 [wave 24]
 boss = bastion

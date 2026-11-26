@@ -13,6 +13,10 @@
 #define CELL_H             (80.0f * WORLD_SCALE)    /* vertical spacing between rows      */
 #define SCREEN_MARGIN      40.0f   /* how close to the screen edge they come */
 #define DROP_DISTANCE      (36.0f * WORLD_SCALE)   /* how far they descend at each edge */
+#define WEAVE_AMPLITUDE    (CELL_H * 0.4f)  /* (of the standard spacing, whatever the spread) */
+#define WEAVE_AMPLITUDE_   0  /* how far a weaving row ripples up and down        */
+#define WEAVE_SPEED         2.4f            /* radians per second                               */
+#define WEAVE_STEP          0.7f            /* phase difference between neighbours: the ripple  */
 #define DROP_SPEED        260.0f   /* units per second while descending      */
 
 /* Diving (all speeds are scaled by Formation.dive_scale). */
@@ -59,6 +63,22 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
 {
     memset(f, 0, sizeof *f);   /* also marks every slot dead */
     f->dive_scale = 1.0f;
+    int min_col = FORMATION_COLS, max_col = -1;   /* the columns the wave actually uses */
+    /* M11 spread: wider spacing for later waves (rows a little more apart
+     * too). Never so wide that the widest row can't fit on the screen. */
+    float spread = def->spread > 0.0f ? def->spread : 1.0f;
+    {
+        int widest = 0;
+        for (int row = 0; row < FORMATION_ROWS; row++) {
+            for (int col = 0; col < FORMATION_COLS; col++) {
+                if (def->cells[row][col] != WAVE_EMPTY) widest = SDL_max(widest, col + 1);
+            }
+        }
+        float room = (float)GAME_WIDTH - 2.0f * SCREEN_MARGIN - ENEMY_HIT_W - 40.0f;
+        if (widest > 1) spread = SDL_min(spread, room / ((float)(widest - 1) * CELL_W));
+        spread = SDL_max(spread, 1.0f);
+    }
+    const float cell_w = CELL_W * spread, cell_h = CELL_H * (1.0f + (spread - 1.0f) * 0.5f);
 
     for (int row = 0; row < FORMATION_ROWS; row++) {
         for (int col = 0; col < FORMATION_COLS; col++) {
@@ -69,7 +89,9 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
             if (type < 0 || type >= ENEMY_TYPE_COUNT || type == ENEMY_SPLITLING || type == ENEMY_DRONE) continue;
             /* 2D grid stored in a 1D array: row-major index. */
             Enemy *e = &f->enemies[row * FORMATION_COLS + col];
-            e->local = vec2((float)col * CELL_W, (float)row * CELL_H);
+            e->local = vec2((float)col * cell_w, (float)row * cell_h);
+            if (col < min_col) min_col = col;
+            if (col > max_col) max_col = col;
             e->type  = type;
             e->state = ENEMY_IN_FORMATION;
             e->hp    = enemy_max_hp(e->type);
@@ -79,27 +101,70 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
     }
     f->grid_count = f->alive_count;
 
-    /* Centre the grid horizontally. Later waves start a little lower (up to
-     * 2 rows of extra descent), which adds pressure. */
-    float grid_w = (float)(FORMATION_COLS - 1) * CELL_W;
+    /* Centre the columns the wave uses (rows are written left-aligned in
+     * the data, so a 10-wide wave sits in columns 0-9 of the 14). Later
+     * waves start a little lower (up to 2 rows of extra descent). */
+    if (max_col < 0) { min_col = 0; max_col = FORMATION_COLS - 1; }   /* an empty wave: any centre will do */
+    float used_left = (float)min_col * cell_w, used_w = (float)(max_col - min_col) * cell_w;
     int extra_rows = (int)SDL_roundf(2.0f * pressure);   /* 0, 1 or 2 rows lower */
-    f->origin      = vec2(((float)GAME_WIDTH - grid_w) * 0.5f, 170.0f + (float)extra_rows * 30.0f);
+    f->origin      = vec2(((float)GAME_WIDTH - used_w) * 0.5f - used_left, 170.0f + (float)extra_rows * 30.0f);
     f->prev_origin = f->origin;
     f->direction   = 1.0f;
     f->base_speed  = 70.0f + 100.0f * pressure;   /* 70 on wave 1, ~152 on wave 18, never above 170 */
+
+    /* How each row moves (M11). A sliding row starts where the grid is and
+     * goes its own way from there. */
+    for (int row = 0; row < FORMATION_ROWS; row++) {
+        RowMotion *m = &f->rows[row];
+        m->move  = def->row_move[row];
+        m->speed = SDL_fabsf(def->row_speed[row]) > 0.0f ? SDL_fabsf(def->row_speed[row]) : 1.0f;
+        m->dir   = def->row_speed[row] < 0.0f ? -1.0f : 1.0f;
+        m->x     = m->prev_x = f->origin.x;
+    }
+}
+
+/* The row and column of a GRID enemy, from where it sits in the array.
+ * 'e - f->enemies' is POINTER ARITHMETIC: subtracting two pointers into the
+ * same array gives how many elements apart they are, i.e. e's index. */
+static int enemy_index(const Formation *f, const Enemy *e)
+{
+    return (int)(e - f->enemies);
+}
+
+/* The slot of grid enemy 'e' this tick (prev = false) or last tick (true). */
+static Vec2 slot_at(const Formation *f, const Enemy *e, bool prev)
+{
+    int index = enemy_index(f, e);
+    Vec2 o = prev ? f->prev_origin : f->origin;
+    if (index < 0 || index >= FORMATION_MAX) return vec2_add(o, e->local);   /* spare slots have no row */
+    int row = index / FORMATION_COLS, col = index % FORMATION_COLS;
+    const RowMotion *m = &f->rows[row];
+    float x = o.x, y = o.y;
+    if (m->move == ROW_SLIDE) {
+        x = prev ? m->prev_x : m->x;
+    } else if (m->move == ROW_WEAVE) {
+        float t = prev ? f->prev_anim_time : f->anim_time;
+        y += WEAVE_AMPLITUDE * SDL_sinf(t * WEAVE_SPEED + (float)col * WEAVE_STEP);
+    }
+    return vec2(x + e->local.x, y + e->local.y);
 }
 
 /* Finds the left-most and right-most local x of living GRID enemies (their
  * slots count even while they dive, so a returning Diver's slot stays on
  * screen). Results come back through the two pointer parameters, the C way
  * of returning two values. */
-static void living_extent(const Formation *f, float *min_x, float *max_x)
+/* 'only_row' >= 0 looks at that row alone; 'skip_slides' leaves out the
+ * rows that slide on their own (they don't steer the grid). */
+static void living_extent(const Formation *f, float *min_x, float *max_x, int only_row, bool skip_slides)
 {
     *min_x =  1e9f;   /* '*min_x = ...' writes to the caller's variable */
     *max_x = -1e9f;
     for (int i = 0; i < FORMATION_MAX; i++) {
         const Enemy *e = &f->enemies[i];
+        int row = i / FORMATION_COLS;
         if (!e->alive) continue;
+        if (only_row >= 0 && row != only_row) continue;
+        if (skip_slides && f->rows[row].move == ROW_SLIDE) continue;
         if (e->local.x < *min_x) *min_x = e->local.x;
         if (e->local.x > *max_x) *max_x = e->local.x;
     }
@@ -133,7 +198,7 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
         break;
 
     case ENEMY_RETURNING: {
-        Vec2  slot = vec2_add(f->origin, e->local);   /* where its slot is now */
+        Vec2  slot = slot_at(f, e, false);   /* where its slot is now */
         Vec2  to   = vec2_sub(slot, e->pos);
         float dist = vec2_length(to);
         float step = RETURN_SPEED * s * dt;
@@ -170,8 +235,10 @@ static void update_mover(Formation *f, Enemy *e, float dt, bool moving)
 
 void formation_update(Formation *f, float dt, bool moving)
 {
-    f->prev_origin = f->origin;
-    f->anim_time  += dt;
+    f->prev_origin    = f->origin;
+    f->prev_anim_time = f->anim_time;
+    f->anim_time     += dt;
+    for (int r = 0; r < FORMATION_ROWS; r++) f->rows[r].prev_x = f->rows[r].x;
 
     int grid_alive = 0;
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
@@ -188,6 +255,32 @@ void formation_update(Formation *f, float dt, bool moving)
         return;
     }
 
+    /* Fewer enemies = faster. With 1 left it moves at 2.8x base speed.
+     * Measured against the wave's own starting count, so a small shape
+     * starts at the normal speed too. */
+    float killed_fraction = 1.0f - (float)grid_alive / (float)SDL_max(f->grid_count, 1);
+    float speed = f->base_speed * (1.0f + 1.8f * killed_fraction);
+    float half_w = ENEMY_HIT_W * 0.5f;
+    float min_x, max_x;
+
+    /* Sliding rows (M11) go their own way all the time, even while the
+     * grid drops, each bouncing off the screen edges by itself. */
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        RowMotion *m = &f->rows[r];
+        if (m->move != ROW_SLIDE) continue;
+        living_extent(f, &min_x, &max_x, r, false);
+        if (min_x > max_x) continue;   /* nobody left in this row */
+        m->x += m->dir * speed * m->speed * dt;
+        float left = m->x + min_x - half_w, right = m->x + max_x + half_w;
+        if (m->dir > 0.0f && right > (float)GAME_WIDTH - SCREEN_MARGIN) {
+            m->x  -= right - ((float)GAME_WIDTH - SCREEN_MARGIN);
+            m->dir = -1.0f;
+        } else if (m->dir < 0.0f && left < SCREEN_MARGIN) {
+            m->x  += SCREEN_MARGIN - left;
+            m->dir = 1.0f;
+        }
+    }
+
     if (f->drop_remaining > 0.0f) {
         /* Descending smoothly instead of jumping. */
         float step = SDL_min(f->drop_remaining, DROP_SPEED * dt);
@@ -196,16 +289,13 @@ void formation_update(Formation *f, float dt, bool moving)
         return;
     }
 
-    /* Fewer enemies = faster. With 1 left it moves at 2.8x base speed.
-     * Measured against the wave's own starting count, so a small shape
-     * starts at the normal speed too. */
-    float killed_fraction = 1.0f - (float)grid_alive / (float)SDL_max(f->grid_count, 1);
-    float speed = f->base_speed * (1.0f + 1.8f * killed_fraction);
     f->origin.x += f->direction * speed * dt;
 
-    float min_x, max_x;
-    living_extent(f, &min_x, &max_x);   /* pass ADDRESSES so the function can fill them */
-    float half_w = ENEMY_HIT_W * 0.5f;
+    /* The grid turns (and drops) at the edges by the rows that move with
+     * it. If EVERY row slides, the grid still marches invisibly with all of
+     * them as if they were grid rows, so the wave still comes down. */
+    living_extent(f, &min_x, &max_x, -1, true);   /* pass ADDRESSES so the function can fill them */
+    if (min_x > max_x) living_extent(f, &min_x, &max_x, -1, false);
     float left   = f->origin.x + min_x - half_w;
     float right  = f->origin.x + max_x + half_w;
 
@@ -225,7 +315,15 @@ Vec2 formation_enemy_pos(const Formation *f, const Enemy *e)
     if (e->state != ENEMY_IN_FORMATION) {
         return e->pos;
     }
-    return vec2_add(f->origin, e->local);
+    return slot_at(f, e, false);
+}
+
+Vec2 formation_enemy_prev_pos(const Formation *f, const Enemy *e)
+{
+    if (e->state != ENEMY_IN_FORMATION) {
+        return e->prev_pos;
+    }
+    return slot_at(f, e, true);
 }
 
 bool formation_hit(Formation *f, Enemy *e)
@@ -263,7 +361,7 @@ Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x)
 
     Enemy *e = &f->enemies[candidates[rng_range(rng, 0, n)]];
     e->pos      = formation_enemy_pos(f, e);   /* still IN_FORMATION here: its slot */
-    e->prev_pos = vec2_add(f->prev_origin, e->local);   /* where it was drawn last tick */
+    e->prev_pos = slot_at(f, e, true);   /* where it was drawn last tick */
     e->state    = ENEMY_DIVING;
     e->target_x = target_x;
     /* Start with a little hop up and outwards, away from the centre, before
@@ -365,12 +463,13 @@ const Enemy *formation_pick_shooter(const Formation *f, Rng *rng)
 
 float formation_lowest_y(const Formation *f)
 {
-    float lowest = -1e9f;
+    float lowest = -1e9f;   /* the lowest slot centre (weaving rows dip below their line) */
     for (int i = 0; i < FORMATION_MAX; i++) {
         const Enemy *e = &f->enemies[i];
-        if (e->alive && e->state == ENEMY_IN_FORMATION && e->local.y > lowest) lowest = e->local.y;
+        if (!e->alive || e->state != ENEMY_IN_FORMATION) continue;
+        lowest = SDL_max(lowest, slot_at(f, e, false).y);
     }
-    return f->origin.y + lowest + ENEMY_HIT_H * 0.5f;
+    return lowest + ENEMY_HIT_H * 0.5f;
 }
 
 Vec2 enemy_hit_size(EnemyType type)
@@ -674,7 +773,6 @@ static void draw_enemy_sprite(Renderer *r, const Texture *tex, const Enemy *e, V
 
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha)
 {
-    Vec2 origin = vec2_lerp(f->prev_origin, f->origin, alpha);
 
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &f->enemies[i];
@@ -685,7 +783,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         float t = f->anim_time + (float)i * 0.37f;
         Vec2  p;
         if (e->state == ENEMY_IN_FORMATION) {
-            p = vec2_add(origin, e->local);
+            p = vec2_lerp(slot_at(f, e, true), slot_at(f, e, false), alpha);
             p.y += 3.0f * SDL_sinf(t * 2.0f);   /* gentle bob */
         } else {
             p = vec2_lerp(e->prev_pos, e->pos, alpha);

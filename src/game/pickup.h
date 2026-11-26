@@ -107,6 +107,11 @@ float pickup_drop_chance(EnemyType type);
  * World's drop stream). */
 PickupType pickup_choose(Rng *rng);
 
+/* The same, with the smart bomb's weight given (M11: it grows with the
+ * waves, see powerups_drop). */
+PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight);
+int        pickup_weight(PickupType type);
+
 /* The icon sprite for 'type', or NULL (no art, vector mode, not loaded). */
 const Texture *pickup_icon(const Art *art, PickupType type);
 

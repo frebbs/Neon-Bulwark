@@ -96,6 +96,7 @@ typedef struct World {
     Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never
                                   * change which enemy fires or dives (and vice versa) */
     int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
+    int        drops_since_bomb; /* M11: capsules since the last smart bomb (BOMB_PITY_DROPS forces one) */
     Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
     float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
 

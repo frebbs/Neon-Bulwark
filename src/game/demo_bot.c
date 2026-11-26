@@ -190,14 +190,15 @@ float demo_bot_shot_value(const World *w, float x)
     const float speed    = weapon_def(w->player.weapon)->shot_speed;
     float best = 0.0f;
 
-    /* The formation moves as one: its velocity from the last tick's step. */
-    Vec2 march = vec2_scale(vec2_sub(w->formation.origin, w->formation.prev_origin), 1.0f / GAME_TICK_DT);
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &w->formation.enemies[i];
         if (!e->alive) continue;
         bool in_grid = e->state == ENEMY_IN_FORMATION;
-        Vec2 p   = in_grid ? vec2_add(w->formation.origin, e->local) : e->pos;
-        Vec2 vel = in_grid ? march : e->vel;
+        /* Each enemy's own velocity from its last step: rows can move
+         * differently now (M11: sliding and weaving rows). */
+        Vec2 p   = formation_enemy_pos(&w->formation, e);
+        Vec2 vel = in_grid ? vec2_scale(vec2_sub(p, formation_enemy_prev_pos(&w->formation, e)), 1.0f / GAME_TICK_DT)
+                           : e->vel;
         if (p.y > muzzle_y) continue;
         if (!would_hit(x, muzzle_y, speed, p, vel, enemy_hit_size(e->type).x * 0.5f)) continue;
         /* Lower enemies are more urgent (they land sooner); flyers are worth chasing. */

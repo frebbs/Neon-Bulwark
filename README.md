@@ -65,7 +65,9 @@ count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large
 **Settings > Render:** 1080P (default: the game is drawn at 1920x1080 and scaled up to the screen,
 lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4K: sharpest).
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
-(24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
+(24 waves meeting each of the six bosses once; edit the file and rebuild to change them; a row
+ending in `<` or `>` slides on its own, `<<`/`>>` faster, `~` weaves up and down; `spread = 1.2` spaces a
+wave out; short rows are centred); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
 **Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
 (hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom

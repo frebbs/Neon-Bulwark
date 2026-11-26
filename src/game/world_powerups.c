@@ -17,6 +17,7 @@
  * last drop, so a long dry spell can't last for ever. */
 #define PICKUP_MAX_FALLING      2      /* never more capsules than this in play */
 #define PICKUP_PITY         0.003f
+#define BOMB_PITY_DROPS      15        /* M11: never more capsules than this in a row without a smart bomb */
 #define STORAGE_FULL_SCORE    250      /* a special caught with every slot full */
 
 /* Specials. */
@@ -58,10 +59,21 @@ static bool run_paused(const World *w)
 
 bool powerups_drop(World *w, Vec2 pos)
 {
-    PickupType what = pickup_choose(&w->drop_rng);
+    /* M11: the smart bomb (the capsule that clears most of a wave) gets
+     * more likely as the waves get bigger and harder: its weight grows from
+     * 5 to 16 of ~100 with the wave's pressure. And it's never TOO rare:
+     * after BOMB_PITY_DROPS capsules without one, the next one is a bomb. */
+    PickupType what;
+    if (w->drops_since_bomb >= BOMB_PITY_DROPS) {
+        what = PICKUP_BOMB;
+    } else {
+        int weight = pickup_weight(PICKUP_BOMB) + (int)(11.0f * wave_pressure(w->wave, w->difficulty) + 0.5f);
+        what = pickup_choose_bomb_weight(&w->drop_rng, weight);
+    }
     if (pickups_spawn(&w->pickups, pos, what) == NULL) {
         return false;
     }
+    w->drops_since_bomb = (what == PICKUP_BOMB) ? 0 : w->drops_since_bomb + 1;
     world_emit(w, EVT_PICKUP_DROPPED, (int)what, pos.x);
     return true;
 }

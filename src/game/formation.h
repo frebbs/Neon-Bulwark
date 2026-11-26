@@ -68,8 +68,8 @@ typedef struct Enemy {
 } Enemy;
 
 enum {
-    FORMATION_COLS     = 10,
-    FORMATION_ROWS     = 5,
+    FORMATION_COLS     = 14,   /* M11: up from 10 x 5; a wave can use any part of it */
+    FORMATION_ROWS     = 7,
     FORMATION_MAX      = FORMATION_COLS * FORMATION_ROWS,   /* slots in the grid */
     FORMATION_EXTRA    = 24,                                /* spare slots for Splitlings */
     FORMATION_CAPACITY = FORMATION_MAX + FORMATION_EXTRA,   /* the whole array */
@@ -78,6 +78,20 @@ enum {
 /* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
 #define ENEMY_HIT_W (60.0f * WORLD_SCALE)
 #define ENEMY_HIT_H (44.0f * WORLD_SCALE)
+
+/* How a row of the grid moves (M11 "living formations"). */
+typedef enum RowMove {
+    ROW_GRID,    /* with the whole formation: sideways, dropping at the edges (the classic march) */
+    ROW_SLIDE,   /* on its own: bounces between the screen edges at its own speed, never drops by itself */
+    ROW_WEAVE,   /* with the formation, rippling up and down in a sine wave along the row */
+} RowMove;
+
+typedef struct RowMotion {
+    RowMove move;
+    float   speed;      /* SLIDE: x the formation's speed (1 normal, 1.5 fast) */
+    float   dir;        /* SLIDE: +1 moving right, -1 moving left */
+    float   x, prev_x;  /* SLIDE: the row's own horizontal origin (the grid's is origin.x) */
+} RowMotion;
 
 typedef struct Formation {
     /* index = row * FORMATION_COLS + col for the grid; FORMATION_MAX and up
@@ -91,6 +105,8 @@ typedef struct Formation {
     float base_speed;       /* sideways speed for this wave, before the "fewer enemies" boost */
     int   grid_count;       /* enemies the grid started the wave with (shapes can have fewer than FORMATION_MAX) */
     float anim_time;
+    float prev_anim_time;   /* last tick's anim_time: weaving rows are interpolated with it */
+    RowMotion rows[FORMATION_ROWS];   /* how each row moves (from the WaveDef) */
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
     float drone_target_x;   /* where drones steer to (the World sets it to the ship's x each tick) */
 } Formation;
@@ -111,8 +127,14 @@ void formation_spawn(Formation *f, const struct WaveDef *def, float pressure);
  * always move. */
 void formation_update(Formation *f, float dt, bool moving);
 
-/* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f. */
+/* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f.
+ * For an enemy in formation that's its slot, which depends on how its row
+ * moves (grid, slide or weave). */
 Vec2 formation_enemy_pos(const Formation *f, const Enemy *e);
+
+/* Where it was LAST tick (for drawing between ticks, and for working out
+ * how fast it moves: (pos - prev) / dt). */
+Vec2 formation_enemy_prev_pos(const Formation *f, const Enemy *e);
 
 /* One hit on 'e'. Returns true if that destroyed it (hp reached 0); false
  * means it only lost shield (and flashes). */

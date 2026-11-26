@@ -250,6 +250,7 @@ static void start_new_game(World *w)
      * for the same kills every attempt. */
     rng_seed(&w->drop_rng, w->wave_seed, 2);
     w->kills_since_drop = 0;
+    w->drops_since_bomb = 0;
     powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
     w->cheated = w->cheat_infinite_lives;

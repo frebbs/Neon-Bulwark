@@ -398,6 +398,39 @@ static void test_capsules(void)
     CHECK(caught == 1 && pickups_count(&w.pickups) == 0);
 }
 
+/* M11: the smart bomb is rare but always comes: never more than 15
+ * capsules in a row without one, and more often on later waves. */
+static void test_bomb_drops(void)
+{
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 77, DIFFICULTY_NORMAL, false);
+    int since = 0, worst = 0, bombs_early = 0;
+    for (int i = 0; i < 2000; i++) {
+        pickups_clear(&w.pickups);
+        CHECK(powerups_drop(&w, vec2(500.0f, 300.0f)));
+        bool bomb = count_events(&w, EVT_PICKUP_DROPPED, PICKUP_BOMB) > 0;
+        events_clear(&w.events);
+        bombs_early += bomb;
+        since = bomb ? 0 : since + 1;
+        worst = SDL_max(worst, since);
+    }
+    CHECK(worst <= 15);
+    /* Later waves: the bomb's weight grows with the wave pressure. */
+    w.wave = 20;
+    int bombs_late = 0;
+    for (int i = 0; i < 2000; i++) {
+        pickups_clear(&w.pickups);
+        powerups_drop(&w, vec2(500.0f, 300.0f));
+        bombs_late += count_events(&w, EVT_PICKUP_DROPPED, PICKUP_BOMB) > 0;
+        events_clear(&w.events);
+    }
+    printf("  smart bombs in 2000 capsules: %d on wave 1, %d on wave 20 (longest gap %d)\n", bombs_early, bombs_late, worst);
+    CHECK(bombs_late > bombs_early + 100);
+    CHECK(bombs_early >= 2000 / 16);   /* the guarantee alone gives at least 1 in 16 */
+}
+
 /* A death takes the weapon; the wreck can't catch capsules; game over
  * clears them. */
 static void test_death(void)
@@ -1253,6 +1286,7 @@ int main(void)
     test_weapon_timer();
     test_laser_pierce();
     test_capsules();
+    test_bomb_drops();
     test_death();
     test_drops();
     test_boss_drops();

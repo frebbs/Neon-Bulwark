@@ -48,6 +48,33 @@ int wave_enemy_count(const WaveDef *def)
     return n;
 }
 
+void wave_center_rows(WaveDef *def)
+{
+    /* Each row's width: from its first to its last enemy. The widest row
+     * sets the wave's width; every narrower row moves right by half the
+     * difference, so it sits centred under the others instead of hanging
+     * off to the left (short rows read as "enemies missing"). */
+    int first[FORMATION_ROWS], last[FORMATION_ROWS], widest = 0;
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        first[r] = FORMATION_COLS;
+        last[r]  = -1;
+        for (int c = 0; c < FORMATION_COLS; c++) {
+            if (def->cells[r][c] == WAVE_EMPTY) continue;
+            if (c < first[r]) first[r] = c;
+            last[r] = c;
+        }
+        if (last[r] >= 0) widest = SDL_max(widest, last[r] + 1);   /* rows start at column 0 */
+    }
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        if (last[r] < 0) continue;
+        int shift = (widest - (last[r] + 1)) / 2;
+        if (shift <= 0) continue;
+        for (int c = FORMATION_COLS - 1; c >= 0; c--) {   /* right to left, so nothing is overwritten */
+            def->cells[r][c] = (c - shift >= 0) ? def->cells[r][c - shift] : WAVE_EMPTY;
+        }
+    }
+}
+
 /* One letter of a "row = ..." line. Anything unknown is an empty cell (and
  * '*bad' is set so the loader can warn). */
 static EnemyType cell_from_letter(char ch, bool *bad)
@@ -127,6 +154,10 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
                 ps->current->boss_variant = (BossVariant)v;
             }
         }
+    } else if (strcmp(key, "spread") == 0) {
+        /* A decimal number: SDL_atof reads "1.25" (0 if it isn't one). */
+        float s = (float)SDL_atof(value);
+        ps->current->spread = SDL_clamp(s, 1.0f, WAVE_SPREAD_MAX);
     } else if (strcmp(key, "modifiers") == 0) {
         /* A comma-separated list: "fast, barrage". strstr finds a key
          * anywhere in the text: simple, and fine for a handful of words
@@ -140,13 +171,28 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
             return;
         }
         bool bad = false;
-        /* A short row leaves the rest of its cells empty; extra letters are
-         * ignored. value[c] is the c-th character of the string. */
-        size_t len = strlen(value);
+        int  row = ps->rows_read;
+        /* The letters run up to the first space; after it an optional
+         * movement marker (M11): '<' or '>' = the row slides on its own,
+         * starting left or right ('<<' / '>>' = fast), '~' = it weaves.
+         * strcspn counts the characters before the first space or tab. */
+        size_t len = strcspn(value, " \t");
         for (int c = 0; c < FORMATION_COLS && (size_t)c < len; c++) {
-            ps->current->cells[ps->rows_read][c] = cell_from_letter(value[c], &bad);
+            ps->current->cells[row][c] = cell_from_letter(value[c], &bad);
         }
-        if (bad) SDL_Log("waves: [%s] row %d has an unknown letter (used '.')", section, ps->rows_read + 1);
+        if (len > FORMATION_COLS) SDL_Log("waves: [%s] row %d is longer than %d; the rest is ignored", section, row + 1, FORMATION_COLS);
+        if (bad) SDL_Log("waves: [%s] row %d has an unknown letter (used '.')", section, row + 1);
+        const char *mark = value + len;
+        while (*mark == ' ' || *mark == '\t') mark++;   /* skip the spaces: a pointer walking along the string */
+        if (*mark == '<' || *mark == '>') {
+            bool fast = mark[1] == mark[0];
+            ps->current->row_move[row]  = ROW_SLIDE;
+            ps->current->row_speed[row] = (fast ? 1.5f : 1.0f) * (*mark == '<' ? -1.0f : 1.0f);
+        } else if (*mark == '~') {
+            ps->current->row_move[row] = ROW_WEAVE;
+        } else if (*mark != '\0') {
+            SDL_Log("waves: [%s] row %d: unknown marker '%s' (use < > << >> ~)", section, row + 1, mark);
+        }
         ps->rows_read++;
     }
 }
@@ -160,6 +206,9 @@ bool wave_set_parse(WaveSet *set, const char *text)
     if (set->count == 0) {
         SDL_Log("waves: no waves found");
         ps.ok = false;
+    }
+    for (int i = 0; i < set->count; i++) {
+        wave_center_rows(&set->waves[i]);
     }
     for (int i = 0; i < set->count && ps.ok; i++) {
         if (set->waves[i].kind == WAVE_FORMATION && wave_enemy_count(&set->waves[i]) == 0) {

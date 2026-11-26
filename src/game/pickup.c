@@ -26,7 +26,7 @@ static const PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
     [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14, false },   /* magenta */
     [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12, true },   /* blue: a bubble */
     [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10, true },   /* sky     */
-    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   7, true },   /* red     */
+    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   5, true },   /* red: grows on later waves (M11) */
     [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10, true },   /* violet: T for time */
     [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8, true },   /* white: W for walls */
     /* Weight 1 of about 95: roughly one capsule in a hundred is a 1-UP. */
@@ -138,18 +138,32 @@ float pickup_drop_chance(EnemyType type)
     return (type >= 0 && type < ENEMY_TYPE_COUNT) ? CHANCE[type] : 0.0f;
 }
 
+int pickup_weight(PickupType type)
+{
+    return info(type)->weight;
+}
+
 PickupType pickup_choose(Rng *rng)
+{
+    return pickup_choose_bomb_weight(rng, PICKUP_INFO[PICKUP_BOMB].weight);
+}
+
+PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight)
 {
     /* A WEIGHTED choice: add up all the weights, pick a number below the
      * total, then walk the table subtracting weights until the number
      * falls inside one. A type with weight 16 is twice as likely as one
      * with weight 8. */
+    int weights[PICKUP_TYPE_COUNT];
     int total = 0;
-    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) total += PICKUP_INFO[t].weight;
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
+        weights[t] = (t == PICKUP_BOMB) ? SDL_max(bomb_weight, 0) : PICKUP_INFO[t].weight;
+        total += weights[t];
+    }
     int roll = rng_range(rng, 0, total);
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
-        if (roll < PICKUP_INFO[t].weight) return (PickupType)t;
-        roll -= PICKUP_INFO[t].weight;
+        if (roll < weights[t]) return (PickupType)t;
+        roll -= weights[t];
     }
     return PICKUP_RAPID;   /* not reached; keeps the compiler sure we return something */
 }
