@@ -29,6 +29,7 @@ typedef struct Menu {
     int   selected;       /* 0 .. count-1 */
     int   held;           /* direction held last tick (for key repeat), 0 = none */
     float repeat_timer;   /* seconds until a held direction repeats */
+    float row_height;     /* spacing of the rows when drawn; 0 = the standard 74 */
 } Menu;
 
 /* What one item looks like this frame. 'value' may be NULL (a plain item,

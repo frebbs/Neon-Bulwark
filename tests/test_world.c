@@ -1206,10 +1206,10 @@ static void test_boss(void)
     shoot_up_at(&w, &in, boss_core_pos(&w.boss));
     CHECK(w.boss.hp == hp - BOSS_CORE_DAMAGE);
     hp = w.boss.hp;
-    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 60.0f, w.boss.pos.y));   /* near the core */
+    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 60.0f * WORLD_SCALE, w.boss.pos.y));   /* near the core */
     int near = hp - w.boss.hp;
     hp = w.boss.hp;
-    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 200.0f, w.boss.pos.y));  /* out on a wing (not the very
+    shoot_up_at(&w, &in, vec2(w.boss.pos.x - 200.0f * WORLD_SCALE, w.boss.pos.y));  /* out on a wing (not the very
                                                                          tip: the boss drifts while the shot flies) */
     int far = hp - w.boss.hp;
     CHECK(near > far && far >= 1 && near < BOSS_CORE_DAMAGE);

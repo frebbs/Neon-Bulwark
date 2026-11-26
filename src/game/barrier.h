@@ -12,6 +12,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
@@ -24,9 +26,9 @@ enum {
     BARRIER_SEGMENTS = BARRIER_COLS * BARRIER_ROWS,
 };
 
-#define BARRIER_SEG_W  26.0f   /* one segment's size, in game units */
-#define BARRIER_SEG_H  16.0f
-#define BARRIER_GAP     4.0f   /* space between segments            */
+#define BARRIER_SEG_W  (26.0f * WORLD_SCALE)   /* one segment's size, in game units */
+#define BARRIER_SEG_H  (16.0f * WORLD_SCALE)
+#define BARRIER_GAP     (4.0f * WORLD_SCALE)   /* space between segments */
 
 typedef struct BarrierSegment {
     Vec2  pos;        /* centre (fixed: barriers don't move) */

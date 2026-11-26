@@ -9,13 +9,13 @@
 #include "render/neon.h"
 
 /* Tuning values. These will move to data files and difficulty profiles later. */
-#define DRONE_OFFSET_X        78.0f    /* drones fly this far either side of the ship */
+#define DRONE_OFFSET_X        (78.0f * WORLD_SCALE)   /* drones fly this far either side of the ship */
 #define DRONE_FOLLOW          10.0f    /* how quickly they catch up (higher = tighter) */
 #define DRONE_FIRE_INTERVAL    0.55f   /* seconds between two drone volleys */
 #define DRONE_SHOT_SPEED    1400.0f
 #define DRONE_MAX_SHOTS        6       /* drone shots on screen at once */
 #define PLAYER_SPEED          900.0f   /* units per second                     */
-#define PLAYER_HALF_WIDTH      44.0f   /* keeps the ship fully on screen       */
+#define PLAYER_HALF_WIDTH      (44.0f * WORLD_SCALE)   /* keeps the ship fully on screen */
 #define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
 
 void player_init(Player *p)
@@ -164,6 +164,7 @@ static Vec2 ship_sprite_size(const Texture *tex, float scale)
 static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
 {
     if (p->shield) {
+        renderer_set_scale(r, o, WORLD_SCALE);   /* the bubble hugs the (scaled) ship */
         const Color blue = { 0.35f, 0.55f, 1.0f, 0.55f + 0.2f * SDL_sinf(p->anim_time * 6.0f) };
         enum { SEGMENTS = 24 };
         for (int i = 0; i < SEGMENTS; i++) {
@@ -173,6 +174,7 @@ static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
             Vec2 p1 = vec2(o.x + SDL_cosf(a1) * 64.0f, o.y - 4.0f + SDL_sinf(a1) * 52.0f);
             neon_line(r, p0, p1, 2.5f, blue);
         }
+        renderer_reset_scale(r);
     }
     if (p->drone_time > 0.0f) {
         /* In their last 3 seconds they blink, like the weapon bar. */
@@ -183,8 +185,10 @@ static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
             Vec2 d = vec2_lerp(p->drone_prev[i], p->drone_pos[i], alpha);
             d.y += 4.0f * SDL_sinf(p->anim_time * 5.0f + (float)i * 3.1f);   /* a gentle bob, out of step */
             const Vec2 diamond[4] = { { 0.0f, -14.0f }, { 10.0f, 0.0f }, { 0.0f, 12.0f }, { -10.0f, 0.0f } };
+            renderer_set_scale(r, d, WORLD_SCALE);   /* each drone around its own centre */
             neon_poly(r, diamond, 4, d, 2.5f, sky);
             renderer_rect(r, d, 4.0f, 4.0f, (Color){ 2.0f, 2.2f, 2.4f, 1.0f });   /* hot core */
+            renderer_reset_scale(r);
         }
     }
 }
@@ -207,6 +211,11 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
 
     draw_specials(p, r, o, alpha);
 
+    /* The ship itself: drawn at design size, shrunk to WORLD_SCALE around
+     * its centre (the flame, the sprite and the vector hull alike). Every
+     * return below resets the scale first. */
+    renderer_set_scale(r, o, WORLD_SCALE);
+
     const Color hull      = { 0.1f, 0.95f, 1.0f, 1.0f };   /* neon cyan    */
     const Color cutout    = { 0.02f, 0.01f, 0.06f, 1.0f }; /* background   */
     const Color accent    = { 1.0f, 0.2f, 0.8f, 1.0f };    /* neon magenta */
@@ -223,6 +232,7 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
         Vec2 size = ship_sprite_size(tex, 1.0f);
         Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
         renderer_sprite(r, tex, o, size.x, size.y, 0.0f, tint);
+        renderer_reset_scale(r);
         return;
     }
 
@@ -234,6 +244,7 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     /* Wing-tip lights. */
     renderer_rect(r, vec2(o.x - 40.0f, o.y + 24.0f), 6.0f, 10.0f, accent);
     renderer_rect(r, vec2(o.x + 40.0f, o.y + 24.0f), 6.0f, 10.0f, accent);
+    renderer_reset_scale(r);
 }
 
 void player_draw_icon(Renderer *r, const Art *art, Vec2 center, float scale)

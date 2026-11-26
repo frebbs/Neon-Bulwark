@@ -24,11 +24,11 @@
 #define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
 #define HITSTOP_WAVE_CLEAR   6
 
-#define BOMB_BARRIER_RADIUS 34.0f                 /* a bomb hitting a barrier blows out a chunk this big */
-#define MISSILE_BARRIER_RADIUS 26.0f
-#define MINE_BARRIER_RADIUS    40.0f
-#define MINE_BLAST_RADIUS     105.0f   /* a mine's air blast */
-#define MINE_TRIGGER_RANGE    150.0f   /* the ship this close lights a mine */
+#define BOMB_BARRIER_RADIUS (34.0f * WORLD_SCALE)                 /* a bomb hitting a barrier blows out a chunk this big */
+#define MISSILE_BARRIER_RADIUS (26.0f * WORLD_SCALE)
+#define MINE_BARRIER_RADIUS    (40.0f * WORLD_SCALE)
+#define MINE_BLAST_RADIUS     (105.0f * WORLD_SCALE)   /* a mine's air blast */
+#define MINE_TRIGGER_RANGE    (150.0f * WORLD_SCALE)   /* the ship this close lights a mine */
 #define MISSILE_SPEED         330.0f   /* x the difficulty's bullet speed */
 #define DRONE_MAX               8      /* drones alive at once */
 #define MISSILE_SCORE          25
@@ -706,14 +706,14 @@ static void update_boss(World *w, float dt, bool attack)
     }
     if (a.spawn_splitlings) {
         Enemy *parts[2];
-        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f));
+        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f * WORLD_SCALE));
         int made = formation_split(&w->formation, at, parts);
         for (int p = 0; p < made; p++) {
             emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
         }
     }
     if (a.drop_bomb) {
-        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f));
+        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f * WORLD_SCALE));
         if (hazards_drop_bomb(&w->hazards, at, vec2(0.0f, 150.0f), BOMB_MAX_FALL * profile(w)->enemy_bullet_speed) != NULL) {
             emit(w, EVT_BOMB_DROPPED, 0, at.x);
         }
@@ -725,7 +725,7 @@ static void update_boss(World *w, float dt, bool attack)
         /* Every phase change shakes a capsule loose (after the M9
          * stage-1 playtest): always, and not limited by PICKUP_MAX_FALLING,
          * a reward for getting the boss this far. */
-        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));
+        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));
     }
     float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
     if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
@@ -795,7 +795,7 @@ void world_boss_defeated(World *w)
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
     add_score(w, BOSS_KILL_SCORE * w->boss.tier);
-    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));   /* the prize: always a capsule */
+    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));   /* the prize: always a capsule */
     add_trauma(w, 1.0f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
 }

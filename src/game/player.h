@@ -3,6 +3,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include "core/math.h"
 #include "input/input.h"
 #include "render/renderer.h"
@@ -12,11 +14,11 @@
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */
-#define PLAYER_HIT_W 64.0f
-#define PLAYER_HIT_H 40.0f
+#define PLAYER_HIT_W (64.0f * WORLD_SCALE)
+#define PLAYER_HIT_H (40.0f * WORLD_SCALE)
 
 /* Where shots leave the ship, relative to its centre. */
-#define PLAYER_MUZZLE_Y (-40.0f)
+#define PLAYER_MUZZLE_Y (-40.0f * WORLD_SCALE)
 
 enum { PLAYER_DRONES = 2 };   /* drones out at once (one each side) */
 #define DRONE_TIME 15.0f      /* seconds the drones stay out */

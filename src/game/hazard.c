@@ -234,6 +234,7 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         const Bomb *b = &h->bombs[i];
         if (!b->alive) continue;
         Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
+        renderer_set_scale(r, p, WORLD_SCALE);
         const Vec2 diamond[4] = { {0.0f, -13.0f}, {10.0f, 0.0f}, {0.0f, 13.0f}, {-10.0f, 0.0f} };
         neon_poly(r, diamond, 4, p, 3.0f, bomb);
         renderer_rect(r, p, 6.0f, 6.0f, bomb);
@@ -242,6 +243,7 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
             renderer_line(r, vec2(p.x - 5.0f, p.y - 6.0f), vec2(p.x + 5.0f, p.y + 6.0f), 2.0f, bomb);
             renderer_line(r, vec2(p.x + 5.0f, p.y - 6.0f), vec2(p.x - 5.0f, p.y + 6.0f), 2.0f, bomb);
         }
+        renderer_reset_scale(r);
     }
 
     /* Mines: a spiky ring that blinks slowly, and fast once lit. */
@@ -260,8 +262,10 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
             float rad = (k % 2 == 0) ? 17.0f : 10.0f;   /* spike tips and the dips between them */
             star[k] = vec2(rad * SDL_cosf(a), rad * SDL_sinf(a));
         }
+        renderer_set_scale(r, p, WORLD_SCALE);
         neon_poly(r, star, SPIKES * 2, p, 2.5f, c);
         renderer_rect(r, p, 6.0f, 6.0f, c);
+        renderer_reset_scale(r);
     }
 
     /* Missiles: a small dart along its direction, with a flickering flame. */
@@ -273,6 +277,7 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         if (len <= 0.0f) continue;
         Vec2 d = vec2_scale(m->vel, 1.0f / len);   /* unit vector along the flight */
         Vec2 side = vec2(-d.y, d.x);              /* at right angles to it */
+        renderer_set_scale(r, p, WORLD_SCALE);
         Color body = { 2.0f, 0.4f, 0.7f, 1.0f };
         if (r->style.colour_aid) body = color_scale(NEON_AID_DANGER, 1.8f);
         Vec2 nose = vec2_add(p, vec2_scale(d, 14.0f));
@@ -284,6 +289,7 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         float flame = 10.0f + 6.0f * (float)((tick + (Uint64)i) % 3);
         renderer_line(r, vec2_sub(p, vec2_scale(d, 10.0f)), vec2_sub(p, vec2_scale(d, 10.0f + flame)), 4.0f,
                       (Color){ 2.0f, 1.2f, 0.3f, 0.9f });
+        renderer_reset_scale(r);
     }
 
     /* Blasts: a growing dome with a bright flash at the start, then the

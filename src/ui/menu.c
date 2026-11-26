@@ -106,7 +106,8 @@ void menu_draw(const Menu *m, Renderer *r, const MenuItemView *items, float top_
     for (int i = 0; i < m->count; i++) {
         const MenuItemView *item = &items[i];   /* pointer to element i of the caller's array */
         bool  sel = (i == m->selected);
-        float y   = top_y + (float)i * ROW_HEIGHT;
+        float row = (m->row_height > 0.0f) ? m->row_height : ROW_HEIGHT;
+        float y   = top_y + (float)i * row;
         Color c   = sel ? COLOR_SELECTED : COLOR_ITEM;
 
         bool has_value = (item->value != NULL || item->bar_max > 0);

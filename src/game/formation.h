@@ -22,6 +22,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include "core/math.h"
 #include "core/rng.h"
@@ -74,8 +76,8 @@ enum {
 };
 
 /* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
-#define ENEMY_HIT_W 60.0f
-#define ENEMY_HIT_H 44.0f
+#define ENEMY_HIT_W (60.0f * WORLD_SCALE)
+#define ENEMY_HIT_H (44.0f * WORLD_SCALE)
 
 typedef struct Formation {
     /* index = row * FORMATION_COLS + col for the grid; FORMATION_MAX and up

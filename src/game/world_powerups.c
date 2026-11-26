@@ -225,10 +225,16 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
 
     if (can_collect) {
         const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
-        const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+        /* The ship's catch area: its own box, stretched DOWN to the ground
+         * line, so a capsule lying on the ground under the ship is always
+         * caught. (Its box alone stopped reaching the ground in M11, when
+         * WORLD_SCALE shrank both the ship and the capsules.) */
+        const float catch_top    = w->player.pos.y - PLAYER_HIT_H * 0.5f;
+        const Vec2  catch_centre = vec2(w->player.pos.x, (catch_top + WORLD_GROUND_Y) * 0.5f);
+        const Vec2  player_size  = vec2(PLAYER_HIT_W, WORLD_GROUND_Y - catch_top);
         for (int i = 0; i < PICKUP_MAX; i++) {
             Pickup *c = &w->pickups.items[i];
-            if (c->alive && aabb_overlap(c->pos, catch_size, w->player.pos, player_size)) {
+            if (c->alive && aabb_overlap(c->pos, catch_size, catch_centre, player_size)) {
                 catch_pickup(w, c);
             }
         }

@@ -28,6 +28,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
@@ -153,8 +155,8 @@ typedef enum BossPart {
     BOSS_PART_TURRET,   /* either part (turret, bay or pod) */
 } BossPart;
 
-#define BOSS_LASER_WIDTH   60.0f   /* the Warden's beam: its width (and what it can hit) */
-#define BOSS_BEAM_WIDTH    34.0f   /* the Prism's sweeping beam */
+#define BOSS_LASER_WIDTH   (60.0f * WORLD_SCALE)   /* the Warden's beam: its width (and what it can hit) */
+#define BOSS_BEAM_WIDTH    (34.0f * WORLD_SCALE)   /* the Prism's sweeping beam */
 #define BOSS_SHIELD_SEGMENTS 12    /* the Bastion's ring: segments, of which some are gaps */
 
 typedef struct Boss {

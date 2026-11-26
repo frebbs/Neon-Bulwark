@@ -88,12 +88,14 @@ void bullet_pool_draw_arrows(const BulletPool *pool, Renderer *r, float alpha, C
         Vec2 p    = vec2_lerp(b->prev_pos, b->pos, alpha);
         Vec2 dir  = vec2_scale(b->vel, 1.0f / speed);   /* unit vector along the flight */
         Vec2 side = vec2(-dir.y, dir.x);                /* at right angles to it */
+        renderer_set_scale(r, p, WORLD_SCALE);
         Vec2 tip  = vec2_add(p, vec2_scale(dir, 14.0f));
         Vec2 back = vec2_sub(tip, vec2_scale(dir, 12.0f));
         /* The shaft, then two barbs: an arrowhead pointing where it flies. */
         renderer_line(r, vec2_sub(p, vec2_scale(dir, 14.0f)), tip, 4.0f, color);
         renderer_line(r, tip, vec2_add(back, vec2_scale(side, 8.0f)), 3.0f, color);
         renderer_line(r, tip, vec2_sub(back, vec2_scale(side, 8.0f)), 3.0f, color);
+        renderer_reset_scale(r);
     }
 }
 
@@ -105,13 +107,14 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
         if (!b->alive) continue;
 
         Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
+        renderer_set_scale(r, p, WORLD_SCALE);   /* design sizes below, drawn at WORLD_SCALE */
         if (b->kind == BULLET_LASER) {
             /* A laser bolt: a long magenta streak with a white-hot core.
              * Twice as bright as a shot (HDR), so the bloom flares it. */
             const Color outer = { 2.6f, 0.5f, 2.2f, 1.0f };
             const Color core  = { 2.5f, 2.2f, 2.6f, 1.0f };
-            renderer_rect(r, p, 8.0f, LASER_HIT_H, outer);
-            renderer_rect(r, p, 3.0f, LASER_HIT_H - 8.0f, core);
+            renderer_rect(r, p, 8.0f, LASER_HIT_H / WORLD_SCALE, outer);
+            renderer_rect(r, p, 3.0f, LASER_HIT_H / WORLD_SCALE - 8.0f, core);
         } else if (b->kind == BULLET_DRONE) {
             renderer_rect(r, p, 3.0f, 18.0f, color_scale(color, 0.8f));   /* thinner, a little dimmer */
         } else if (b->vel.x == 0.0f) {
@@ -123,5 +126,6 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
             Vec2 dir = vec2_scale(b->vel, 14.0f / vec2_length(b->vel));
             renderer_line(r, vec2_sub(p, dir), vec2_add(p, dir), 4.0f, color);
         }
+        renderer_reset_scale(r);
     }
 }

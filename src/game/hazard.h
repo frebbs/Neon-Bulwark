@@ -23,6 +23,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
@@ -30,12 +32,12 @@
 
 enum { BOMB_MAX = 16, BLAST_MAX = 16, MINE_MAX = 12, MISSILE_MAX = 12 };
 
-#define BOMB_HIT_SIZE    22.0f   /* collision box (square) of a bomb               */
+#define BOMB_HIT_SIZE    (22.0f * WORLD_SCALE)   /* collision box (square) of a bomb               */
 #define BLAST_GROW_TIME  0.30f   /* seconds the ring grows (the dangerous part)   */
 #define BLAST_FADE_TIME  0.35f   /* seconds it then fades out (harmless)          */
-#define MINE_HIT_SIZE    30.0f   /* collision box of a mine                        */
+#define MINE_HIT_SIZE    (30.0f * WORLD_SCALE)   /* collision box of a mine                        */
 #define MINE_FUSE        0.6f    /* seconds from lighting to going off             */
-#define MISSILE_HIT_SIZE 20.0f
+#define MISSILE_HIT_SIZE (20.0f * WORLD_SCALE)
 #define MISSILE_LIFE     7.0f    /* seconds before a missile burns out             */
 
 typedef struct Bomb {

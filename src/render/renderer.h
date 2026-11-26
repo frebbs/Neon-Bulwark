@@ -107,11 +107,18 @@ typedef struct Renderer {
     Uint32                run_count;
     bool                  runs_warned;
     Vec2                  offset;        /* added to every vertex (screen shake); reset each frame */
+    Vec2                  scale_center;  /* renderer_set_scale: shapes shrink/grow around this point... */
+    float                 scale;         /* ...by this factor (1 = as drawn); reset each frame */
 
     /* Accessibility (M10 stage 5): options that change HOW things are drawn.
      * The App copies them in from the settings (app_apply_settings); the
      * drawing code reads them, so the game rules never know about them. */
     RenderStyle           style;
+
+    /* M11 render setting: true = draw the scene at most 1920x1080 and let
+     * the final pass scale it up to the window (cheaper on big screens);
+     * false = draw at the window's full resolution (sharpest, up to 4K). */
+    bool                  cap_1080;
 } Renderer;
 
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
@@ -126,6 +133,14 @@ void renderer_end_frame(Renderer *r);
  * changed again or the frame ends. Used for screen shake: the game world is
  * drawn shaken, then the offset is set back to zero for the HUD. */
 void renderer_set_offset(Renderer *r, Vec2 offset);
+
+/* Draws everything AFTER this call scaled by 'scale' around 'center', until
+ * renderer_reset_scale (or the frame ends). Used to draw an object at
+ * WORLD_SCALE around its own position: its outline, line widths and sprite
+ * all shrink together, so the drawing code can keep its design-size numbers.
+ * (A "transform": every vertex v becomes center + (v - center) * scale.) */
+void renderer_set_scale(Renderer *r, Vec2 center, float scale);
+void renderer_reset_scale(Renderer *r);
 
 void renderer_triangle(Renderer *r, Vec2 a, Vec2 b, Vec2 c, Color color);
 /* A soft round glow: bright 'color' in the centre fading to fully

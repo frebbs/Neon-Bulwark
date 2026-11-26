@@ -33,7 +33,8 @@ static bool saves_equal(const SaveData *a, const SaveData *b)
         x->fullscreen != y->fullscreen || x->shake != y->shake ||
         x->master_volume != y->master_volume || x->music_volume != y->music_volume ||
         x->reduce_flashing != y->reduce_flashing || x->colour_aid != y->colour_aid ||
-        x->game_speed != y->game_speed || x->autofire != y->autofire || x->hud_large != y->hud_large) {
+        x->game_speed != y->game_speed || x->autofire != y->autofire || x->hud_large != y->hud_large ||
+        x->render_native != y->render_native) {
         return false;
     }
     for (int m = 0; m < MODE_COUNT; m++) {
@@ -59,6 +60,7 @@ static void test_save_round_trip(void)
     a.settings.game_speed    = 2;
     a.settings.autofire      = true;
     a.settings.hud_large     = true;
+    a.settings.render_native = true;   /* M11 */
     a.hi_scores[MODE_CLASSIC][DIFFICULTY_HARD] = 123456;
     a.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] = 654321;
     a.hi_scores[MODE_DAILY][DIFFICULTY_EASY]   = 42;

@@ -235,8 +235,7 @@ bool app_init(App *app, const char *title)
     app_apply_settings(app);
     app->running = true;
     SDL_Log("Started in %.0f ms", (double)(SDL_GetTicksNS() - init_start) / 1e6);
-    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
-    if (bench_requested()) {
+    state_reset(app, STATE_TITLE);   /* the game opens on the title screen */    if (bench_requested()) {
         bench_start(app);   /* NEON_BENCH=1: measure, report, quit (core/bench.c) */
     }    return true;
 }
@@ -413,6 +412,7 @@ void app_apply_settings(App *app)
     app->art.background_enabled            = s->background;
     app->renderer.postfx.bloom_enabled     = s->bloom;
     app->renderer.postfx.crt_enabled       = s->crt;
+    app->renderer.cap_1080                 = !s->render_native;
     app->world.shake_strength = (float)s->shake / (float)SAVE_SHAKE_STEPS;
     app->renderer.style = (RenderStyle){
         .reduce_flashing = s->reduce_flashing,

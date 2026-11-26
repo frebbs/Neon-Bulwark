@@ -36,6 +36,7 @@ typedef struct Settings {
     bool bloom;
     bool crt;
     bool fullscreen;
+    bool render_native;   /* M11: render at the screen's own resolution (up to 4K); false = 1080p, scaled up */
     int  shake;           /* screen shake, 0..SAVE_SHAKE_STEPS (0 = off)  */
     int  master_volume;   /* 0..SAVE_VOLUME_STEPS */
     int  music_volume;    /* 0..SAVE_VOLUME_STEPS */

@@ -61,6 +61,9 @@ blinking), COLOUR AID (enemy shots become yellow arrows, bombs and danger marks 
 crosses, beam warnings are dashed, so nothing depends on colour alone), GAME SPEED (100 / 85 /
 70 %; a slowed game shows "NO HI SCORE" and its score isn't saved as a hi-score, achievements still
 count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large) and SCREEN SHAKE.
+
+**Settings > Render:** 1080P (default: the game is drawn at 1920x1080 and scaled up to the screen,
+lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4K: sharpest).
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.

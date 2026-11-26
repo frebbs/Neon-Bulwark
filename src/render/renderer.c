@@ -208,6 +208,7 @@ bool renderer_begin_frame(Renderer *r)
     r->vertex_count = 0;
     r->run_count    = 0;
     r->offset       = vec2(0.0f, 0.0f);
+    renderer_reset_scale(r);
     return true;
 }
 
@@ -272,6 +273,14 @@ void renderer_end_frame(Renderer *r)
          * always rounding down. */
         Uint32 scene_w = (Uint32)(viewport.w + 0.5f);
         Uint32 scene_h = (Uint32)(viewport.h + 0.5f);
+        /* RENDER 1080P: never draw the scene bigger than the game's own
+         * 1920x1080; the composite pass samples it with linear filtering, so
+         * it's scaled up smoothly to the window. Bloom and MSAA then work on
+         * a quarter of the pixels a 4K screen has. */
+        if (r->cap_1080 && scene_w > (Uint32)GAME_WIDTH) {
+            scene_w = (Uint32)GAME_WIDTH;
+            scene_h = (Uint32)GAME_HEIGHT;
+        }
         if (postfx_resize(&r->postfx, scene_w, scene_h)) {
             /* Pass 1: draw all batched shapes into the HDR scene texture
              * (through the 4x MSAA texture, resolved at the end of the pass).
@@ -323,6 +332,18 @@ void renderer_set_offset(Renderer *r, Vec2 offset)
     r->offset = offset;
 }
 
+void renderer_set_scale(Renderer *r, Vec2 center, float scale)
+{
+    r->scale_center = center;
+    r->scale        = scale;
+}
+
+void renderer_reset_scale(Renderer *r)
+{
+    r->scale_center = vec2(0.0f, 0.0f);
+    r->scale        = 1.0f;
+}
+
 /* Makes room for 'count' more vertices drawn with 'texture'. Returns false
  * (and the caller draws nothing) if they don't fit this frame. If the
  * texture differs from the current run's, a new run starts here. */
@@ -369,7 +390,11 @@ static void push_vertex_uv(Renderer *r, Vec2 p, float u, float v, Color c)
      * Writing through 'vx' writes straight into GPU-visible memory.
      * 'r->vertex_count++' uses the current value, THEN adds one. */
     Vertex *vx = &r->vertices[r->vertex_count++];
-    vx->x = p.x + r->offset.x;  vx->y = p.y + r->offset.y;
+    /* Scale around the chosen centre first (renderer_set_scale), then shift
+     * by the shake offset. With scale 1 the first step changes nothing. */
+    float x = r->scale_center.x + (p.x - r->scale_center.x) * r->scale;
+    float y = r->scale_center.y + (p.y - r->scale_center.y) * r->scale;
+    vx->x = x + r->offset.x;  vx->y = y + r->offset.y;
     vx->u = u;                  vx->v = v;
     vx->r = c.r;  vx->g = c.g;  vx->b = c.b;  vx->a = c.a;
 }

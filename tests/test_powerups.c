@@ -380,6 +380,22 @@ static void test_capsules(void)
         caught += count_events(&w, EVT_POWERUP_COLLECTED, -1);
     }
     CHECK(caught == 0 && pickups_count(&w.pickups) == 0);
+
+    /* M11 regression (capsules lying on
+     * the ground could no longer be caught): one that has LANDED is caught when the ship flies over
+     * it, whatever WORLD_SCALE makes the ship and the capsule. */
+    float far_x = w.player.pos.x > 960.0f ? 300.0f : 1600.0f;
+    Pickup *lying = pickups_spawn(&w.pickups, vec2(far_x, 800.0f), PICKUP_RAPID);
+    for (int k = 0; k < 3 * GAME_TICK_RATE && lying->ground == 0.0f; k++) tick(&w, &in, false);
+    CHECK(lying->alive && lying->ground > 0.0f);   /* on the ground, not caught yet */
+    w.player.pos.x = far_x;
+    w.player.prev_pos = w.player.pos;
+    caught = 0;
+    for (int k = 0; k < 3; k++) {
+        tick(&w, &in, false);
+        caught += count_events(&w, EVT_POWERUP_COLLECTED, PICKUP_RAPID);
+    }
+    CHECK(caught == 1 && pickups_count(&w.pickups) == 0);
 }
 
 /* A death takes the weapon; the wreck can't catch capsules; game over

@@ -25,6 +25,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
@@ -53,7 +55,7 @@ typedef enum PickupType {
 
 enum { PICKUP_MAX = 10 };   /* capsules and medals in play at once (the World keeps fewer falling) */
 
-#define PICKUP_SIZE        44.0f   /* drawn size, and the catch box (generous on purpose) */
+#define PICKUP_SIZE        (44.0f * WORLD_SCALE)   /* drawn size, and the catch box (generous on purpose) */
 #define PICKUP_FALL_SPEED 170.0f   /* units per second                                    */
 #define PICKUP_GROUND_TIME  3.0f   /* seconds it lies on the ground before fading         */
 #define SLOWMO_TIME         6.0f   /* seconds slow-mo lasts (the drones' time is DRONE_TIME, player.h) */

@@ -9,10 +9,10 @@
 #include "core/config.h"
 #include "render/neon.h"
 
-#define CELL_W            110.0f   /* horizontal spacing between enemies     */
-#define CELL_H             80.0f   /* vertical spacing between rows          */
+#define CELL_W            (110.0f * WORLD_SCALE)   /* horizontal spacing between enemies */
+#define CELL_H             (80.0f * WORLD_SCALE)    /* vertical spacing between rows      */
 #define SCREEN_MARGIN      40.0f   /* how close to the screen edge they come */
-#define DROP_DISTANCE      36.0f   /* how far they descend at each edge      */
+#define DROP_DISTANCE      (36.0f * WORLD_SCALE)   /* how far they descend at each edge */
 #define DROP_SPEED        260.0f   /* units per second while descending      */
 
 /* Diving (all speeds are scaled by Formation.dive_scale). */
@@ -308,7 +308,7 @@ int formation_split(Formation *f, Vec2 pos, Enemy *out[2])
             .state    = ENEMY_FREE,
             .alive    = true,
             .hp       = enemy_max_hp(ENEMY_SPLITLING),
-            .pos      = vec2(pos.x + side * 14.0f, pos.y),
+            .pos      = vec2(pos.x + side * 14.0f * WORLD_SCALE, pos.y),
             .vel      = vec2(side * SPLIT_SPEED_X, SPLIT_SPEED_Y),
         };
         e->prev_pos = e->pos;
@@ -375,8 +375,8 @@ float formation_lowest_y(const Formation *f)
 
 Vec2 enemy_hit_size(EnemyType type)
 {
-    if (type == ENEMY_SPLITLING) return vec2(34.0f, 28.0f);
-    if (type == ENEMY_DRONE)     return vec2(40.0f, 30.0f);
+    if (type == ENEMY_SPLITLING) return vec2(34.0f * WORLD_SCALE, 28.0f * WORLD_SCALE);
+    if (type == ENEMY_DRONE)     return vec2(40.0f * WORLD_SCALE, 30.0f * WORLD_SCALE);
     return vec2(ENEMY_HIT_W, ENEMY_HIT_H);
 }
 
@@ -698,10 +698,14 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
             c = r->style.reduce_flashing ? color_scale(c, 1.3f) : (Color){ 2.0f, 2.0f, 2.0f, 1.0f };
         }
 
+        /* Drawn at design size, shrunk to WORLD_SCALE around its own centre. */
+        renderer_set_scale(r, p, WORLD_SCALE);
+
         /* A sprite if there is one for this type, else the vector shape. */
         const Texture *tex = art_get(art, ENEMY_ART[e->type]);
         if (tex != NULL) {
             draw_enemy_sprite(r, tex, e, p, t);
+            renderer_reset_scale(r);
             continue;
         }
 
@@ -717,5 +721,6 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         case ENEMY_DRONE:     draw_drone(r, p, t, heading(e), c);     break;
         case ENEMY_TYPE_COUNT: break;
         }
+        renderer_reset_scale(r);
     }
 }
