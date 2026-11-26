@@ -135,9 +135,9 @@ static void title_draw(App *app, float alpha)
 
     world_draw_backdrop(r, &app->art, app->ui_ticks);
 
-    font_draw_text(r, "NEON INVADERS", vec2(cx, 115.0f), 130.0f, FONT_ALIGN_CENTER,
+    font_draw_text(r, "NEON BULWARK", vec2(cx, 115.0f), 130.0f, FONT_ALIGN_CENTER,
                    color_scale(TITLE_COLOR, 1.3f));
-    float w = font_text_width("NEON INVADERS", 130.0f) * 0.5f;
+    float w = font_text_width("NEON BULWARK", 130.0f) * 0.5f;
     neon_line(r, vec2(cx - w, 285.0f), vec2(cx + w, 285.0f), 3.0f, TITLE_COLOR);
     font_draw_text(r, "HOLD THE LINE", vec2(cx, 308.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 

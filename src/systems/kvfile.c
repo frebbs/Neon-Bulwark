@@ -99,7 +99,7 @@ bool kv_write_file(const char *path, const char *text, size_t len)
 bool kv_pref_path(const char *file_name, char *out, size_t size)
 {
     /* SDL creates the folder if needed and returns a string WE OWN. */
-    char *dir = SDL_GetPrefPath("neoninvaders", "neon-invaders");
+    char *dir = SDL_GetPrefPath("neonbulwark", "neon-bulwark");
     if (dir == NULL) {
         SDL_Log("No save folder: %s", SDL_GetError());
         return false;

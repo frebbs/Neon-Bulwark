@@ -44,5 +44,5 @@ bool kv_parse_file(const char *path, KvCallback fn, void *ctx);
 bool kv_write_file(const char *path, const char *text, size_t len);
 
 /* Builds the full path of 'file_name' in the game's pref folder
- * (~/.local/share/neoninvaders/neon-invaders/). False if SDL has none. */
+ * (~/.local/share/neonbulwark/neon-bulwark/). False if SDL has none. */
 bool kv_pref_path(const char *file_name, char *out, size_t size);

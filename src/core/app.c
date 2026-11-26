@@ -591,7 +591,7 @@ static void app_update_fps(App *app, Uint64 now_ns)
     if (elapsed >= SDL_NS_PER_SECOND) {
         char title[64];
         double fps = (double)app->fps_frames * 1e9 / (double)elapsed;
-        snprintf(title, sizeof title, "Neon Invaders  |  %.0f fps", fps);
+        snprintf(title, sizeof title, "Neon Bulwark  |  %.0f fps", fps);
         SDL_SetWindowTitle(app->window, title);
         app->fps_frames   = 0;
         app->fps_timer_ns = now_ns;

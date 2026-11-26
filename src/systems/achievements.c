@@ -204,7 +204,7 @@ size_t achievements_format_progress(const Achievements *a, char *buffer, size_t 
         used += (size_t)n;                                                   \
     } while (0)
 
-    APPEND("# Neon Invaders achievement progress.\n[unlocked]\n");
+    APPEND("# Neon Bulwark achievement progress.\n[unlocked]\n");
     for (int i = 0; i < a->count; i++) {
         if (a->unlocked[i]) {
             APPEND("%s = 1\n", a->defs[i].id);

@@ -116,7 +116,7 @@ assets/
     composite.frag            scene + bloom * strength -> ACES tone map (+ optional CRT: aberration, scanlines, vignette)
 ~~~
 
-**Build targets:** `neon_assets` (copies `assets/sprites|backgrounds|music` and `data/` next to the executable on every build), `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_invaders` (game), `test_world`, `test_audio`, `test_systems`, `test_achievements`, `test_wavegen`, `test_bosses`, `test_powerups` (run by `ctest`).
+**Build targets:** `neon_assets` (copies `assets/sprites|backgrounds|music` and `data/` next to the executable on every build), `neon_core` (static library: everything except `main.c` and `sanitizer_suppressions.c`, which is linked into each executable directly), `neon_bulwark` (game), `test_world`, `test_audio`, `test_systems`, `test_achievements`, `test_wavegen`, `test_bosses`, `test_powerups` (run by `ctest`).
 
 **Dependency direction** (a module only includes things below it):
 
@@ -188,7 +188,7 @@ DEMO   --any key / button / stick, 60 s, or the bot's game over--> reset to [TIT
 
 ## Settings and save file (`systems/save.c`)
 - `SaveData` = `Settings` (difficulty, mode, sprites, background, bloom, crt, fullscreen, shake 0-4, master/music volume 0-10; M10 accessibility: reduce_flashing, colour_aid, game_speed 0-2, autofire, hud_large) + `hi_scores[MODE_COUNT][DIFFICULTY_COUNT]`. Classic hi-score keys keep their pre-M8 names (`hiscore_normal`); the others add the mode (`hiscore_endless_normal`).
-- File: `SDL_GetPrefPath("neoninvaders", "neon-invaders")` + `save.cfg`, "key = value" lines. Parsing uses a key table with `offsetof` into `Settings`; unknown keys and bad values are ignored, numbers clamped. Writing goes to `save.cfg.tmp`, then `SDL_RenamePath` (atomic replace).
+- File: `SDL_GetPrefPath("neonbulwark", "neon-bulwark")` + `save.cfg`, "key = value" lines. Parsing uses a key table with `offsetof` into `Settings`; unknown keys and bad values are ignored, numbers clamped. Writing goes to `save.cfg.tmp`, then `SDL_RenamePath` (atomic replace).
 - **Asset paths (`core/paths.c`):** every loader (shaders, textures, music, WAV, achievement definitions) builds "<executable folder>/<relative>" through `asset_path`, which falls back to "./" if `SDL_GetBasePath` fails and rejects paths that don't fit the buffer.
 - Loaded in `app_init`; written when leaving settings, when starting a game (difficulty), on a new hi-score, and in `app_shutdown`.
 - The text format itself lives in `systems/kvfile.c` (shared with the achievements); `save.c` only maps keys to fields.

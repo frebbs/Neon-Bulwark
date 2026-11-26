@@ -216,7 +216,7 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
         used += (size_t)n;                                                   \
     } while (0)
 
-    APPEND("# Neon Invaders save file. Safe to edit; bad values are clamped.\n");
+    APPEND("# Neon Bulwark save file. Safe to edit; bad values are clamped.\n");
     for (int i = 0; i < KEY_COUNT; i++) {
         const KeyDef *k = &KEYS[i];
         const char *field = (const char *)&data->settings + k->offset;

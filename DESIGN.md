@@ -1,4 +1,7 @@
-# Neon Invaders (working title): Design & Plan
+# Neon Bulwark: Design & Plan
+
+(Called "Neon Invaders" until 2026-11-26: renamed because a paid game of that name has been on Steam
+since 2022; see the decision below.)
 
 A fixed-screen space shooter in the spirit of 80s arcade games, with an HD neon-vector
 look, modern effects and modern systems. Native Linux, written in C on SDL3.
@@ -198,6 +201,7 @@ tools/   asset helper scripts (ComfyUI pipelines)
 - Boss roster (M8): six bosses, each with its own look (generated sprite + vector hull) and weapons: Core Warden (fans, bombs, tracking laser), Hive Carrier (drones, mines, drone swarm), Prism Lance (gap rings, sweeping beam that walls block), Helix Dreadnought (spirals, rings, counter-spiral), Stinger Frigate (homing missiles, mines, salvo), Bastion (turning shield ring, rings, drones, missiles). Variants (Fortified, Brood, Lancer, Gunship) can apply to any of them. Classic meets each once (waves 4-24); Endless introduces them in a shuffled order, then mixes them with variants.
 - Power-ups (M9): **all four groups**: weapons (rapid fire, spread shot, piercing laser), defence (shield, drones), specials (smart bomb, slow-mo) and barrier repair. They come from **random enemy drops**, a **bonus carrier** ship (shoot it for a guaranteed drop) and **bosses** (always drop one); no wave-clear rewards. **Storage is split:** weapons apply on pickup; specials go into **3 slots**, cycled and used with new keys. A death **loses the active power-ups but keeps the stored ones**. Weapons are **timed** (~12 s) and **level up** when the same one is caught again (max 3); a different weapon replaces it. Bonuses: **extra lives**, **score medals**, a **combo multiplier** and **roguelite upgrade picks** (1 of 3 after a boss). Pickups and the carrier get **generated sprites** (vector fallback). Built in stages with a playtest after each.
 - Accessibility and attract mode (M10 stage 5): all four option groups (reduce flashing, colour-blind aid, game speed, auto-fire + HUD size) on their own ACCESSIBILITY screen (screen shake moved there too), and a bot-played demo after ~25 s idle on the title. Slowed games (85 / 70 %) don't set a hi-score but still count for achievements and stats; the demo counts for nothing.
+- Name (2026-11-26): **Neon Bulwark**, replacing the working title "Neon Invaders" (a same-genre paid game with that name has been on Steam since 2022, and "Invaders" points at Taito's SPACE INVADERS mark). Checked clear on Steam, itch.io, GitHub and app stores; official trademark registers still to be searched by hand. The save folder moved with it (`~/.local/share/neonbulwark/neon-bulwark/`); the artkit projects keep their old names so the asset seeds don't change.
 - Glow: RGBA16F HDR scene at the letterbox's pixel size, mip-chain bloom (13-tap down / tent up), ACES tone map. Neon lines are drawn over-bright rather than with extra glow geometry (M3).
 
 ## 9. Open questions
