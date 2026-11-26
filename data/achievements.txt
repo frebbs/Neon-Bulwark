@@ -224,3 +224,83 @@ name     = DEEP SPACE
 desc     = CLEAR WAVE 20
 event    = wave_cleared
 min_wave = 20
+
+# ---- M11: the new enemies, bonus stages and wave events ----
+# enemy_killed values are EnemyType numbers (game/formation.h):
+# 9 Escort, 10 Teleporter, 11 Kamikaze, 12 Elite.
+
+# The ships' unlocks (game/ship.c names these ids: don't rename them).
+[first_boss]
+name  = BOSS BREAKER
+desc  = DEFEAT A BOSS. UNLOCKS THE STRIDER
+event = boss_defeated
+
+[wave_15]
+name     = THE LONG HAUL
+desc     = CLEAR WAVE 15. UNLOCKS THE JUGGERNAUT
+event    = wave_cleared
+min_wave = 15
+
+[giant_slayer]
+name  = GIANT SLAYER
+desc  = DESTROY AN ELITE
+event = enemy_killed
+value = 12
+
+[elite_hunter]
+name  = ELITE HUNTER
+desc  = DESTROY 25 ELITES
+event = enemy_killed
+value = 12
+count = 25
+
+[wing_clipper]
+name  = WING CLIPPER
+desc  = DESTROY 25 ESCORTS
+event = enemy_killed
+value = 9
+count = 25
+
+[blink_and_miss]
+name  = BLINK AND MISS
+desc  = DESTROY 25 TELEPORTERS
+event = enemy_killed
+value = 10
+count = 25
+
+[kamikaze_down]
+name  = NOT TODAY
+desc  = DESTROY 25 KAMIKAZES
+event = enemy_killed
+value = 11
+count = 25
+
+[bonus_round]
+name  = BONUS ROUND
+desc  = FINISH A BONUS STAGE
+event = bonus_ended
+
+# bonus_ended value = flyers hit (of 40)
+[sharp_eye]
+name      = SHARP EYE
+desc      = HIT 30 IN ONE BONUS STAGE
+event     = bonus_ended
+min_value = 30
+
+[perfect_bonus]
+name    = PERFECT!
+desc    = HIT ALL 40 IN A BONUS STAGE
+event   = bonus_ended
+perfect = 1
+
+[rock_breaker]
+name  = ROCK BREAKER
+desc  = SHOOT DOWN 25 METEORS
+event = meteor_destroyed
+count = 25
+
+[storm_chaser]
+name  = STORM CHASER
+desc  = LIVE THROUGH 10 WAVE EVENTS
+event = wave_event_ended
+count = 10

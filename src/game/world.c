@@ -24,11 +24,11 @@
 #define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
 #define HITSTOP_WAVE_CLEAR   6
 
-#define BOMB_BARRIER_RADIUS 34.0f                 /* a bomb hitting a barrier blows out a chunk this big */
-#define MISSILE_BARRIER_RADIUS 26.0f
-#define MINE_BARRIER_RADIUS    40.0f
-#define MINE_BLAST_RADIUS     105.0f   /* a mine's air blast */
-#define MINE_TRIGGER_RANGE    150.0f   /* the ship this close lights a mine */
+#define BOMB_BARRIER_RADIUS (34.0f * WORLD_SCALE)                 /* a bomb hitting a barrier blows out a chunk this big */
+#define MISSILE_BARRIER_RADIUS (26.0f * WORLD_SCALE)
+#define MINE_BARRIER_RADIUS    (40.0f * WORLD_SCALE)
+#define MINE_BLAST_RADIUS     (105.0f * WORLD_SCALE)   /* a mine's air blast */
+#define MINE_TRIGGER_RANGE    (150.0f * WORLD_SCALE)   /* the ship this close lights a mine */
 #define MISSILE_SPEED         330.0f   /* x the difficulty's bullet speed */
 #define DRONE_MAX               8      /* drones alive at once */
 #define MISSILE_SCORE          25
@@ -140,6 +140,9 @@ static void spawn_formation(World *w)
         w->formation.origin.y += 2.0f * 30.0f;   /* two rows' worth of the later-wave start drop */
         w->formation.prev_origin = w->formation.origin;
     }
+    /* M11: the enemies fly in (after the LOW ORBIT shift: they aim for
+     * their real slots). Firing and dives wait until they're all in. */
+    formation_begin_entry(&w->formation, w->wave_def.entry);
     w->enemy_fire_timer = 1.0f;
     w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
 }
@@ -172,12 +175,26 @@ static void reset_walls(World *w);   /* defined below; declared here so restart_
 /* The invaders landed and the player has lives left: the same wave again
  * from the top, with fresh walls. EVT_WAVE_STARTED (value 1 = a restart)
  * tells listeners the enemies were all replaced. */
+static void setup_wave_event(World *w);   /* below: the wave's meteor shower / EMP / flare (M11) */
+
 static void restart_wave(World *w)
 {
     spawn_formation(w);
+    setup_wave_event(w);   /* M11: the wave's event comes again too */
     reset_walls(w);
     powerups_wave_restarted(w);   /* carrier and START SHIELDED, like a wave start (review P4-01) */
     emit(w, EVT_WAVE_STARTED, 1, CENTER_X);
+}
+
+/* M11: this wave's event (if it has one) starts 8-14 s into the wave.
+ * The random draw only happens for waves WITH an event, so waves without
+ * one play out exactly as before. */
+static void setup_wave_event(World *w)
+{
+    WaveEventType type = (w->wave_def.kind == WAVE_FORMATION) ? w->wave_def.event : WEVENT_NONE;
+    float delay = (type != WEVENT_NONE) ? rng_float_range(&w->rng, 8.0f, 14.0f) : 0.0f;
+    wave_event_reset(&w->wevent, type, delay);
+    w->overheat = 0.0f;
 }
 
 /* Fills w->wave_def with the current wave: from the Classic list in Classic
@@ -218,15 +235,74 @@ static void start_wave(World *w)
         spawn_formation(w);
     }
     reset_walls(w);   /* fresh walls every wave */
+    setup_wave_event(w);
     powerups_wave_started(w);
     emit(w, EVT_WAVE_STARTED, 0, CENTER_X);
     set_phase(w, PHASE_WAVE_INTRO);
 }
 
+/* Bonus stage scoring (M11): a flat BONUS_HIT_POINTS a flyer (no combo,
+ * no capsules), BONUS_GROUP_POINTS more for a whole flight, and
+ * BONUS_PERFECT_POINTS for every one of them (given at the end). */
+#define FLARE_BURN_CHANCE     0.25f   /* M11: the share of enemies the solar flare burns */
+#define METEOR_SCORE          25      /* M11: a small meteor shot down... */
+#define METEOR_BIG_SCORE      50      /* ...and a big one */
+static const Color METEOR_SPARKS = { 1.6f, 0.8f, 0.35f, 1.0f };
+
+#define BONUS_HIT_POINTS      100
+#define BONUS_GROUP_POINTS    1000
+#define BONUS_PERFECT_POINTS  10000
+#define BONUS_RESULT_TIME     3.5f    /* seconds the score card shows */
+
+static void add_score(World *w, int points);   /* defined below; declared here for end_bonus */
+
+/* The bonus stage after a boss (M11 stage 5): flights of enemies cross the
+ * screen; nothing shoots back and nothing can hurt the ship. The walls go
+ * (they would only block the shots; the next wave rebuilds them), and so
+ * do any enemy shots and bombs still in the air. */
+static void start_bonus(World *w)
+{
+    int number = w->bonus.number + 1;
+    memset(&w->bonus, 0, sizeof w->bonus);
+    w->bonus.number = number;
+    memset(&w->boss, 0, sizeof w->boss);   /* BOSS_NONE: the beaten boss is gone */
+    formation_bonus(&w->formation, number, &w->rng);
+    bullet_pool_clear(&w->enemy_bullets);
+    bullet_pool_clear(&w->player_bullets);
+    hazards_clear_bombs(&w->hazards);
+    barriers_erase_box(&w->barriers, vec2(CENTER_X, (float)GAME_HEIGHT * 0.5f), vec2(4000.0f, 4000.0f));
+    w->carrier.active = false;
+    wave_event_reset(&w->wevent, WEVENT_NONE, 0.0f);   /* no meteors in a bonus stage */
+    w->overheat = 0.0f;
+    if (w->slowmo_time > 0.0f) {   /* no slow-mo either: it would make the flights easy (and its clock only runs in PLAYING) */
+        w->slowmo_time = 0.0f;
+        emit(w, EVT_POWERUP_EXPIRED, PICKUP_SLOWMO, w->player.pos.x);
+    }
+    emit(w, EVT_BONUS_STARTED, number, CENTER_X);
+    set_phase(w, PHASE_BONUS);
+}
+
+/* Every flyer is shot down or gone: tally up, then show the score card. */
+static void end_bonus(World *w)
+{
+    BonusStage *b = &w->bonus;
+    b->perfect = (b->hits == BONUS_GROUPS * BONUS_GROUP_SIZE);
+    if (b->perfect) {
+        b->points += BONUS_PERFECT_POINTS;
+        add_score(w, BONUS_PERFECT_POINTS);
+        add_trauma(w, 0.4f);
+    }
+    GameEvent ended = make_event(w, EVT_BONUS_ENDED, b->hits, CENTER_X);
+    ended.perfect = b->perfect;
+    events_push(&w->events, &ended);
+    set_phase(w, PHASE_BONUS_RESULT);
+}
+
 static void start_new_game(World *w)
 {
     w->score = 0;
-    w->lives = profile(w)->lives;
+    memset(&w->bonus, 0, sizeof w->bonus);   /* no bonus stages yet this game */
+    w->lives = SDL_max(profile(w)->lives + ship_def(w->ship)->lives_delta, 1);   /* M11: the Strider has one fewer */
     w->wave  = 0;            /* start_wave() bumps this to 1 */
     w->bosses_met = 0;
     if (w->mode == MODE_DAILY) {
@@ -250,11 +326,12 @@ static void start_new_game(World *w)
      * for the same kills every attempt. */
     rng_seed(&w->drop_rng, w->wave_seed, 2);
     w->kills_since_drop = 0;
+    w->drops_since_bomb = 0;
     powerups_new_game(w);
     /* A new game is clean, unless infinite lives is still switched on. */
-    w->cheated = w->cheat_infinite_lives;
+    w->cheated = w->cheat_infinite_lives || w->cheat_ship;
     w->assisted = w->speed_percent < 100;   /* "play again" at a slow speed is assisted from the start */
-    player_init(&w->player);
+    player_init(&w->player, w->ship);
     powerups_apply_upgrades(w);   /* none yet in a new game: sets the plain values */
     emit(w, EVT_GAME_STARTED, 0, CENTER_X);
     start_wave(w);
@@ -283,14 +360,40 @@ void world_add_score(World *w, int points)                    { add_score(w, poi
 void world_add_trauma(World *w, float amount)                 { add_trauma(w, amount); }
 const DifficultyProfile *world_profile(const World *w)       { return profile(w); }
 
+static void bonus_flyer_destroyed(World *w, const Enemy *e, Vec2 pos)
+{
+    particles_explosion(&w->particles, pos, enemy_color(e->type));
+    /* Its own event, not ENEMY_KILLED: the flyers only LOOK like enemy
+     * types, so they mustn't count towards kill stats and achievements. */
+    emit(w, EVT_BONUS_HIT, (int)e->type, pos.x);
+    add_trauma(w, 0.15f);
+    BonusStage *b = &w->bonus;
+    b->hits++;
+    b->points += BONUS_HIT_POINTS;
+    add_score(w, BONUS_HIT_POINTS);
+    if (e->group >= 0 && e->group < BONUS_GROUPS && ++b->group_hits[e->group] == BONUS_GROUP_SIZE) {
+        /* The whole flight: a bonus, and a shower of gold sparks. */
+        b->points += BONUS_GROUP_POINTS;
+        add_score(w, BONUS_GROUP_POINTS);
+        particles_sparks(&w->particles, pos, pickup_color(PICKUP_MEDAL), 30, 0.0f);
+        emit(w, EVT_BONUS_GROUP, e->group, pos.x);
+    }
+}
+
 void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool can_drop)
 {
+    if (state == ENEMY_FLYBY) {
+        bonus_flyer_destroyed(w, e, pos);
+        return;
+    }
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
     add_trauma(w, 0.25f);
     /* The combo multiplies kill points (only kill points). */
     add_score(w, enemy_score(e->type, state) * powerups_register_kill(w));
-    if (can_drop) {
+    if (e->type == ENEMY_ELITE) {
+        powerups_drop(w, pos);   /* M11: an Elite always drops a capsule, however it died */
+    } else if (can_drop) {
         powerups_maybe_drop(w, pos, e->type);
     }
     if (e->type == ENEMY_SPLITTER) {
@@ -320,6 +423,8 @@ void world_start(World *w, const GameSetup *setup)
     w->cheat_infinite_lives = setup->infinite_lives;
     w->speed_percent = (setup->speed_percent > 0) ? setup->speed_percent : 100;
     w->demo          = setup->demo;
+    w->cheat_ship    = setup->cheat_ship;
+    w->ship          = (setup->ship >= 0 && setup->ship < SHIP_COUNT) ? setup->ship : SHIP_VANGUARD;
     start_new_game(w);
 }
 
@@ -338,7 +443,7 @@ bool world_hiscore_counts(const World *w)
 
 void world_apply_autofire(const World *w, Input *input)
 {
-    if (w->phase != PHASE_PLAYING) return;
+    if (w->phase != PHASE_PLAYING && w->phase != PHASE_BONUS) return;
     input->down[ACTION_FIRE]    = true;
     input->pressed[ACTION_FIRE] = true;   /* the basic gun fires per PRESS: one every tick it's ready */
 }
@@ -349,6 +454,7 @@ void world_apply_autofire(const World *w, Input *input)
 
 static void update_enemy_fire(World *w, float dt)
 {
+    if (w->formation.entering > 0) return;   /* M11: nobody fires while the wave flies in */
     w->enemy_fire_timer -= dt;
     if (w->enemy_fire_timer > 0.0f) {
         return;
@@ -413,6 +519,7 @@ static void update_enemy_fire(World *w, float dt)
  * dive more often, and more Divers may be out at once. */
 static void update_dives(World *w, float dt)
 {
+    if (w->formation.entering > 0) return;   /* M11: no dives while the wave flies in */
     w->dive_timer -= dt;
     if (w->dive_timer > 0.0f) {
         return;
@@ -428,10 +535,13 @@ static void update_dives(World *w, float dt)
     }
     Enemy *diver = formation_launch_diver(&w->formation, &w->rng, w->player.pos.x);
     if (diver != NULL) {
-        /* The difficulty decides how many bombs it carries; the formation
-         * code doesn't know about difficulty, so the World arms it here. */
-        diver->bombs      = profile(w)->diver_bombs;
-        diver->bomb_timer = 0.0f;
+        /* The difficulty decides how many bombs a Diver carries; the
+         * formation code doesn't know about difficulty, so the World arms
+         * it here. (Escorts carry one shot instead; Kamikazes ARE the bomb.) */
+        if (diver->type == ENEMY_DIVER) {
+            diver->bombs      = profile(w)->diver_bombs;
+            diver->bomb_timer = 0.0f;
+        }
         emit(w, EVT_ENEMY_DIVE, diver->type, diver->pos.x);
     }
 }
@@ -461,6 +571,80 @@ static void update_diver_bombs(World *w, float dt)
             e->bomb_timer = BOMB_GAP;
             emit(w, EVT_BOMB_DROPPED, 0, pos.x);
         }
+    }
+}
+
+/* An Escort (M11) fires its one shot on the way down, straight at the
+ * ship, from the same kind of spot a Diver bombs from: roughly above it
+ * and still high enough to dodge. */
+static void update_escort_shots(World *w, float dt)
+{
+    const DifficultyProfile *d = profile(w);
+    float speed = (520.0f + 200.0f * wave_pressure(w->wave, w->difficulty)) * d->enemy_bullet_speed * 0.85f;
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_ESCORT || e->state != ENEMY_DIVING || e->bombs <= 0) continue;
+        e->bomb_timer -= dt;
+        bool above = SDL_fabsf(e->pos.x - w->player.pos.x) < 2.0f * BOMB_DROP_RANGE_X;
+        bool high  = e->pos.y > 200.0f && e->pos.y < w->player.pos.y - BOMB_MIN_HEIGHT;
+        if (e->bomb_timer > 0.0f || !above || !high) continue;
+        Vec2  muzzle = vec2(e->pos.x, e->pos.y + 18.0f);
+        Vec2  to     = vec2_sub(w->player.pos, muzzle);
+        float len    = SDL_max(vec2_length(to), 1.0f);
+        if (bullet_spawn(&w->enemy_bullets, muzzle, vec2_scale(to, speed / len)) != NULL) {
+            e->bombs--;
+            particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);
+            emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
+        }
+    }
+}
+
+/* Elites (M11) fire on their own clock, whoever is below them: a fan of
+ * three aimed shots after their core has glowed for a moment (the glow is
+ * drawn from the same timer, so it's an honest warning). */
+#define ELITE_BURST_MIN 2.6f
+#define ELITE_BURST_MAX 3.8f
+static void update_elite_fire(World *w, float dt)
+{
+    if (w->formation.entering > 0) return;
+    const DifficultyProfile *d = profile(w);
+    float pressure = wave_pressure(w->wave, w->difficulty);
+    float speed    = (520.0f + 200.0f * pressure) * d->enemy_bullet_speed * 0.8f;
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_ELITE || e->state != ENEMY_IN_FORMATION) continue;
+        e->timer -= dt;
+        if (e->timer > 0.0f) continue;
+        e->timer = rng_float_range(&w->rng, ELITE_BURST_MIN, ELITE_BURST_MAX) / ((1.0f + 0.5f * pressure) * d->enemy_fire_rate);
+
+        Vec2  from   = formation_enemy_pos(&w->formation, e);
+        Vec2  muzzle = vec2(from.x, from.y + 30.0f * WORLD_SCALE);
+        Vec2  to     = vec2_sub(w->player.pos, muzzle);
+        float len    = SDL_max(vec2_length(to), 1.0f);
+        Vec2  dir    = vec2_scale(to, 1.0f / len);
+        bool  fired  = false;
+        for (int s = -1; s <= 1; s++) {
+            /* Turn the aim by -0.16, 0, +0.16 radians (about 9 degrees). */
+            float a = 0.16f * (float)s, c = SDL_cosf(a), sn = SDL_sinf(a);
+            Vec2  v = vec2((dir.x * c - dir.y * sn) * speed, (dir.x * sn + dir.y * c) * speed);
+            fired |= (bullet_spawn(&w->enemy_bullets, muzzle, v) != NULL);
+        }
+        if (fired) {
+            particles_sparks(&w->particles, muzzle, SPARK_PINK, 8, 1.0f);
+            emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
+        }
+    }
+}
+
+/* Teleporter jumps (M11) made in the last formation update: a burst of
+ * sparks where it left and where it arrived, and a sound. */
+static void show_teleports(World *w)
+{
+    for (int j = 0; j < w->formation.jumps; j++) {
+        Color c = enemy_color(ENEMY_TELEPORTER);
+        particles_sparks(&w->particles, w->formation.jump_from[j], c, 10, 0.0f);
+        particles_sparks(&w->particles, w->formation.jump_to[j], c, 14, 0.0f);
+        emit(w, EVT_ENEMY_TELEPORTED, ENEMY_TELEPORTER, w->formation.jump_to[j].x);
     }
 }
 
@@ -585,6 +769,15 @@ static bool collide_hazards(World *w)
             return true;
         }
     }
+    /* M11: a meteor hits the ship like a bomb (and is gone). */
+    for (int i = 0; i < METEOR_MAX; i++) {
+        Meteor *m = &w->wevent.meteors[i];
+        if (m->alive && aabb_overlap(m->pos, vec2(m->radius * 1.6f, m->radius * 1.6f), w->player.pos, player_size)) {
+            m->alive = false;
+            particles_explosion(&w->particles, m->pos, METEOR_SPARKS);
+            return true;
+        }
+    }
     /* Circle (the blast) against box (the ship): find the point of the box
      * nearest the circle's centre, and check its distance. clampf pins the
      * centre's coordinates inside the box's edges. */
@@ -706,14 +899,14 @@ static void update_boss(World *w, float dt, bool attack)
     }
     if (a.spawn_splitlings) {
         Enemy *parts[2];
-        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f));
+        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f * WORLD_SCALE));
         int made = formation_split(&w->formation, at, parts);
         for (int p = 0; p < made; p++) {
             emit(w, EVT_ENEMY_SPAWNED, (int)parts[p]->type, parts[p]->pos.x);
         }
     }
     if (a.drop_bomb) {
-        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f));
+        Vec2 at = vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f * WORLD_SCALE));
         if (hazards_drop_bomb(&w->hazards, at, vec2(0.0f, 150.0f), BOMB_MAX_FALL * profile(w)->enemy_bullet_speed) != NULL) {
             emit(w, EVT_BOMB_DROPPED, 0, at.x);
         }
@@ -725,7 +918,7 @@ static void update_boss(World *w, float dt, bool attack)
         /* Every phase change shakes a capsule loose (after the M9
          * stage-1 playtest): always, and not limited by PICKUP_MAX_FALLING,
          * a reward for getting the boss this far. */
-        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));
+        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));
     }
     float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
     if (a.laser_warning) emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
@@ -795,7 +988,7 @@ void world_boss_defeated(World *w)
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
     add_score(w, BOSS_KILL_SCORE * w->boss.tier);
-    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f)));   /* the prize: always a capsule */
+    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));   /* the prize: always a capsule */
     add_trauma(w, 1.0f);
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
 }
@@ -860,7 +1053,10 @@ static void crash_enemy(World *w, Enemy *e, Vec2 pos)
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     emit(w, EVT_ENEMY_CRASHED, (int)e->type, pos.x);
     add_trauma(w, 0.2f);
-    if (e->state == ENEMY_FREE) {   /* Splitlings and drones have no slot to go back to */
+    if (e->type == ENEMY_KAMIKAZE) {   /* M11: it goes off on impact: gone for good */
+        emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
+        formation_kill(&w->formation, e);
+    } else if (e->state == ENEMY_FREE) {   /* Splitlings and drones have no slot to go back to */
         emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
         formation_kill(&w->formation, e);
     } else {
@@ -972,6 +1168,24 @@ static void collide_player_bullets(World *w)
         }
         if (!b->alive) continue;
 
+        /* ...and meteors (M11): big ones take two shots. */
+        for (int j = 0; j < METEOR_MAX && b->alive; j++) {
+            Meteor *m = &w->wevent.meteors[j];
+            if (!m->alive || !aabb_overlap(b->pos, bullet_size, m->pos, vec2(m->radius * 2.0f, m->radius * 2.0f))) continue;
+            b->alive = laser;
+            b->counts_miss = false;
+            if (--m->hp > 0) {
+                particles_sparks(&w->particles, m->pos, METEOR_SPARKS, 8, 0.0f);
+                continue;
+            }
+            bool big = m->radius > 25.0f * WORLD_SCALE;
+            m->alive = false;
+            particles_explosion(&w->particles, m->pos, METEOR_SPARKS);
+            emit(w, EVT_METEOR_DESTROYED, big ? 1 : 0, m->pos.x);
+            add_score(w, big ? METEOR_BIG_SCORE : METEOR_SCORE);
+        }
+        if (!b->alive) continue;
+
         if (powerups_shoot_carrier(w, b, bullet_size)) continue;
         if (shoot_boss(w, b, bullet_size)) continue;
 
@@ -1039,9 +1253,18 @@ static bool collide_enemy_bullets(World *w)
 }
 
 /* Splitlings that reach the ground line explode (no points): the blast
- * can catch the player if they're close. */
+ * can catch the player if they're close. So do Kamikazes (M11). */
 static void ground_free_enemies(World *w)
 {
+    for (int k = 0; k < FORMATION_MAX; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (e->alive && e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->pos.y > WORLD_GROUND_Y - 10.0f) {
+            emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
+            formation_kill(&w->formation, e);
+            particles_explosion(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type));
+            ground_blast(w, e->pos.x, BLAST_SPLIT, 3);
+        }
+    }
     for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (e->alive && e->pos.y > WORLD_GROUND_Y - 10.0f) {
@@ -1076,12 +1299,99 @@ static bool collide_enemy_bodies(World *w)
     return false;
 }
 
+/* ---------------------------------------------------------------------------
+ * Wave events (M11 stage 6)
+ * --------------------------------------------------------------------------- */
+
+/* The EMP pulse arrives: Shielded enemies lose their shields, and the
+ * ship's power-up weapon is knocked out (it runs out on the next tick, so
+ * the usual "expired" event and sound follow). */
+static void emp_strike(World *w)
+{
+    for (int k = 0; k < FORMATION_CAPACITY; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || e->type != ENEMY_SHIELDED || e->hp <= 1) continue;
+        e->hp = 1;
+        e->hit_flash = 0.2f;
+        Vec2 p = formation_enemy_pos(&w->formation, e);
+        particles_sparks(&w->particles, p, SPARK_CYAN, 10, 0.0f);
+        emit(w, EVT_ENEMY_DAMAGED, (int)e->type, p.x);
+    }
+    if (w->player.weapon != WEAPON_BASIC) w->player.weapon_time = 0.0001f;
+    add_trauma(w, 0.35f);
+}
+
+/* The flare's front moved from prev_flare_y to flare_y this tick: each
+ * enemy it passed is burned (one hit) with a FLARE_BURN_CHANCE chance (all
+ * of them would wipe out a whole wave of one-hit enemies); the ship, if it passed it, is either in a
+ * wall's shade (or shielded) or its gun overheats. */
+static void flare_sweep(World *w)
+{
+    const WaveEvent *ev = &w->wevent;
+    for (int k = 0; k < FORMATION_CAPACITY; k++) {
+        Enemy *e = &w->formation.enemies[k];
+        if (!e->alive || formation_enemy_waiting(e)) continue;
+        Vec2 p = formation_enemy_pos(&w->formation, e);
+        if (p.y <= ev->prev_flare_y || p.y > ev->flare_y) continue;
+        if (rng_float01(&w->rng) >= FLARE_BURN_CHANCE) continue;
+        EnemyState state = e->state;
+        if (formation_hit(&w->formation, e)) {
+            world_enemy_destroyed(w, e, p, state, false);   /* points, but no capsules: the sun did it */
+        } else {
+            emit(w, EVT_ENEMY_DAMAGED, (int)e->type, p.x);
+        }
+    }
+    float ship_y = w->player.pos.y;
+    if (ship_y > ev->prev_flare_y && ship_y <= ev->flare_y && w->phase == PHASE_PLAYING) {
+        bool shaded = barriers_cover_x(&w->barriers, w->player.pos.x);
+        if (!shaded && !w->player.shield) {
+            w->overheat = FLARE_OVERHEAT;
+            particles_sparks(&w->particles, w->player.pos, SPARK_ORANGE, 16, 0.0f);
+            emit(w, EVT_SHIP_OVERHEATED, 0, w->player.pos.x);
+        }
+    }
+}
+
+/* Runs this wave's event on the enemy clock 'edt'. */
+static void update_wave_event(World *w, float edt)
+{
+    WaveEvent *ev = &w->wevent;
+    int entered = wave_event_update(ev, edt, profile(w)->enemy_bullet_speed, WORLD_GROUND_Y + 40.0f, &w->rng);
+    if (entered == WEV_WARNING) emit(w, EVT_WAVE_EVENT_WARNING, (int)ev->type, CENTER_X);
+    if (entered == WEV_ACTIVE) {
+        emit(w, EVT_WAVE_EVENT_STARTED, (int)ev->type, CENTER_X);
+        if (ev->type == WEVENT_EMP) emp_strike(w);
+    }
+    /* The flare also sweeps on the tick it ends (its front moved one last step). */
+    if (wave_event_active(ev, WEVENT_FLARE) || (entered == WEV_DONE && ev->type == WEVENT_FLARE)) flare_sweep(w);
+    if (entered == WEV_DONE) emit(w, EVT_WAVE_EVENT_ENDED, (int)ev->type, CENTER_X);   /* lived through it (a death resets it first) */
+
+    /* Meteors against the walls and the ground. */
+    for (int i = 0; i < METEOR_MAX; i++) {
+        Meteor *m = &ev->meteors[i];
+        if (!m->alive) continue;
+        if (m->pos.y > WORLD_GROUND_Y - 6.0f) {
+            m->alive = false;
+            particles_sparks(&w->particles, vec2(m->pos.x, WORLD_GROUND_Y), METEOR_SPARKS, 12, -1.0f);
+            add_trauma(w, 0.15f);
+            continue;
+        }
+        if (m->pos.y + m->radius < w->barriers.top || m->pos.y - m->radius > w->barriers.bottom) continue;
+        int removed = barriers_erase_circle(&w->barriers, m->pos, m->radius * 1.3f);
+        if (removed > 0) {
+            m->alive = false;
+            particles_explosion(&w->particles, m->pos, METEOR_SPARKS);
+            emit(w, EVT_BARRIER_BROKEN, removed, m->pos.x);
+        }
+    }
+}
+
 /* Brings the ship back after a death, where it died, blinking (invulnerable)
  * for a moment. */
 static void respawn_player(World *w)
 {
     float x = w->player.pos.x;
-    player_init(&w->player);
+    player_init(&w->player, w->ship);
     powerups_apply_upgrades(w);          /* upgrades survive deaths */
     w->player.pos.x = x;                 /* respawn where you died */
     w->player.prev_pos = w->player.pos;
@@ -1103,6 +1413,11 @@ static void kill_player(World *w, int cause)
     w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
+    /* M11: the wave event is over for this life (meteors gone too): nothing
+     * carries on through the death or freezes behind a game-over banner. */
+    wave_event_reset(&w->wevent, WEVENT_NONE, 0.0f);
+    w->overheat = 0.0f;
+    w->formation.frozen = false;   /* an EMP ends with the life: divers can fly home */
     powerups_on_death(w);
     set_phase(w, PHASE_PLAYER_DEAD);
 }
@@ -1161,6 +1476,8 @@ float world_music_intensity(const World *w)
     switch (w->phase) {
     case PHASE_GAME_OVER:   return 0.0f;    /* the calm layer under the banner */
     case PHASE_UPGRADE:     return 0.15f;   /* a breather while choosing */
+    case PHASE_BONUS:       return 0.5f;    /* M11: lively, but nothing is dangerous */
+    case PHASE_BONUS_RESULT: return 0.2f;
     case PHASE_WAVE_INTRO:  return 0.3f;
     case PHASE_PLAYER_DEAD: return 0.3f;
     case PHASE_PLAYING:     break;
@@ -1227,7 +1544,16 @@ void world_update(World *w, const Input *input, float dt)
     case PHASE_PLAYING: {
         WeaponType weapon_before = w->player.weapon;
         bool       drones_before = w->player.drone_time > 0.0f;
-        if (player_update(&w->player, input, &w->player_bullets, dt)) {
+        /* M11: a gun overheated by the solar flare can't fire for a while. */
+        w->overheat = SDL_max(w->overheat - dt, 0.0f);
+        /* A COPY of the input with the trigger let go: the ship still moves
+         * and its power-up timer still runs, only the gun is silent. */
+        Input jammed = *input;
+        if (w->overheat > 0.0f) {
+            jammed.down[ACTION_FIRE]    = false;
+            jammed.pressed[ACTION_FIRE] = false;
+        }
+        if (player_update(&w->player, &jammed, &w->player_bullets, dt)) {
             Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
             particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
             emit(w, EVT_SHOT_FIRED, (int)w->player.weapon, muzzle.x);
@@ -1244,13 +1570,22 @@ void world_update(World *w, const Input *input, float dt)
         /* Everything on the enemy side runs on 'edt': slower during slow-mo
          * (M9). The player, their shots and the effects keep real time. */
         float edt = powerups_enemy_dt(w, dt);
+        update_wave_event(w, edt);
+        /* M11: during an EMP every enemy is frozen: no marching, firing or diving. */
+        bool emp = wave_event_active(&w->wevent, WEVENT_EMP);
+        w->formation.frozen = emp;   /* every enemy stays exactly where it is (not sent home) */
         formation_update(&w->formation, edt, true);
-        update_dives(w, edt);
-        update_diver_bombs(w, edt);
+        show_teleports(w);
+        if (!emp) {
+            update_dives(w, edt);
+            update_diver_bombs(w, edt);
+            update_escort_shots(w, edt);
+            update_elite_fire(w, edt);
+        }
         update_boss(w, edt, true);
         powerups_update_carrier(w, edt);
         update_hazards(w, edt);
-        update_enemy_fire(w, edt);
+        if (!emp) update_enemy_fire(w, edt);
         update_player_bullets(w, dt);
         bullet_pool_update(&w->enemy_bullets, edt);
         emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
@@ -1269,9 +1604,12 @@ void world_update(World *w, const Input *input, float dt)
             add_score(w, (int)((float)(WAVE_CLEAR_BONUS * w->wave) * bonus + 0.5f));
             add_trauma(w, 0.4f);
             w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
-            /* After a boss: pick an upgrade first (M9), then the next wave. */
+            /* After a boss: pick an upgrade first (M9), then the bonus
+             * stage (M11), then the next wave. */
             if (w->wave_def.kind == WAVE_BOSS && powerups_offer_upgrades(w)) {
                 set_phase(w, PHASE_UPGRADE);
+            } else if (w->wave_def.kind == WAVE_BOSS) {
+                start_bonus(w);
             } else {
                 start_wave(w);
             }
@@ -1319,8 +1657,45 @@ void world_update(World *w, const Input *input, float dt)
     case PHASE_UPGRADE:
         /* Everything waits (capsules too) while the player chooses. */
         if (powerups_update_upgrade_pick(w, input)) {
-            start_wave(w);
+            start_bonus(w);   /* upgrades only come after a boss: the bonus stage is next */
         }
+        break;
+
+    case PHASE_BONUS: {
+        /* The ship flies and fires as usual; the specials stay in their
+         * slots (a smart bomb would be no sport). */
+        WeaponType weapon_before = w->player.weapon;
+        bool       drones_before = w->player.drone_time > 0.0f;
+        if (player_update(&w->player, input, &w->player_bullets, dt)) {
+            Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
+            particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
+            emit(w, EVT_SHOT_FIRED, (int)w->player.weapon, muzzle.x);
+        }
+        if (weapon_before != WEAPON_BASIC && w->player.weapon == WEAPON_BASIC) {
+            emit(w, EVT_POWERUP_EXPIRED, (int)pickup_for_weapon(weapon_before), w->player.pos.x);
+        }
+        if (drones_before && w->player.drone_time <= 0.0f) {
+            emit(w, EVT_POWERUP_EXPIRED, PICKUP_DRONES, w->player.pos.x);
+        }
+        powerups_update(w, input, dt, true, false);
+        float edt = powerups_enemy_dt(w, dt);
+        formation_update(&w->formation, edt, true);
+        for (int g = 0; g < BONUS_GROUPS; g++) {   /* the ones that got away */
+            for (int k = 0; k < w->formation.flew_off[g]; k++) emit(w, EVT_ENEMY_ESCAPED, ENEMY_TYPE_COUNT, CENTER_X);
+        }
+        update_hazards(w, dt);       /* anything still fading out */
+        update_player_bullets(w, dt);
+        emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
+        collide_player_bullets(w);
+        if (w->formation.alive_count == 0) end_bonus(w);
+        break;
+    }
+
+    case PHASE_BONUS_RESULT:
+        player_update(&w->player, input, NULL, dt);   /* can move, can't fire */
+        powerups_update(w, input, dt, true, false);
+        update_player_bullets(w, dt);
+        if (w->phase_time >= BONUS_RESULT_TIME) start_wave(w);
         break;
 
     case PHASE_GAME_OVER:

@@ -34,11 +34,13 @@ typedef struct KeyDef {
 static const KeyDef KEYS[] = {
     { "difficulty",    KEY_INT,  offsetof(Settings, difficulty),    0, DIFFICULTY_COUNT - 1 },
     { "mode",          KEY_INT,  offsetof(Settings, mode),          0, MODE_COUNT - 1 },
+    { "ship",          KEY_INT,  offsetof(Settings, ship),          0, SHIP_COUNT - 1 },
     { "sprites",       KEY_BOOL, offsetof(Settings, sprites),       0, 1 },
     { "background",    KEY_BOOL, offsetof(Settings, background),    0, 1 },
     { "bloom",         KEY_BOOL, offsetof(Settings, bloom),         0, 1 },
     { "crt",           KEY_BOOL, offsetof(Settings, crt),           0, 1 },
     { "fullscreen",    KEY_BOOL, offsetof(Settings, fullscreen),    0, 1 },
+    { "render_native", KEY_BOOL, offsetof(Settings, render_native), 0, 1 },
     { "shake",         KEY_INT,  offsetof(Settings, shake),         0, SAVE_SHAKE_STEPS },
     { "master_volume", KEY_INT,  offsetof(Settings, master_volume), 0, SAVE_VOLUME_STEPS },
     { "music_volume",  KEY_INT,  offsetof(Settings, music_volume),  0, SAVE_VOLUME_STEPS },
@@ -115,11 +117,13 @@ void save_defaults(SaveData *data)
     data->settings = (Settings){
         .difficulty    = DIFFICULTY_NORMAL,
         .mode          = MODE_CLASSIC,
+        .ship          = SHIP_VANGUARD,
         .sprites       = true,
         .background    = true,
         .bloom         = true,
         .crt           = false,
         .fullscreen    = false,
+        .render_native = false,   /* 1080p by default; NATIVE goes up to 4K */
         .shake         = SAVE_SHAKE_STEPS,   /* full shake */
         .master_volume = 8,
         .music_volume  = 5,

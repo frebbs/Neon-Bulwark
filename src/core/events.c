@@ -105,6 +105,16 @@ static const char *const EVENT_NAMES[EVT_COUNT] = {
     [EVT_UPGRADE_CHOSEN] = "upgrade_chosen",
     [EVT_SCORE_CHANGED] = "score_changed",
     [EVT_GAME_OVER]     = "game_over",
+    [EVT_ENEMY_TELEPORTED] = "enemy_teleported",
+    [EVT_BONUS_STARTED] = "bonus_started",
+    [EVT_BONUS_GROUP]   = "bonus_group",
+    [EVT_BONUS_ENDED]   = "bonus_ended",
+    [EVT_WAVE_EVENT_WARNING] = "wave_event_warning",
+    [EVT_WAVE_EVENT_STARTED] = "wave_event_started",
+    [EVT_METEOR_DESTROYED]   = "meteor_destroyed",
+    [EVT_SHIP_OVERHEATED]    = "ship_overheated",
+    [EVT_WAVE_EVENT_ENDED]   = "wave_event_ended",
+    [EVT_BONUS_HIT]          = "bonus_hit",
 };
 
 const char *event_type_name(EventType type)

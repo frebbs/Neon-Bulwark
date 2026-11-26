@@ -47,7 +47,7 @@ typedef enum EventType {
     EVT_BULLET_FIZZLE,   /* an enemy shot hit the ground line */
     EVT_PLAYER_HIT,      /* the player lost a life; value = 0 shot/rammed, 1 invaders landed, 2 bomb, blast or missile, 3 boss laser or beam */
     EVT_BOMB_DROPPED,    /* a diving Diver dropped a bomb */
-    EVT_BLAST,           /* something exploded; value = 0 Splitling, 1 bomb, 2 mine */
+    EVT_BLAST,           /* something exploded; value = 0 Splitling, 1 bomb, 2 mine, 3 Kamikaze (M11) */
     EVT_BARRIER_HIT,     /* a shot hit a barrier segment; value = 0 player shot, 1 enemy shot */
     EVT_BARRIER_BROKEN,  /* barrier segments destroyed; value = how many */
     /* The boss (game/boss.h). */
@@ -87,6 +87,17 @@ typedef enum EventType {
     EVT_UPGRADE_CHOSEN,  /* an upgrade was taken; value = its UpgradeId */
     EVT_SCORE_CHANGED,   /* value = points just added ('score' is the new total) */
     EVT_GAME_OVER,       /* 'score' and 'wave' are the final ones */
+    /* M11 stage 4. */
+    EVT_ENEMY_TELEPORTED, /* a Teleporter jumped to another slot; x = where it arrived */
+    EVT_BONUS_STARTED,   /* a bonus stage began (after a boss); value = which one this game (1, 2...) */
+    EVT_BONUS_GROUP,     /* a whole bonus flight was shot down; value = the flight's index */
+    EVT_BONUS_ENDED,     /* a bonus stage is over; value = how many were hit; 'perfect' = all of them */
+    EVT_WAVE_EVENT_WARNING, /* a wave event is about to happen; value = its WaveEventType */
+    EVT_WAVE_EVENT_STARTED, /* ...and now it does; value = its WaveEventType */
+    EVT_METEOR_DESTROYED,   /* the player shot a meteor down; value = 1 big, 0 small */
+    EVT_SHIP_OVERHEATED,    /* the solar flare caught the ship in the open: its gun is jammed for a while */
+    EVT_WAVE_EVENT_ENDED,   /* a wave event is over and the ship lived through it; value = its WaveEventType */
+    EVT_BONUS_HIT,          /* a bonus-stage flyer was shot down; value = the type it looks like (not a kill) */
     EVT_COUNT
 } EventType;
 

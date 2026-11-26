@@ -101,6 +101,17 @@ int barriers_erase_circle(Barriers *b, Vec2 center, float radius)
     return removed;
 }
 
+bool barriers_cover_x(const Barriers *b, float x)
+{
+    for (int w = 0; w < BARRIER_COUNT; w++) {
+        for (int s = 0; s < BARRIER_SEGMENTS; s++) {
+            const BarrierSegment *seg = &b->segments[w][s];
+            if (seg->hp > 0 && SDL_fabsf(seg->pos.x - x) <= BARRIER_SEG_W * 0.5f + BARRIER_GAP) return true;
+        }
+    }
+    return false;
+}
+
 int barriers_alive_count(const Barriers *b)
 {
     int n = 0;

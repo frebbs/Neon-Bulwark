@@ -118,7 +118,8 @@ static const float PATROL_SCALE[BOSS_TYPE_COUNT] = {
 static BossTypeInfo scaled_copy(const BossTypeInfo *in)
 {
     BossTypeInfo out = *in;   /* copy the whole struct, then fix the sizes */
-    float k = in->scale;
+    float k = in->scale * WORLD_SCALE;   /* the type's own scale, x the world's (M11) */
+    out.scale = k;                       /* so everything that uses info->scale gets both */
     out.hull_size       = vec2_scale(in->hull_size, k);
     out.core_offset     = vec2_scale(in->core_offset, k);
     out.core_hit_offset = vec2_scale(in->core_hit_offset, k);
@@ -392,7 +393,7 @@ static void attack_warden(Boss *b, const AttackCtx *c, BossActions *out)
                 add_fan(b, out, muzzle, c->player, fan, style->spread);
             }
             if (parts_alive(b) == 0) {   /* both turrets gone: the core shoots instead */
-                add_fan(b, out, vec2_add(boss_core_pos(b), vec2(0.0f, 40.0f)), c->player, SDL_min(fan, 3), style->spread);
+                add_fan(b, out, vec2_add(boss_core_pos(b), vec2(0.0f, 40.0f * WORLD_SCALE)), c->player, SDL_min(fan, 3), style->spread);
             }
         }
     }
@@ -418,7 +419,7 @@ static void attack_hive(Boss *b, const AttackCtx *c, BossActions *out)
     /* Each bay still standing launches a drone. */
     if (tick_timer(&b->alt_timer, c->dt, DRONE_INTERVAL[b->phase] * c->rate)) {
         for (int i = 0; i < BOSS_PARTS; i++) {
-            if (part_alive(b, i)) add_drone(out, vec2_add(boss_turret_pos(b, i), vec2(0.0f, 30.0f)));
+            if (part_alive(b, i)) add_drone(out, vec2_add(boss_turret_pos(b, i), vec2(0.0f, 30.0f * WORLD_SCALE)));
         }
     }
     if (b->phase >= 2 && tick_timer(&b->bomb_timer, c->dt, 3.5f * c->rate)) {
@@ -530,12 +531,12 @@ static void attack_bastion(Boss *b, const AttackCtx *c, BossActions *out)
         add_arc(out, wall, 13 + 2 * c->extra, 3, arc_gap_angle(c->rng, wall, c->player), 0.5f);
     }
     if (b->phase >= 2 && tick_timer(&b->alt_timer, c->dt, 5.0f * c->rate)) {
-        add_drone(out, vec2(b->pos.x - 200.0f, b->pos.y + 60.0f));
-        add_drone(out, vec2(b->pos.x + 200.0f, b->pos.y + 60.0f));
+        add_drone(out, vec2(b->pos.x - 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
+        add_drone(out, vec2(b->pos.x + 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
     }
     if (special_ready(b) && tick_timer(&b->laser_cooldown, c->dt, 4.5f * variant(b)->special_cooldown * c->rate)) {
-        add_missile(out, vec2(b->pos.x - 150.0f, boss_bottom(b)), vec2(-0.5f, 0.85f));
-        add_missile(out, vec2(b->pos.x + 150.0f, boss_bottom(b)), vec2(0.5f, 0.85f));
+        add_missile(out, vec2(b->pos.x - 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(-0.5f, 0.85f));
+        add_missile(out, vec2(b->pos.x + 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(0.5f, 0.85f));
     }
 }
 

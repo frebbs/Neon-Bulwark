@@ -24,6 +24,7 @@
 #include <stddef.h>   /* size_t */
 #include "game/difficulty.h"
 #include "game/mode.h"
+#include "game/ship.h"      /* SHIP_COUNT (M11) */
 #include "input/input.h"   /* Action, INPUT_KEYS_PER_ACTION: for the key bindings */
 
 /* Player-adjustable settings. Plain ints and bools: the App turns them
@@ -31,11 +32,13 @@
 typedef struct Settings {
     int  difficulty;      /* a Difficulty value */
     int  mode;            /* a GameMode value: the mode START GAME plays */
+    int  ship;            /* M11: a ShipType value: the ship START GAME flies (if it's unlocked) */
     bool sprites;         /* true: generated sprites, false: vector graphics */
     bool background;      /* nebula background on/off */
     bool bloom;
     bool crt;
     bool fullscreen;
+    bool render_native;   /* M11: render at the screen's own resolution (up to 4K); false = 1080p, scaled up */
     int  shake;           /* screen shake, 0..SAVE_SHAKE_STEPS (0 = off)  */
     int  master_volume;   /* 0..SAVE_VOLUME_STEPS */
     int  music_volume;    /* 0..SAVE_VOLUME_STEPS */

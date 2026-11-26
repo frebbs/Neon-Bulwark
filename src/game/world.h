@@ -19,7 +19,8 @@
  *                             |
  *                  (press FIRE) -> new game -> WAVE_INTRO
  *
- * After a BOSS wave is cleared (M9): PLAYING -> UPGRADE (pick 1 of 3) -> WAVE_INTRO
+ * After a BOSS wave is cleared (M9): PLAYING -> UPGRADE (pick 1 of 3) -> BONUS
+ * (M11: flights to shoot down, nothing shoots back) -> BONUS_RESULT -> WAVE_INTRO
  * ============================================================================= */
 #pragma once
 
@@ -42,6 +43,7 @@
 #include "game/art.h"
 #include "game/difficulty.h"
 #include "game/wave.h"
+#include "game/wave_event.h"
 #include "core/events.h"
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
@@ -55,7 +57,18 @@ typedef enum WorldPhase {
     PHASE_PLAYER_DEAD,
     PHASE_GAME_OVER,
     PHASE_UPGRADE,       /* M9: after a boss, the game waits while the player picks an upgrade */
+    PHASE_BONUS,         /* M11: the bonus stage after a boss: shoot the flights, nothing shoots back */
+    PHASE_BONUS_RESULT,  /* M11: its score card, then the next wave */
 } WorldPhase;
+
+/* The bonus stage's tally (M11 stage 5). */
+typedef struct BonusStage {
+    int  number;                      /* bonus stages begun this game (the current one's number) */
+    int  hits;                        /* flyers shot down in this one */
+    int  points;                      /* points it gave, BEFORE the difficulty multiplier */
+    int  group_hits[BONUS_GROUPS];    /* shot down per flight */
+    bool perfect;                     /* every one of them */
+} BonusStage;
 
 /* Everything needed to start a game, in one struct so world_start doesn't
  * need a long list of parameters (and new options don't change every call). */
@@ -68,6 +81,8 @@ typedef struct GameSetup {
     bool           infinite_lives;  /* the F9 dev cheat is already on */
     int            speed_percent;   /* M10 accessibility: the game speed setting (0 counts as 100) */
     bool           demo;            /* M10 attract mode: a bot plays; nothing counts (like a cheat) */
+    ShipType       ship;            /* M11: the ship to fly (0 = the Vanguard) */
+    bool           cheat_ship;      /* M11: that ship isn't earned (the F8 dev cheat): the game is cheated */
 } GameSetup;
 
 typedef struct World {
@@ -84,6 +99,7 @@ typedef struct World {
     int        bosses_met;       /* boss waves started this game: the next boss's tier - 1 */
 
     Player     player;
+    ShipType   ship;             /* M11: the ship this game is flown in (kept for respawns and "play again") */
     BulletPool player_bullets;
     BulletPool enemy_bullets;
     Formation  formation;
@@ -96,6 +112,7 @@ typedef struct World {
     Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never
                                   * change which enemy fires or dives (and vice versa) */
     int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
+    int        drops_since_bomb; /* M11: capsules since the last smart bomb (BOMB_PITY_DROPS forces one) */
     Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
     float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
 
@@ -111,6 +128,9 @@ typedef struct World {
 
     /* Upgrades (M9 stage 4): what this run owns, and the pick on offer. */
     Upgrades   upgrades;
+    BonusStage bonus;            /* M11: the bonus stage after each boss */
+    WaveEvent  wevent;           /* M11: this wave's meteor shower / EMP / solar flare, if any */
+    float      overheat;         /* M11: > 0: the flare jammed the ship's gun, seconds left */
     UpgradeId  offer[UPGRADE_OFFER];
     int        offer_count;      /* 0..UPGRADE_OFFER */
     int        offer_selected;   /* the card the player is on */
@@ -137,6 +157,7 @@ typedef struct World {
     /* Developer cheats (keys only in Debug builds, see states/play.c). */
     bool   cheat_infinite_lives; /* dying never costs a life; landing restarts the wave */
     bool   cheated;              /* a cheat was used this game: no hi-score, no achievements */
+    bool   cheat_ship;           /* M11: flying an unearned ship (F8): every game in it is cheated */
 
     /* Accessibility (M10 stage 5). The App runs the whole game slower (fewer
      * ticks per second, see app_run); the World only REMEMBERS it, because a

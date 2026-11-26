@@ -25,6 +25,8 @@
  * ============================================================================= */
 #pragma once
 
+#include "core/config.h"   /* WORLD_SCALE */
+
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
@@ -53,7 +55,7 @@ typedef enum PickupType {
 
 enum { PICKUP_MAX = 10 };   /* capsules and medals in play at once (the World keeps fewer falling) */
 
-#define PICKUP_SIZE        44.0f   /* drawn size, and the catch box (generous on purpose) */
+#define PICKUP_SIZE        (44.0f * WORLD_SCALE)   /* drawn size, and the catch box (generous on purpose) */
 #define PICKUP_FALL_SPEED 170.0f   /* units per second                                    */
 #define PICKUP_GROUND_TIME  3.0f   /* seconds it lies on the ground before fading         */
 #define SLOWMO_TIME         6.0f   /* seconds slow-mo lasts (the drones' time is DRONE_TIME, player.h) */
@@ -104,6 +106,11 @@ float pickup_drop_chance(EnemyType type);
  * most common, the smart bomb and repair the rarest). Uses 'rng' (the
  * World's drop stream). */
 PickupType pickup_choose(Rng *rng);
+
+/* The same, with the smart bomb's weight given (M11: it grows with the
+ * waves, see powerups_drop). */
+PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight);
+int        pickup_weight(PickupType type);
 
 /* The icon sprite for 'type', or NULL (no art, vector mode, not loaded). */
 const Texture *pickup_icon(const Art *art, PickupType type);

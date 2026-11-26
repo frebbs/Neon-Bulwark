@@ -12,6 +12,7 @@
  *
  * Since M7 an enemy can also LEAVE its slot. Each enemy has a STATE:
  *
+ *   ENTERING --(path done)--> IN_FORMATION    (M11: flying in at the wave start)
  *   IN_FORMATION --launch--> DIVING --(off the bottom)--> RETURNING --> IN_FORMATION
  *   FREE: a Splitter's fragment or a boss's drone, which never had a slot
  *         (it lives in one of the FORMATION_EXTRA spare slots at the end of
@@ -21,6 +22,8 @@
  * velocity; enemies in formation are still origin + local.
  * ============================================================================= */
 #pragma once
+
+#include "core/config.h"   /* WORLD_SCALE */
 
 #include <stdbool.h>
 #include "core/math.h"
@@ -38,6 +41,11 @@ typedef enum EnemyType {
     ENEMY_SPLITLING,  /* 15 points: a Splitter's fast little fragment             */
     ENEMY_GUNNER,     /* 35 points: yellow turret, fires aimed shots or a spread  */
     ENEMY_DRONE,      /* 20 points: a boss's little attack craft that homes in    */
+    /* M11 stage 4: */
+    ENEMY_ESCORT,     /* 30 points (x2 flying): teal wingman that dives beside a leader and fires once */
+    ENEMY_TELEPORTER, /* 40 points: pink ring that blinks into empty slots of the formation        */
+    ENEMY_KAMIKAZE,   /* 35 points (x2 flying): orange arrow that shakes, then rams the ground     */
+    ENEMY_ELITE,      /* 300 points: a mini-boss in the formation, 10 hits, aimed bursts, always drops */
     ENEMY_TYPE_COUNT
 } EnemyType;
 
@@ -46,7 +54,19 @@ typedef enum EnemyState {
     ENEMY_DIVING,         /* swooping at the player */
     ENEMY_RETURNING,      /* came back in from the top, flying to its slot */
     ENEMY_FREE,           /* no slot (Splitlings, drones): drifts down until shot or grounded */
+    ENEMY_ENTERING,       /* M11: flying in along a curve to its slot at the start of a wave */
+    ENEMY_FLYBY,          /* M11 bonus stage: flying a curve across the screen and away (no slot) */
 } EnemyState;
+
+/* How a wave's enemies arrive (M11 "fly-in entrances"). */
+typedef enum EntryStyle {
+    ENTRY_NONE,    /* already in place when the wave starts (the classic look) */
+    ENTRY_SIDES,   /* rows swoop in from the left and right in turn, dipping low first */
+    ENTRY_TOP,     /* columns drop in from above, from the middle outwards, swaying */
+    ENTRY_LOOP,    /* two streams come in from the top corners and loop across the screen */
+    ENTRY_CROSS,   /* each half comes in from the OPPOSITE side, the streams crossing in the middle */
+    ENTRY_STYLE_COUNT
+} EntryStyle;
 
 typedef struct Enemy {
     Vec2       local;       /* offset from the formation origin (its slot) */
@@ -63,19 +83,62 @@ typedef struct Enemy {
     float      target_x;    /* DIVING: the x it swoops towards */
     int        bombs;       /* DIVING Diver: bombs it may still drop this dive (set by the World) */
     float      bomb_timer;  /* DIVING Diver: seconds until it may drop the next one */
+
+    /* M11 stage 4, by type:
+     *   Escort:     'leader' = 1 + the index of the enemy it flies beside
+     *               (0 = none: it dives on its own); 'offset' = where beside
+     *               it; 'bombs' = shots it may still fire this dive.
+     *   Teleporter: 'timer' counts down to the next jump; 'tele_to' = 1 +
+     *               the index of the slot it jumps to (0 = no jump chosen).
+     *   Kamikaze:   'timer' &gt; 0 while it shakes in its slot before it goes.
+     *   Elite:      'timer' counts down to its next burst. */
+    int        leader;
+    Vec2       offset;
+    float      timer;
+    int        tele_to;
+    /* FLYBY (M11 bonus stage): it flies enter_from -> enter_c1 -> enter_c2
+     * -> 'enter_to' (all fixed points) and is gone at the end. 'group' is
+     * which flight it belongs to. */
+    Vec2       enter_to;
+    int        group;
+
+    /* ENTERING (M11): a curve from 'enter_from' through two control points
+     * to its slot (the slot is read live, so a weaving row still lines up).
+     * It waits 'enter_delay' seconds off screen first, then 'enter_t' goes
+     * from 0 to 1 along the curve. */
+    Vec2       enter_from, enter_c1, enter_c2;
+    float      enter_delay;
+    float      enter_t;
+    float      enter_time;  /* seconds the whole curve takes (longer curves take longer) */
 } Enemy;
 
 enum {
-    FORMATION_COLS     = 10,
-    FORMATION_ROWS     = 5,
+    FORMATION_COLS     = 14,   /* M11: up from 10 x 5; a wave can use any part of it */
+    FORMATION_ROWS     = 7,
     FORMATION_MAX      = FORMATION_COLS * FORMATION_ROWS,   /* slots in the grid */
     FORMATION_EXTRA    = 24,                                /* spare slots for Splitlings */
     FORMATION_CAPACITY = FORMATION_MAX + FORMATION_EXTRA,   /* the whole array */
+    BONUS_GROUPS       = 5,    /* M11 bonus stage: flights of... */
+    BONUS_GROUP_SIZE   = 8,    /* ...this many enemies each */
 };
 
 /* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
-#define ENEMY_HIT_W 60.0f
-#define ENEMY_HIT_H 44.0f
+#define ENEMY_HIT_W (60.0f * WORLD_SCALE)
+#define ENEMY_HIT_H (44.0f * WORLD_SCALE)
+
+/* How a row of the grid moves (M11 "living formations"). */
+typedef enum RowMove {
+    ROW_GRID,    /* with the whole formation: sideways, dropping at the edges (the classic march) */
+    ROW_SLIDE,   /* on its own: bounces between the screen edges at its own speed, never drops by itself */
+    ROW_WEAVE,   /* with the formation, rippling up and down in a sine wave along the row */
+} RowMove;
+
+typedef struct RowMotion {
+    RowMove move;
+    float   speed;      /* SLIDE: x the formation's speed (1 normal, 1.5 fast) */
+    float   dir;        /* SLIDE: +1 moving right, -1 moving left */
+    float   x, prev_x;  /* SLIDE: the row's own horizontal origin (the grid's is origin.x) */
+} RowMotion;
 
 typedef struct Formation {
     /* index = row * FORMATION_COLS + col for the grid; FORMATION_MAX and up
@@ -89,8 +152,24 @@ typedef struct Formation {
     float base_speed;       /* sideways speed for this wave, before the "fewer enemies" boost */
     int   grid_count;       /* enemies the grid started the wave with (shapes can have fewer than FORMATION_MAX) */
     float anim_time;
+    float prev_anim_time;   /* last tick's anim_time: weaving rows are interpolated with it */
+    RowMotion rows[FORMATION_ROWS];   /* how each row moves (from the WaveDef) */
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
     float drone_target_x;   /* where drones steer to (the World sets it to the ship's x each tick) */
+    int   entering;         /* M11: enemies still flying in (the grid holds still until it is 0) */
+    float cell_w, cell_h;   /* this wave's slot spacing (a Teleporter's new slot is worked out from it) */
+    Rng   rng;              /* the formation's own random numbers (where Teleporters jump) */
+    /* Teleporter jumps made during the LAST formation_update, for the World
+     * to show (sparks and a sound): where each one left and arrived. */
+    int   jumps;
+    Vec2  jump_from[4], jump_to[4];
+    /* Bonus-stage flyers that flew off the screen during the LAST update,
+     * per group (the World reports them as escaped). */
+    int   flew_off[BONUS_GROUPS];
+    /* M11 EMP: while true, nothing moves at all (the grid, divers, drones,
+     * Splitlings); only enemies still flying in, and bonus flyers, carry
+     * on. The World sets it every tick. */
+    bool  frozen;
 } Formation;
 
 /* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
@@ -104,13 +183,31 @@ struct WaveDef;
  * and how low it starts. 'def' is only read. */
 void formation_spawn(Formation *f, const struct WaveDef *def, float pressure);
 
+/* M11: sends every grid enemy off screen to fly in to its slot in 'style'
+ * (ENTRY_NONE leaves them in place). Call right after formation_spawn. */
+void formation_begin_entry(Formation *f, EntryStyle style);
+
+/* Puts every enemy still flying in straight into its slot (the tests use
+ * it to skip the entrance). */
+void formation_finish_entry(Formation *f);
+
+/* True while an enemy waits off screen for its turn to fly in: it can't be
+ * hit and isn't drawn. */
+bool formation_enemy_waiting(const Enemy *e);
+
 /* 'moving' false = the grid stays put (intro, player death) but still
  * animates; divers then fly back to their slots. Enemies out of formation
  * always move. */
 void formation_update(Formation *f, float dt, bool moving);
 
-/* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f. */
+/* World position of an enemy this tick. Takes a pointer to an enemy INSIDE f.
+ * For an enemy in formation that's its slot, which depends on how its row
+ * moves (grid, slide or weave). */
 Vec2 formation_enemy_pos(const Formation *f, const Enemy *e);
+
+/* Where it was LAST tick (for drawing between ticks, and for working out
+ * how fast it moves: (pos - prev) / dt). */
+Vec2 formation_enemy_prev_pos(const Formation *f, const Enemy *e);
 
 /* One hit on 'e'. Returns true if that destroyed it (hp reached 0); false
  * means it only lost shield (and flashes). */
@@ -129,9 +226,23 @@ void formation_send_home(Formation *f, Enemy *e);
  * so enemies never shoot through their friends. NULL if there is none. */
 const Enemy *formation_pick_shooter(const Formation *f, Rng *rng);
 
-/* Sends a random Diver that's in formation on a dive towards 'target_x'.
- * Returns it, or NULL if no Diver is available. */
+/* Sends a random Diver or Kamikaze that's in formation on a dive towards
+ * 'target_x' (M11: or an Escort, when there's neither). Up to two Escorts
+ * near it go along as wingmen. Returns the leader, or NULL if nobody can go. */
 Enemy *formation_launch_diver(Formation *f, Rng *rng, float target_x);
+
+/* M11 bonus stage: replaces the formation with BONUS_GROUPS flights of
+ * BONUS_GROUP_SIZE enemies that fly curves across the screen (FLYBY) and
+ * away. 'number' is which bonus stage of the game this is (1, 2...): later
+ * ones fly faster. 'rng' picks the paths, the order and the looks. */
+void formation_bonus(Formation *f, int number, Rng *rng);
+
+/* M11 stage 4: the wingmen flying beside 'leader' (an enemy inside f). */
+int formation_escort_count(const Formation *f, const Enemy *leader);
+
+/* True for the types that leave the formation to attack (Diver, Escort,
+ * Kamikaze). */
+bool enemy_dives(EnemyType type);
 
 /* How many enemies are diving or returning right now. */
 int  formation_diving_count(const Formation *f);
@@ -164,3 +275,7 @@ int   enemy_score(EnemyType type, EnemyState state);
 Color enemy_color(EnemyType type);   /* base neon colour, also used for its explosion */
 /* 'art' may be NULL: then every enemy is drawn as its vector outline. */
 void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha);
+
+/* One enemy's vector shape at 'p', 'size' times its design size (for the
+ * how-to-play pages). */
+void formation_draw_icon(Renderer *r, EnemyType type, Vec2 p, float size, float t);

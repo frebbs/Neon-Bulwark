@@ -47,6 +47,7 @@ them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 |---|---|
 | Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
 | Skip to the next wave | F10 |
+| All ships unlocked for this session (on the title screen; a game in an unearned ship counts as cheated) | F8 |
 
 A cheated game shows an orange "DEV" line under the hi-score. Its hi-score is never saved, not
 even points scored before the cheat was switched on. Nothing that happens after the cheat is
@@ -61,12 +62,38 @@ blinking), COLOUR AID (enemy shots become yellow arrows, bombs and danger marks 
 crosses, beam warnings are dashed, so nothing depends on colour alone), GAME SPEED (100 / 85 /
 70 %; a slowed game shows "NO HI SCORE" and its score isn't saved as a hi-score, achievements still
 count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large) and SCREEN SHAKE.
+
+**Settings > Render:** 1080P (default: the game is drawn at 1920x1080 and scaled up to the screen,
+lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4K: sharpest).
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
-(24 waves meeting each of the six bosses once; edit the file and rebuild to change them); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
+(24 waves meeting each of the six bosses once; edit the file and rebuild to change them; a row
+ending in `<` or `>` slides on its own, `<<`/`>>` faster, `~` weaves up and down; `spread = 1.2` spaces a
+wave out; `entry = sides` (or `top`, `loop`, `cross`, `none`) sets how the enemies fly in; short rows are centred); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
 **Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
 (hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
 left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
+**Entrances:** each wave flies in along curves before it starts marching; nobody shoots or dives
+until all are in place, and an enemy shot on its way in scores double.
+**Enemies (M11):** besides the Rays, Hexes, Shards, Divers, Shielded, Splitters and Gunners, later
+waves bring **Escorts** (wingmen that dive beside a Diver and fire once), **Teleporters** (blink into
+empty places in the formation; a ghost ring shows where), **Kamikazes** (shake, then ram the ground
+where you were; an orange mark shows where) and **Elites** (mini-bosses: ten hits, aimed bursts
+when their core glows, always drop a capsule). Wave file letters: `R H S D O X G`, and `W T K E` for
+these four. HOW TO PLAY has a page on them.
+**Bonus stage:** after every boss (and its upgrade pick) comes a bonus stage: five flights of eight
+cross the screen on curves and nothing shoots back. 100 points each, 1,000 more for a whole flight,
+10,000 for all 40 (PERFECT). No combo and no capsules there; the walls come back with the next wave.
+**Ships:** choose one on the title screen (SHIP). **Vanguard**: balanced. **Strider** (unlocked by
+defeating a boss): 30% faster, a quicker gun, one life fewer. **Juggernaut** (unlocked by clearing
+wave 15): 20% slower, every weapon fires twin shots side by side (power-ups too), and it gets a shield at
+the start of every wave and with every new ship after a lost life. A
+locked ship shows how to unlock it. The hi-score tables are shared by all ships.
+**Wave events:** from wave 13 a wave may be interrupted (always with a warning first): a **meteor
+shower** (shoot the rocks for points or get clear; marks show where they land), an **EMP** (every
+enemy freezes and shields drop, but your power-up weapon goes too) or a **solar flare** (it burns
+some enemies; hide in a wall's shade or your gun overheats for 3 seconds). Wave files: `event = meteors`
+(or `emp`, `flare`).
 **Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
 seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
 a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold

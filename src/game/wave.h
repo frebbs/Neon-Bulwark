@@ -2,7 +2,7 @@
  * game/wave.h: what a wave IS (WaveDef), and the hand-made Classic waves
  *
  * A WaveDef describes one wave completely: either a FORMATION (which enemy
- * sits in each cell of the 10 x 5 grid; a cell can be empty, so formations
+ * sits in each cell of the 14 x 7 grid (M11; was 10 x 5), and how each row moves; a cell can be empty, so formations
  * can have shapes) or a BOSS fight. The game rules (world.c) only ever see
  * a WaveDef. They don't know or care where it came from:
  *
@@ -14,9 +14,18 @@
  * "key = value" format as the save file (systems/kvfile.h):
  *
  *     [wave 1]                 <- one section per wave, numbered 1, 2, 3...
- *     row = SSSSSSSSSS         <- 5 rows, top row first, one letter per cell
- *     row = HHHH..HHHH         <- '.' = empty cell
+ *     row = SSSSSSSSSS         <- up to 7 rows, top row first, up to 14 letters
+ *     row = HHHH..HHHH         <- '.' = empty cell; rows are left-aligned, the
+ *                                 formation centres the columns it uses
+ *     row = RRRRRRRRRR <       <- M11: '<' / '>' this row slides on its own
+ *                                 (starting left / right; '<<' '>>' fast),
+ *                                 '~' it weaves up and down
  *     modifiers = fast, barrage  <- optional twists (see WAVE_MOD_*)
+ *     spread = 1.2             <- M11, optional: wider spacing (1 .. 1.35)
+ *     event = meteors          <- M11, optional: meteors, emp or flare during the wave
+ *     entry = sides            <- M11, optional: how the enemies fly in:
+ *                                 sides, top, loop, cross (none = already there)
+ *   (a row shorter than the wave's widest is centred under it)
  *     [wave 4]
  *     boss = warden            <- a boss wave instead of a formation: warden,
  *                                 hive, prism, helix, stinger or bastion
@@ -24,7 +33,8 @@
  *     [loop]
  *     from = 9                 <- after the last wave, carry on from wave 9
  *
- * Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner.
+ * Letters: R Ray, H Hex, S Shard, D Diver, O Shielded, X Splitter, G Gunner,
+ * and (M11 stage 4) W Escort, T Teleporter, K Kamikaze, E Elite.
  * ============================================================================= */
 #pragma once
 
@@ -32,6 +42,7 @@
 #include "game/formation.h"   /* EnemyType, FORMATION_ROWS / _COLS */
 #include "game/mode.h"        /* GameMode: which modes use which waves */
 #include "game/boss.h"        /* BossVariant */
+#include "game/wave_event.h"  /* WaveEventType (M11) */
 
 typedef enum WaveKind {
     WAVE_FORMATION,
@@ -57,11 +68,17 @@ enum {
     WAVE_MOD_COUNT      = 5,         /* how many there are (not a flag) */
 };
 #define WAVE_MOD_BONUS 0.5f          /* +50% wave-clear bonus per modifier */
+#define WAVE_SPREAD_MAX 1.35f        /* the widest spacing a wave may ask for */
 
 /* Name of modifier number 'index' (0 .. WAVE_MOD_COUNT-1), e.g. "FAST MARCH",
  * and its short name in data files, e.g. "fast". */
 const char *wave_mod_name(int index);
 const char *wave_mod_key(int index);
+
+/* The data-file word for an entry style ("sides"...), and the style for a
+ * word (ENTRY_STYLE_COUNT if it isn't one). */
+const char *wave_entry_key(EntryStyle style);
+EntryStyle  wave_entry_from_key(const char *key);
 
 /* How many bits are set in 'mods'. */
 int wave_mod_count(unsigned mods);
@@ -72,9 +89,22 @@ typedef struct WaveDef {
      * In memory it's one block of ROWS x COLS values, row after row. */
     EnemyType cells[FORMATION_ROWS][FORMATION_COLS];
     unsigned  modifiers;      /* WAVE_MOD_* flags (formation waves) */
+    /* M11: how each row moves. row_speed (SLIDE rows): +-1 or +-1.5, the
+     * sign is the starting direction (+ right). All zero = the classic march. */
+    RowMove   row_move[FORMATION_ROWS];
+    float     row_speed[FORMATION_ROWS];
+    /* M11: spacing between enemies, x the standard (0 = 1). Later waves
+     * spread out (up to WAVE_SPREAD_MAX) to use more of the screen. */
+    float     spread;
+    EntryStyle entry;         /* M11: how the enemies fly in (ENTRY_NONE = already in place) */
+    WaveEventType event;      /* M11: a meteor shower, EMP or solar flare during the wave (WEVENT_NONE: none) */
     BossType    boss_type;    /* WAVE_BOSS: which boss */
     BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;
+
+/* Centres every row that is narrower than the wave's widest row (rows are
+ * written left-aligned). Called for every wave loaded from a file. */
+void wave_center_rows(WaveDef *def);
 
 /* Counts the enemies in a formation wave (0 for a boss wave). */
 int wave_enemy_count(const WaveDef *def);

@@ -17,6 +17,7 @@
  * last drop, so a long dry spell can't last for ever. */
 #define PICKUP_MAX_FALLING      2      /* never more capsules than this in play */
 #define PICKUP_PITY         0.003f
+#define BOMB_PITY_DROPS      15        /* M11: never more capsules than this in a row without a smart bomb */
 #define STORAGE_FULL_SCORE    250      /* a special caught with every slot full */
 
 /* Specials. */
@@ -58,10 +59,21 @@ static bool run_paused(const World *w)
 
 bool powerups_drop(World *w, Vec2 pos)
 {
-    PickupType what = pickup_choose(&w->drop_rng);
+    /* M11: the smart bomb (the capsule that clears most of a wave) gets
+     * more likely as the waves get bigger and harder: its weight grows from
+     * 5 to 16 of ~100 with the wave's pressure. And it's never TOO rare:
+     * after BOMB_PITY_DROPS capsules without one, the next one is a bomb. */
+    PickupType what;
+    if (w->drops_since_bomb >= BOMB_PITY_DROPS) {
+        what = PICKUP_BOMB;
+    } else {
+        int weight = pickup_weight(PICKUP_BOMB) + (int)(11.0f * wave_pressure(w->wave, w->difficulty) + 0.5f);
+        what = pickup_choose_bomb_weight(&w->drop_rng, weight);
+    }
     if (pickups_spawn(&w->pickups, pos, what) == NULL) {
         return false;
     }
+    w->drops_since_bomb = (what == PICKUP_BOMB) ? 0 : w->drops_since_bomb + 1;
     world_emit(w, EVT_PICKUP_DROPPED, (int)what, pos.x);
     return true;
 }
@@ -225,10 +237,16 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
 
     if (can_collect) {
         const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
-        const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+        /* The ship's catch area: its own box, stretched DOWN to the ground
+         * line, so a capsule lying on the ground under the ship is always
+         * caught. (Its box alone stopped reaching the ground in M11, when
+         * WORLD_SCALE shrank both the ship and the capsules.) */
+        const float catch_top    = w->player.pos.y - PLAYER_HIT_H * 0.5f;
+        const Vec2  catch_centre = vec2(w->player.pos.x, (catch_top + WORLD_GROUND_Y) * 0.5f);
+        const Vec2  player_size  = vec2(PLAYER_HIT_W, WORLD_GROUND_Y - catch_top);
         for (int i = 0; i < PICKUP_MAX; i++) {
             Pickup *c = &w->pickups.items[i];
-            if (c->alive && aabb_overlap(c->pos, catch_size, w->player.pos, player_size)) {
+            if (c->alive && aabb_overlap(c->pos, catch_size, catch_centre, player_size)) {
                 catch_pickup(w, c);
             }
         }
@@ -352,8 +370,8 @@ static void schedule_carrier(World *w)
 
 void powerups_wave_started(World *w)
 {
-    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0) {
-        w->player.shield = true;   /* START SHIELDED: a fresh bubble every wave */
+    if (upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0 || ship_def(w->ship)->wave_shield) {
+        w->player.shield = true;   /* START SHIELDED (or the Juggernaut, M11): a fresh bubble every wave */
     }
     schedule_carrier(w);
 }
@@ -363,12 +381,15 @@ void powerups_wave_restarted(World *w)
     /* The ship is a wreck right now (the landing cost a life) and
      * player_init on respawn would wipe a shield given now, so START
      * SHIELDED is OWED and paid in powerups_on_respawn. */
-    w->wave_shield_owed = upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0;
+    w->wave_shield_owed = upgrade_rank(&w->upgrades, UPG_SHIELD_START) > 0 || ship_def(w->ship)->wave_shield;
     schedule_carrier(w);
 }
 
 void powerups_on_respawn(World *w)
 {
+    /* M11: the Juggernaut's shield comes with every new ship, not just
+     * every wave (player_init on respawn took the old one away). */
+    if (ship_def(w->ship)->wave_shield) w->player.shield = true;
     if (w->wave_shield_owed) {
         w->player.shield   = true;
         w->wave_shield_owed = false;
@@ -468,9 +489,10 @@ void powerups_update_carrier(World *w, float enemy_dt)
 void powerups_apply_upgrades(World *w)
 {
     const Upgrades *u = &w->upgrades;
+    const ShipDef *ship = ship_def(w->ship);   /* M11: the ship's own speed and gun rate, under the upgrades */
     w->player.mods = (PlayerMods){
-        .speed       = 1.0f + 0.10f * (float)upgrade_rank(u, UPG_SPEED),
-        .cooldown    = 1.0f - 0.10f * (float)upgrade_rank(u, UPG_COOLDOWN),
+        .speed       = ship->speed * (1.0f + 0.10f * (float)upgrade_rank(u, UPG_SPEED)),
+        .cooldown    = ship->cooldown * (1.0f - 0.10f * (float)upgrade_rank(u, UPG_COOLDOWN)),
         .extra_shots = upgrade_rank(u, UPG_EXTRA_SHOT),
         .duration    = 1.0f + 0.25f * (float)upgrade_rank(u, UPG_DURATION),
     };

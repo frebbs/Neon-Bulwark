@@ -149,11 +149,23 @@ float demo_bot_danger(const World *w, float x)
     }
     for (int i = 0; i < FORMATION_CAPACITY; i++) {         /* divers, Splitlings and drones in flight */
         const Enemy *e = &w->formation.enemies[i];
-        if (!e->alive || e->state == ENEMY_IN_FORMATION) continue;
+        /* (Enemies flying in at the wave start stay high up: no threat.) */
+        /* (Bonus-stage flyers stay high up too, and nothing they do can hurt.) */
+        if (!e->alive || e->state == ENEMY_IN_FORMATION || e->state == ENEMY_ENTERING || e->state == ENEMY_FLYBY) continue;
         if (arrival(e->pos, e->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, 30.0f, t);
-        if (e->type == ENEMY_SPLITLING && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
+        if ((e->type == ENEMY_SPLITLING || e->type == ENEMY_KAMIKAZE) && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
             danger += threat(x, ship_x, hx, blast, t);
         }
+    }
+    for (int i = 0; i < METEOR_MAX; i++) {                /* M11: meteors, like bombs */
+        const Meteor *m = &w->wevent.meteors[i];
+        if (m->alive && arrival(m->pos, m->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, m->radius + 10.0f, t);
+    }
+    /* M11: a solar flare coming: the open sky is dangerous, the shade of a wall isn't. */
+    const WaveEvent *ev = &w->wevent;
+    if (ev->type == WEVENT_FLARE && (ev->stage == WEV_WARNING || (ev->stage == WEV_ACTIVE && ev->flare_y < ship_y)) &&
+        !barriers_cover_x(&w->barriers, x)) {
+        danger += 1.5f;
     }
     const Boss *boss = &w->boss;                           /* beams */
     if (boss->state == BOSS_FIGHTING && (boss->laser == LASER_WARNING || boss->laser == LASER_FIRING)) {
@@ -190,19 +202,26 @@ float demo_bot_shot_value(const World *w, float x)
     const float speed    = weapon_def(w->player.weapon)->shot_speed;
     float best = 0.0f;
 
-    /* The formation moves as one: its velocity from the last tick's step. */
-    Vec2 march = vec2_scale(vec2_sub(w->formation.origin, w->formation.prev_origin), 1.0f / GAME_TICK_DT);
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &w->formation.enemies[i];
-        if (!e->alive) continue;
+        if (!e->alive || formation_enemy_waiting(e)) continue;   /* not on screen yet */
         bool in_grid = e->state == ENEMY_IN_FORMATION;
-        Vec2 p   = in_grid ? vec2_add(w->formation.origin, e->local) : e->pos;
-        Vec2 vel = in_grid ? march : e->vel;
+        /* Each enemy's own velocity from its last step: rows can move
+         * differently now (M11: sliding and weaving rows). */
+        Vec2 p   = formation_enemy_pos(&w->formation, e);
+        Vec2 vel = in_grid ? vec2_scale(vec2_sub(p, formation_enemy_prev_pos(&w->formation, e)), 1.0f / GAME_TICK_DT)
+                           : e->vel;
         if (p.y > muzzle_y) continue;
         if (!would_hit(x, muzzle_y, speed, p, vel, enemy_hit_size(e->type).x * 0.5f)) continue;
         /* Lower enemies are more urgent (they land sooner); flyers are worth chasing. */
         float value = 1.0f + p.y / (float)GAME_HEIGHT + (in_grid ? 0.0f : 0.5f);
         best = SDL_max(best, value);
+    }
+    for (int i = 0; i < METEOR_MAX; i++) {               /* M11: meteors are worth shooting */
+        const Meteor *m = &w->wevent.meteors[i];
+        if (m->alive && m->pos.y < muzzle_y && would_hit(x, muzzle_y, speed, m->pos, m->vel, m->radius + 6.0f)) {
+            best = SDL_max(best, 1.6f);
+        }
     }
     if (w->carrier.active) {
         Vec2 vel = vec2_scale(vec2_sub(w->carrier.pos, w->carrier.prev_pos), 1.0f / GAME_TICK_DT);
@@ -296,7 +315,7 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
             bot->pick_moves--;
         }
         fire = w->phase_time > bot->pick_wait && bot->ticks % 2 == 0;
-    } else if (w->phase == PHASE_PLAYING || w->phase == PHASE_WAVE_INTRO) {
+    } else if (w->phase == PHASE_PLAYING || w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_BONUS) {
         const float ship_x = w->player.pos.x;
         /* Re-think when the timer runs out, or straight away if it's
          * getting hot where it stands (after a short "startle" delay). */
@@ -315,7 +334,8 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
          * judge the shot from where the ship will be after this tick's move. */
         float fire_x = SDL_clamp(ship_x + move * SHIP_SPEED * w->player.mods.speed * GAME_TICK_DT,
                                  PLAYER_HIT_W * 0.5f, (float)GAME_WIDTH - PLAYER_HIT_W * 0.5f);
-        if (w->phase == PHASE_PLAYING && bot->ticks % 2 == 0 && demo_bot_shot_value(w, fire_x) > 0.0f) {
+        bool can_fire = w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS;
+        if (can_fire && bot->ticks % 2 == 0 && demo_bot_shot_value(w, fire_x) > 0.0f) {
             fire = rng_float01(&bot->rng) > 0.12f;
         }
         /* In a tight spot with something stored: use it (shield, smart bomb...).

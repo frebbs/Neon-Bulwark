@@ -269,6 +269,68 @@ static void draw_upgrade_pick(const struct World *w, Renderer *r)
     }
 }
 
+/* Wave events (M11 stage 6): a warning banner with what to do, a small
+ * countdown while an EMP holds, and OVERHEATED while the flare's jam lasts. */
+static void draw_wave_event(const struct World *w, Renderer *r, float s, float center_x)
+{
+    const WaveEvent *ev = &w->wevent;
+    char text[48];
+    if (ev->stage == WEV_WARNING) {
+        static const char *const HOW[WEVENT_COUNT] = {
+            "", "SHOOT THEM OR GET CLEAR. THE MARKS SHOW WHERE THEY LAND",
+            "ENEMIES FREEZE. SHIELDS DROP. YOUR POWER-UP WEAPON TOO",
+            "TAKE COVER UNDER A WALL OR YOUR GUN OVERHEATS",
+        };
+        float t = ev->stage_time;
+        if ((t - (float)(int)t) < 0.75f || r->style.reduce_flashing) {   /* blinks, unless reduce flashing */
+            font_draw_text(r, wave_event_title(ev->type), vec2(center_x, 420.0f), 80.0f * s, FONT_ALIGN_CENTER, MODIFIER);
+        }
+        if (ev->type > WEVENT_NONE && ev->type < WEVENT_COUNT) {
+            font_draw_text(r, HOW[ev->type], vec2(center_x, 520.0f), 28.0f * s, FONT_ALIGN_CENTER, VALUE);
+        }
+    } else if (wave_event_active(ev, WEVENT_EMP)) {
+        snprintf(text, sizeof text, "EMP %.1f", (double)ev->timer);
+        font_draw_text(r, text, vec2(center_x, 130.0f * s), 24.0f * s, FONT_ALIGN_CENTER, LABEL);
+    }
+    if (w->overheat > 0.0f) {
+        snprintf(text, sizeof text, "GUN OVERHEATED %.1f", (double)w->overheat);
+        font_draw_text(r, text, vec2(center_x, 860.0f), 26.0f * s, FONT_ALIGN_CENTER, MODIFIER);
+    }
+}
+
+/* The bonus stage (M11): its banner for the first seconds, a hit counter
+ * while the flights cross, and the score card at the end. 's' is the HUD
+ * size setting. */
+static void draw_bonus(const struct World *w, Renderer *r, float s, float center_x)
+{
+    char text[64];
+    const BonusStage *b = &w->bonus;
+    const int total = BONUS_GROUPS * BONUS_GROUP_SIZE;
+    const Color GOLD = pickup_color(PICKUP_MEDAL);
+    if (w->phase == PHASE_BONUS) {
+        if (w->phase_time < 2.2f) {
+            font_draw_text(r, "BONUS STAGE", vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, GOLD);
+            font_draw_text(r, "SHOOT THEM ALL. NOTHING SHOOTS BACK", vec2(center_x, 540.0f), 30.0f * s, FONT_ALIGN_CENTER, VALUE);
+        }
+        snprintf(text, sizeof text, "HITS %d / %d", b->hits, total);
+        font_draw_text(r, text, vec2(center_x, 130.0f * s), 24.0f * s, FONT_ALIGN_CENTER, GOLD);
+        return;
+    }
+    /* The score card. Points are shown as the player got them: times the
+     * difficulty's score multiplier, rounded like add_score rounds. */
+    float mult = difficulty_profile(w->difficulty)->score_multiplier;
+    font_draw_text(r, "BONUS STAGE", vec2(center_x, 380.0f), 80.0f * s, FONT_ALIGN_CENTER, GOLD);
+    snprintf(text, sizeof text, "HITS %d OF %d", b->hits, total);
+    font_draw_text(r, text, vec2(center_x, 490.0f), 36.0f * s, FONT_ALIGN_CENTER, VALUE);
+    snprintf(text, sizeof text, "BONUS %d", (int)((float)b->points * mult + 0.5f));
+    font_draw_text(r, text, vec2(center_x, 550.0f), 36.0f * s, FONT_ALIGN_CENTER, VALUE);
+    if (b->perfect) {
+        /* A gentle pulse, never a hard blink (reduce flashing). */
+        float pulse = 0.8f + 0.2f * SDL_sinf(w->phase_time * 6.0f);
+        font_draw_text(r, "PERFECT", vec2(center_x, 640.0f), 64.0f * s, FONT_ALIGN_CENTER, color_scale(GOLD, pulse * 1.3f));
+    }
+}
+
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
@@ -307,7 +369,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
     snprintf(text, sizeof text, "WAVE %d", w->wave);
     font_draw_text(r, text, vec2(right, 24.0f * s), 20.0f * s, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
-        player_draw_icon(r, art, vec2(from_right((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, s), 76.0f * s), 0.42f * s);
+        player_draw_icon(r, art, w->ship, vec2(from_right((float)GAME_WIDTH - 60.0f - (float)i * 56.0f, s), 76.0f * s), 0.42f * s);
     }
 
     /* This wave's modifiers, small, under the lives, for as long as it lasts. */
@@ -329,7 +391,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         font_draw_text(r, text, vec2(center_x, (w->cheated ? 124.0f : 100.0f) * s), 18.0f * s, FONT_ALIGN_CENTER, ASSIST);
     }
 
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING) {
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS) {
         draw_weapon(&w->player, r);
         draw_active(w, r);
     }
@@ -367,6 +429,10 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         }
     } else if (w->phase == PHASE_UPGRADE) {
         draw_upgrade_pick(w, r);
+    } else if (w->phase == PHASE_BONUS || w->phase == PHASE_BONUS_RESULT) {
+        draw_bonus(w, r, s, center_x);
+    } else if (w->phase == PHASE_PLAYING) {
+        draw_wave_event(w, r, s, center_x);
     } else if (w->phase == PHASE_GAME_OVER) {
         font_draw_text(r, "GAME OVER", vec2(center_x, 400.0f), 110.0f * s, FONT_ALIGN_CENTER, BANNER);
         snprintf(text, sizeof text, "FINAL SCORE %d", w->score);

@@ -52,6 +52,7 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
 {
     if (!c->active) return;
     Vec2 o = vec2_lerp(c->prev_pos, c->pos, alpha);
+    renderer_set_scale(r, o, WORLD_SCALE);   /* design sizes below, drawn at WORLD_SCALE */
 
     /* The generated hull (M9 stage 5), 160 units long, flashing bright white
      * when hit. Its lights are part of the image; the cargo pod pulses. */
@@ -61,6 +62,7 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
         float hit  = r->style.reduce_flashing ? 1.9f : 3.0f;   /* softer with reduce flashing */
         float glow = c->flash > 0.0f ? hit : 1.4f + 0.15f * SDL_sinf(c->anim * 6.0f);
         renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ glow, glow, glow, 1.0f });
+        renderer_reset_scale(r);
         return;
     }
 
@@ -94,4 +96,5 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
         {  16.0f, 22.0f }, {  10.0f, 28.0f }, { -10.0f, 28.0f },
     };
     neon_poly(r, bay, 6, o, 2.0f, (Color){ 0.9f * pulse, 1.0f * pulse, 1.0f * pulse, 1.0f });
+    renderer_reset_scale(r);
 }

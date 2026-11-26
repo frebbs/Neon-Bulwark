@@ -46,7 +46,9 @@ const WeaponLevel *weapon_level(WeaponType type, int level)
     return &weapon_def(type)->levels[index];
 }
 
-int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots)
+/* One volley from 'muzzle' under an on-screen limit of 'limit' gun shots.
+ * 'may_miss' false: none of its shots can count as a miss. */
+static int fire_volley(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int limit, bool may_miss)
 {
     const WeaponDef   *def = weapon_def(type);
     const WeaponLevel *lv  = weapon_level(type, level);
@@ -54,7 +56,7 @@ int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, in
     /* Room left under this weapon's on-screen limit. A fan that doesn't
      * fully fit isn't fired at all: half a fan would look like a bug. */
     /* Drone shots (M9) are the drones' own business: they don't use up the gun's limit. */
-    int room = lv->max_shots + extra_shots - (bullet_pool_count(bullets) - bullet_pool_count_kind(bullets, BULLET_DRONE));
+    int room = limit - (bullet_pool_count(bullets) - bullet_pool_count_kind(bullets, BULLET_DRONE));
     if (room < lv->shots) {
         return 0;
     }
@@ -72,8 +74,23 @@ int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, in
         b->pierce      = lv->pierce;
         /* Only the middle shot can count as a miss: the outer shots of a fan
          * are a bonus, and missing with them shouldn't spoil a "perfect" wave. */
-        b->counts_miss = (offset == 0.0f);
+        b->counts_miss = may_miss && (offset == 0.0f);
         spawned++;
     }
     return spawned;
+}
+
+int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots)
+{
+    return fire_volley(type, level, bullets, muzzle, weapon_level(type, level)->max_shots + extra_shots, true);
+}
+
+int weapon_fire_twin(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots, float gap)
+{
+    /* Twice the room, and only the left volley's middle shot can be a miss
+     * (so a twin ship isn't punished twice for one missed press). */
+    int limit = 2 * (weapon_level(type, level)->max_shots + extra_shots);
+    int left  = fire_volley(type, level, bullets, vec2(muzzle.x - gap, muzzle.y), limit, true);
+    int right = fire_volley(type, level, bullets, vec2(muzzle.x + gap, muzzle.y), limit, false);
+    return left + right;
 }

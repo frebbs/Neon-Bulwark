@@ -84,7 +84,7 @@ static void hide_formation(World *w)
 static void test_weapon_levels(void)
 {
     Player p;
-    player_init(&p);
+    player_init(&p, SHIP_VANGUARD);
     CHECK(p.weapon == WEAPON_BASIC && p.weapon_level == 1);
 
     player_give_weapon(&p, WEAPON_BASIC);           /* not a power-up: nothing changes */
@@ -380,6 +380,55 @@ static void test_capsules(void)
         caught += count_events(&w, EVT_POWERUP_COLLECTED, -1);
     }
     CHECK(caught == 0 && pickups_count(&w.pickups) == 0);
+
+    /* M11 regression (capsules lying on
+     * the ground could no longer be caught): one that has LANDED is caught when the ship flies over
+     * it, whatever WORLD_SCALE makes the ship and the capsule. */
+    float far_x = w.player.pos.x > 960.0f ? 300.0f : 1600.0f;
+    Pickup *lying = pickups_spawn(&w.pickups, vec2(far_x, 800.0f), PICKUP_RAPID);
+    for (int k = 0; k < 3 * GAME_TICK_RATE && lying->ground == 0.0f; k++) tick(&w, &in, false);
+    CHECK(lying->alive && lying->ground > 0.0f);   /* on the ground, not caught yet */
+    w.player.pos.x = far_x;
+    w.player.prev_pos = w.player.pos;
+    caught = 0;
+    for (int k = 0; k < 3; k++) {
+        tick(&w, &in, false);
+        caught += count_events(&w, EVT_POWERUP_COLLECTED, PICKUP_RAPID);
+    }
+    CHECK(caught == 1 && pickups_count(&w.pickups) == 0);
+}
+
+/* M11: the smart bomb is rare but always comes: never more than 15
+ * capsules in a row without one, and more often on later waves. */
+static void test_bomb_drops(void)
+{
+    World w;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_game(&w, 77, DIFFICULTY_NORMAL, false);
+    int since = 0, worst = 0, bombs_early = 0;
+    for (int i = 0; i < 2000; i++) {
+        pickups_clear(&w.pickups);
+        CHECK(powerups_drop(&w, vec2(500.0f, 300.0f)));
+        bool bomb = count_events(&w, EVT_PICKUP_DROPPED, PICKUP_BOMB) > 0;
+        events_clear(&w.events);
+        bombs_early += bomb;
+        since = bomb ? 0 : since + 1;
+        worst = SDL_max(worst, since);
+    }
+    CHECK(worst <= 15);
+    /* Later waves: the bomb's weight grows with the wave pressure. */
+    w.wave = 20;
+    int bombs_late = 0;
+    for (int i = 0; i < 2000; i++) {
+        pickups_clear(&w.pickups);
+        powerups_drop(&w, vec2(500.0f, 300.0f));
+        bombs_late += count_events(&w, EVT_PICKUP_DROPPED, PICKUP_BOMB) > 0;
+        events_clear(&w.events);
+    }
+    printf("  smart bombs in 2000 capsules: %d on wave 1, %d on wave 20 (longest gap %d)\n", bombs_early, bombs_late, worst);
+    CHECK(bombs_late > bombs_early + 100);
+    CHECK(bombs_early >= 2000 / 16);   /* the guarantee alone gives at least 1 in 16 */
 }
 
 /* A death takes the weapon; the wreck can't catch capsules; game over
@@ -470,8 +519,10 @@ static void test_drops(void)
     printf("  3 min bot (Easy): %d drops\n", easy.drops);
     CHECK(easy.drops >= 3);
 
-    /* The chance table: every enemy can drop, tougher ones more often. */
+    /* The chance table: every enemy can drop, tougher ones more often.
+     * (The Elite, M11, always drops: test_world checks that.) */
     for (int t = 0; t < ENEMY_TYPE_COUNT; t++) {
+        if (t == ENEMY_ELITE) continue;
         CHECK(pickup_drop_chance((EnemyType)t) > 0.0f && pickup_drop_chance((EnemyType)t) < 0.2f);
     }
     CHECK(pickup_drop_chance(ENEMY_SHIELDED) > pickup_drop_chance(ENEMY_RAY));
@@ -979,7 +1030,9 @@ static void test_upgrade_pick(void)
     tick(&w, &in, true);
     CHECK(count_events(&w, EVT_UPGRADE_CHOSEN, (int)chosen) == 1);
     CHECK(upgrade_rank(&w.upgrades, chosen) == 1);
-    CHECK(w.phase == PHASE_WAVE_INTRO && w.wave == wave + 1);
+    CHECK(w.phase == PHASE_BONUS && w.wave == wave);   /* M11: the bonus stage comes first... */
+    for (int t = 0; t < 40 * GAME_TICK_RATE && w.phase != PHASE_WAVE_INTRO; t++) tick(&w, &in, false);
+    CHECK(w.phase == PHASE_WAVE_INTRO && w.wave == wave + 1);   /* ...then the next wave */
 
     /* Upgrades survive a death; a new game starts without them. */
     w.upgrades.rank[UPG_SPEED] = 2;
@@ -1237,6 +1290,7 @@ int main(void)
     test_weapon_timer();
     test_laser_pierce();
     test_capsules();
+    test_bomb_drops();
     test_death();
     test_drops();
     test_boss_drops();

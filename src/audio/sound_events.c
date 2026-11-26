@@ -8,6 +8,8 @@
 #include "core/config.h"
 #include "core/math.h"
 #include "game/pickup.h"   /* WeaponType and PickupType, for sounds that depend on the value */
+#include "game/formation.h"   /* EnemyType (the Kamikaze's own dive sound) */
+#include "game/wave_event.h"  /* WaveEventType (M11: the EMP and flare sounds) */
 
 /* One row per event type that makes a sound. Events not listed (score
  * changes, missed shots...) are silent. The volumes are the ones tuned in
@@ -66,6 +68,15 @@ static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_UPGRADE_OFFERED]   = { true, SFX_ACHIEVEMENT, 0.8f },
     [EVT_UPGRADE_SELECTED]  = { true, SFX_MENU_MOVE,   1.0f },
     [EVT_UPGRADE_CHOSEN]    = { true, SFX_POWERUP,     1.0f },
+    [EVT_ENEMY_TELEPORTED]  = { true, SFX_TELEPORT,    0.8f },
+    [EVT_BONUS_STARTED]     = { true, SFX_WAVE_START,  0.9f },
+    [EVT_BONUS_GROUP]       = { true, SFX_MEDAL,       1.0f },
+    [EVT_BONUS_ENDED]       = { true, SFX_WAVE_CLEAR,  0.9f },   /* a perfect one: see below */
+    [EVT_WAVE_EVENT_WARNING] = { true, SFX_BOSS_ALARM, 0.7f },
+    [EVT_WAVE_EVENT_STARTED] = { true, SFX_BLAST,      0.8f },   /* the EMP and the flare: see below */
+    [EVT_METEOR_DESTROYED]   = { true, SFX_ENEMY_EXPLODE, 0.8f },
+    [EVT_SHIP_OVERHEATED]    = { true, SFX_POWER_DOWN, 1.0f },
+    [EVT_BONUS_HIT]          = { true, SFX_ENEMY_EXPLODE, 1.0f },
 };
 
 bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
@@ -85,6 +96,14 @@ bool sound_for_event(const GameEvent *e, SfxId *id, float *volume, float *pan)
         *id = SFX_SMART_BOMB;            /* these two specials have sounds of their own */
     } else if (e->type == EVT_SPECIAL_USED && e->value == PICKUP_SLOWMO) {
         *id = SFX_SLOWMO;
+    } else if (e->type == EVT_WAVE_EVENT_STARTED && e->value == WEVENT_EMP) {
+        *id = SFX_SLOWMO;                /* a falling "power down" sweep */
+    } else if (e->type == EVT_WAVE_EVENT_STARTED && e->value == WEVENT_FLARE) {
+        *id = SFX_LASER_FIRE;            /* a roar of fire */
+    } else if (e->type == EVT_BONUS_ENDED && e->perfect) {
+        *id = SFX_EXTRA_LIFE;            /* M11: a perfect bonus stage gets the triumphant arpeggio */
+    } else if (e->type == EVT_ENEMY_DIVE && e->value == ENEMY_KAMIKAZE) {
+        *id = SFX_KAMIKAZE;              /* M11: a Kamikaze screams instead of whistling */
     } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_LASER) {
         *id = SFX_PLAYER_LASER;
     } else if (e->type == EVT_SHOT_FIRED && e->value == WEAPON_RAPID) {

@@ -7,25 +7,89 @@
 #include "core/rng.h"
 
 /* ---------------------------------------------------------------------------
- * Shapes: '#' = a cell with an enemy, '.' = empty. Each is 5 strings of 10
- * characters, top row first. A 'const char *' array: each element points
- * to a string literal, which lives in read-only memory for the whole run.
+ * Shapes (M11: formulas, so they fit any grid size from 10 x 5 to 14 x 7).
+ * Each says whether cell (r, c) of a W x H grid has an enemy. 'd' is the
+ * distance of the column from the centre (half-cells when W is even), 'e'
+ * its distance from the nearer edge. They match the hand-drawn 10 x 5
+ * shapes of M8 at that size.
  * --------------------------------------------------------------------------- */
+typedef bool (*ShapeFn)(int r, int c, int w, int h);   /* a pointer to a function */
+
+static float col_dist(int c, int w)  { return SDL_fabsf((float)c - (float)(w - 1) * 0.5f); }
+static int   edge_dist(int c, int w) { return SDL_min(c, w - 1 - c); }
+
+static bool shape_full(int r, int c, int w, int h)    { (void)r; (void)c; (void)w; (void)h; return true; }
+static bool shape_chevron(int r, int c, int w, int h) { (void)h; int e = edge_dist(c, w); return e >= SDL_max(0, r - 2) && e <= r; }
+static bool shape_diamond(int r, int c, int w, int h)
+{
+    float cx = (float)(w - 1) * 0.5f, cy = (float)(h - 1) * 0.5f;
+    return col_dist(c, w) / (cx + 0.5f) + SDL_fabsf((float)r - cy) / (cy + 0.5f) <= 1.0f;
+}
+static bool shape_arrow(int r, int c, int w, int h)
+{
+    float d = col_dist(c, w), half = (float)w * 0.5f;
+    if (r < h - 2) return d <= 1.5f + (float)r * (half - 1.5f) / (float)SDL_max(h - 3, 1);   /* the head widens */
+    if (r == h - 2) return true;                      /* a full row (M11: no notches, they read as gaps) */
+    return d >= half - 1.5f;                          /* the two legs */
+}
+static bool shape_checker(int r, int c, int w, int h) { (void)w; (void)h; return (r + c) % 2 == 0; }
+static bool shape_twin(int r, int c, int w, int h)    { (void)r; (void)h; return col_dist(c, w) > 1.0f; }
+static bool shape_pillars(int r, int c, int w, int h) { (void)r; (void)h; return edge_dist(c, w) % 4 < 2; }
+static bool shape_frame(int r, int c, int w, int h)   { return r == 0 || r == h - 1 || edge_dist(c, w) < 2; }
+static bool shape_wings(int r, int c, int w, int h)
+{
+    float cy = (float)(h - 1) * 0.5f;
+    return col_dist(c, w) >= SDL_fabsf((float)r - cy);   /* a gap that narrows towards the middle row */
+}
+
+/* M11 shapes for the later, bigger and wider waves. */
+static bool shape_hourglass(int r, int c, int w, int h)
+{
+    float cy = (float)(h - 1) * 0.5f, half = (float)w * 0.5f - 0.5f;
+    return col_dist(c, w) <= half * (0.35f + 0.65f * SDL_fabsf((float)r - cy) / SDL_max(cy, 1.0f));
+}
+static bool shape_cross(int r, int c, int w, int h)   /* an X: both diagonals, about 3 wide */
+{
+    float v  = (float)r / (float)SDL_max(h - 1, 1);
+    float x1 = v * (float)(w - 1), x2 = (1.0f - v) * (float)(w - 1);
+    return SDL_fabsf((float)c - x1) <= 1.2f || SDL_fabsf((float)c - x2) <= 1.2f;
+}
+static bool shape_ring(int r, int c, int w, int h)    /* an oval band, hollow in the middle */
+{
+    float cx = (float)(w - 1) * 0.5f, cy = (float)(h - 1) * 0.5f;
+    float dx = ((float)c - cx) / (cx + 0.5f), dy = ((float)r - cy) / (cy + 0.5f);
+    float q  = SDL_sqrtf(dx * dx + dy * dy);
+    return q >= 0.5f && q <= 1.05f;
+}
+static bool shape_zigzag(int r, int c, int w, int h)  /* a band 3 rows tall, zig-zagging across */
+{
+    (void)w;
+    const int period = 4;
+    int   phase  = c % (2 * period);
+    float centre = (float)SDL_abs(phase - period) * (float)(h - 1) / (float)period;
+    return SDL_fabsf((float)r - centre) <= 1.0f;
+}
+static bool shape_blocks(int r, int c, int w, int h)  /* 2 x 2 blocks with a gap between */
+{
+    (void)h;
+    return edge_dist(c, w) % 3 < 2 && r % 3 < 2;
+}
+
 typedef struct Shape {
-    const char *name;               /* for logs and tests */
-    const char *rows[FORMATION_ROWS];
+    const char *name;    /* for logs and tests */
+    ShapeFn     has;     /* the formula */
+    int         from;    /* the first formation wave (0 = wave 1) it may appear on */
 } Shape;
 
+/* Solid shapes first; the ones with holes come later, when the waves are
+ * bigger and spread out, so a gap reads as part of the pattern (M11: in a
+ * small, tight grid, holes looked like "enemies missing"). */
 static const Shape SHAPES[] = {
-    { "full",    { "##########", "##########", "##########", "##########", "##########" } },
-    { "chevron", { "#........#", "##......##", "###....###", ".###..###.", "..######.." } },
-    { "arrow",   { "...####...", "..######..", ".########.", "###.##.###", "##......##" } },
-    { "diamond", { "....##....", "..######..", "##########", "..######..", "....##...." } },
-    { "checker", { "#.#.#.#.#.", ".#.#.#.#.#", "#.#.#.#.#.", ".#.#.#.#.#", "#.#.#.#.#." } },
-    { "twin",    { "####..####", "####..####", "####..####", "####..####", "####..####" } },
-    { "pillars", { "##..##..##", "##..##..##", "##..##..##", "##..##..##", "##..##..##" } },
-    { "frame",   { "##########", "##......##", "##......##", "##......##", "##########" } },
-    { "wings",   { "###....###", "####..####", "##########", "####..####", "###....###" } },
+    { "full",      shape_full,      0 }, { "twin",    shape_twin,    1 }, { "wings",   shape_wings,   1 },
+    { "diamond",   shape_diamond,   1 }, { "chevron", shape_chevron, 2 }, { "arrow",   shape_arrow,   2 },
+    { "hourglass", shape_hourglass, 3 }, { "pillars", shape_pillars, 4 }, { "cross",   shape_cross,   5 },
+    { "ring",      shape_ring,      5 }, { "zigzag",  shape_zigzag,  5 }, { "blocks",  shape_blocks,  6 },
+    { "checker",   shape_checker,   6 }, { "frame",   shape_frame,   7 },
 };
 /* sizeof the whole array / sizeof one element = the number of elements. */
 enum { SHAPE_COUNT = sizeof SHAPES / sizeof SHAPES[0] };
@@ -34,6 +98,7 @@ enum { SHAPE_COUNT = sizeof SHAPES / sizeof SHAPES[0] };
  * from Splitters, never from the grid.) */
 static const EnemyType BUYABLE[] = {
     ENEMY_RAY, ENEMY_HEX, ENEMY_SHARD, ENEMY_DIVER, ENEMY_SPLITTER, ENEMY_GUNNER, ENEMY_SHIELDED,
+    ENEMY_ESCORT, ENEMY_KAMIKAZE, ENEMY_TELEPORTER,   /* M11 stage 4 (Elites are placed on their own: step 7) */
 };
 enum { BUYABLE_COUNT = sizeof BUYABLE / sizeof BUYABLE[0] };
 
@@ -47,6 +112,10 @@ int wavegen_cost(EnemyType type)
     case ENEMY_SPLITTER:  return 4;
     case ENEMY_GUNNER:    return 5;
     case ENEMY_SHIELDED:  return 5;
+    case ENEMY_ESCORT:     return 4;
+    case ENEMY_KAMIKAZE:   return 4;
+    case ENEMY_TELEPORTER: return 5;
+    case ENEMY_ELITE:       /* placed by step 7, not bought */
     case ENEMY_SPLITLING:   /* only from Splitters */
     case ENEMY_DRONE:       /* only from bosses */
     case ENEMY_TYPE_COUNT: break;
@@ -61,6 +130,10 @@ int wavegen_unlock_wave(EnemyType type)
     case ENEMY_SHIELDED: return 3;
     case ENEMY_SPLITTER: return 5;   /* wave 4 is the first boss */
     case ENEMY_GUNNER:   return 6;
+    case ENEMY_ESCORT:     return 7;    /* M11 stage 4 */
+    case ENEMY_TELEPORTER: return 9;    /* wave 8 is a boss */
+    case ENEMY_KAMIKAZE:   return 10;
+    case ENEMY_ELITE:      return 11;
     default:             return 1;
     }
 }
@@ -114,18 +187,24 @@ static int formation_index(int wave)
     return (wave - 1) - (wave - 1) / BOSS_WAVE_EVERY;
 }
 
-/* Sorts the 5 row types so the most expensive is on top. Insertion sort:
- * fine for 5 items, and easy to follow. */
-static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS])
+/* Sorts the row types so the most expensive is on top. Only rows that
+ * have enemies take part: sorting a type into a row the shape leaves empty
+ * would lose it (M11 fix: it lost a new type that had to appear).
+ * Insertion sort: fine for 7 items, and easy to follow. */
+static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS], const int row_cells[FORMATION_ROWS])
 {
-    for (int i = 1; i < FORMATION_ROWS; i++) {
-        EnemyType t = types[i];
+    int rows[FORMATION_ROWS], n = 0;   /* the indices of the rows with enemies, top to bottom */
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        if (row_cells[r] > 0) rows[n++] = r;
+    }
+    for (int i = 1; i < n; i++) {
+        EnemyType t = types[rows[i]];
         int j = i - 1;
-        while (j >= 0 && wavegen_cost(types[j]) < wavegen_cost(t)) {
-            types[j + 1] = types[j];   /* shift the cheaper one down a row */
+        while (j >= 0 && wavegen_cost(types[rows[j]]) < wavegen_cost(t)) {
+            types[rows[j + 1]] = types[rows[j]];   /* shift the cheaper one down a row */
             j--;
         }
-        types[j + 1] = t;
+        types[rows[j + 1]] = t;
     }
 }
 
@@ -153,14 +232,28 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
         return;
     }
 
-    /* 1. The shape. Wave 1 is always the full grid (an easy start); later
-     * waves pick any shape. */
-    const Shape *shape = &SHAPES[(wave == 1) ? 0 : rng_range(&rng, 0, SHAPE_COUNT)];
-    int row_cells[FORMATION_ROWS] = { 0 };   /* enemies in each row */
-    int cells = 0;
-    for (int r = 0; r < FORMATION_ROWS; r++) {
-        for (int c = 0; c < FORMATION_COLS; c++) {
-            if (shape->rows[r][c] == '#') row_cells[r]++;
+    /* 1. The size and the shape (M11). The grid grows with the waves:
+     * 10 x 5 at first, a column wider every second formation wave and a row
+     * taller every fourth, up to the full 14 x 7. Wave 1 is always a full
+     * grid (an easy start); later waves pick any shape. */
+    int   f      = formation_index(wave);
+    int   grid_w = SDL_min(10 + f / 2, FORMATION_COLS);
+    int   grid_h = SDL_min(5 + f / 4, FORMATION_ROWS);
+    /* The shapes unlocked by now are a prefix of the table (it's in order
+     * of 'from'), so pick from the first 'open' entries. */
+    int open = 0;
+    while (open < SHAPE_COUNT && SHAPES[open].from <= f) open++;
+    const Shape *shape = &SHAPES[(wave == 1) ? 0 : rng_range(&rng, 0, open)];
+    /* Later waves spread out: from the 5th formation wave the spacing
+     * grows by 3.5% a wave, up to 1.3x (M11). */
+    out->spread = 1.0f + SDL_min(0.3f, 0.035f * (float)SDL_max(0, f - 3));
+    bool  in_shape[FORMATION_ROWS][FORMATION_COLS] = { { false } };
+    int   row_cells[FORMATION_ROWS] = { 0 };   /* enemies in each row */
+    int   cells = 0;
+    for (int r = 0; r < grid_h; r++) {
+        for (int c = 0; c < grid_w; c++) {
+            in_shape[r][c] = shape->has(r, c, grid_w, grid_h);   /* call through the function pointer */
+            if (in_shape[r][c]) row_cells[r]++;
         }
         cells += row_cells[r];
     }
@@ -171,10 +264,9 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
      * times the difficulty. Shapes
      * with fewer enemies get a little more per enemy, so they aren't
      * simply easier. */
-    int   f   = formation_index(wave);
     float avg = SDL_min(1.3f + 0.3f * (float)f, 3.8f);
     avg *= difficulty_profile(difficulty)->wavegen_budget;
-    avg += 0.8f * (1.0f - (float)cells / (float)FORMATION_MAX);
+    avg += 0.8f * (1.0f - (float)cells / (float)(grid_w * grid_h));
     int budget = (int)(avg * (float)cells + 0.5f);
 
     /* 3. Everyone starts as a Ray; then buy upgrades. */
@@ -214,12 +306,61 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     /* 4. Toughest rows on top. Rows can hold different numbers of enemies
      * (a diamond's middle row is longest), so sorting moves the types, not
      * the shape: the shape stays as drawn. */
-    sort_rows_by_cost(types);
+    sort_rows_by_cost(types, row_cells);
+
+    /* 4b. Mixed rows (M11), from the 4th formation wave: some rows get a
+     * second type in every other enemy of the row, bought from what's left of the
+     * budget (a cheaper type is a refund). */
+    EnemyType second[FORMATION_ROWS];
+    for (int r = 0; r < FORMATION_ROWS; r++) second[r] = types[r];
+    if (f >= 3) {
+        for (int r = 0; r < grid_h; r++) {
+            if (row_cells[r] < 4 || rng_float01(&rng) >= 0.3f) continue;
+            EnemyType t = BUYABLE[rng_range(&rng, 0, BUYABLE_COUNT)];
+            if (t == types[r] || wavegen_unlock_wave(t) > wave) continue;
+            int extra = (wavegen_cost(t) - wavegen_cost(types[r])) * (row_cells[r] / 2);
+            if (spent + extra > budget) continue;
+            second[r] = t;
+            spent += extra;
+        }
+    }
+
     bool has_divers = false;
     for (int r = 0; r < FORMATION_ROWS; r++) {
-        if (types[r] == ENEMY_DIVER) has_divers = true;
+        int k = 0;   /* counts the enemies along this row: the 1st, 3rd, 5th... keep the row's own type */
         for (int c = 0; c < FORMATION_COLS; c++) {
-            out->cells[r][c] = (shape->rows[r][c] == '#') ? types[r] : WAVE_EMPTY;
+            if (!in_shape[r][c]) continue;
+            EnemyType t = (k++ % 2 == 1) ? second[r] : types[r];
+            out->cells[r][c] = t;
+            if (enemy_dives(t)) has_divers = true;   /* Escorts and Kamikazes dive too */
+        }
+    }
+
+    /* 4c. Row movement (M11), from wave 3, more likely as the game goes on:
+     *   COUNTER  every row slides, neighbours in opposite directions
+     *   SPLIT    the top two rows slide against each other, the rest march
+     *   WEAVE    one or two rows ripple up and down
+     *   MIXED    one fast sliding row and one weaving row
+     * Its own random draws come last, so they never change the cells above. */
+    if (wave >= 3 && rng_float01(&rng) < SDL_min(0.25f + 0.06f * (float)(f - 2), 0.7f)) {
+        int pattern = rng_range(&rng, 0, 4);
+        int first = rng_range(&rng, 0, 2) == 0 ? -1 : 1;   /* which way the top row starts */
+        for (int r = 0; r < grid_h; r++) {
+            float dir = (r % 2 == 0) ? (float)first : (float)-first;
+            if (pattern == 0 || (pattern == 1 && r < 2)) {
+                out->row_move[r]  = ROW_SLIDE;
+                out->row_speed[r] = dir;
+            }
+        }
+        if (pattern == 2) {
+            int a = rng_range(&rng, 0, grid_h), b = rng_range(&rng, 0, grid_h);
+            out->row_move[a] = ROW_WEAVE;
+            out->row_move[b] = ROW_WEAVE;
+        } else if (pattern == 3) {
+            int a = rng_range(&rng, 0, grid_h), b = (a + 1 + rng_range(&rng, 0, grid_h - 1)) % grid_h;
+            out->row_move[a]  = ROW_SLIDE;
+            out->row_speed[a] = 1.5f * (float)first;
+            out->row_move[b]  = ROW_WEAVE;
         }
     }
 
@@ -239,5 +380,44 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
             if (flag == WAVE_MOD_DIVE_STORM && !has_divers) continue;
             out->modifiers |= flag;
         }
+    }
+
+    /* 6. How the wave flies in (M11): always from above on wave 1, any
+     * style after that. Drawn last, so it never changes anything above. */
+    out->entry = (wave == 1) ? ENTRY_TOP : (EntryStyle)rng_range(&rng, ENTRY_SIDES, ENTRY_STYLE_COUNT);
+
+    /* 7. Elites (M11 stage 4): always one on the wave they're introduced,
+     * after that one on some waves (more often later) and two on some
+     * later ones, in the top row, spaced out along it. Drawn after
+     * everything else, so they never change the steps above. */
+    int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
+    /* (Step 8, the wave event, is drawn below after the Elites.) */
+    if (wave >= elite_from) {
+        int elites = 0;
+        if (wave == elite_from || rng_float01(&rng) < SDL_min(0.3f + 0.03f * (float)(wave - elite_from), 0.6f)) elites = 1;
+        if (elites == 1 && f >= 12 && rng_float01(&rng) < 0.35f) elites = 2;
+        int top = 0;
+        while (top < FORMATION_ROWS && row_cells[top] == 0) top++;
+        if (top < FORMATION_ROWS && elites > 0) {
+            /* The columns of the top row, then the 1/2 (one Elite) or the
+             * 1/4 and 3/4 (two) points along them. */
+            int cols[FORMATION_COLS], n = 0;
+            for (int c = 0; c < FORMATION_COLS; c++) {
+                if (in_shape[top][c]) cols[n++] = c;
+            }
+            if (elites == 1 || n < 4) {
+                out->cells[top][cols[n / 2]] = ENEMY_ELITE;
+            } else {
+                out->cells[top][cols[n / 4]] = ENEMY_ELITE;
+                out->cells[top][cols[n - 1 - n / 4]] = ENEMY_ELITE;
+            }
+        }
+    }
+
+    /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance
+     * that grows from 25% to 50% of a meteor shower, an EMP or a solar
+     * flare. Drawn last of all. */
+    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&rng) < SDL_min(0.25f + 0.02f * (float)(wave - WAVEGEN_EVENT_FROM), 0.5f)) {
+        out->event = (WaveEventType)rng_range(&rng, WEVENT_METEORS, WEVENT_COUNT);
     }
 }

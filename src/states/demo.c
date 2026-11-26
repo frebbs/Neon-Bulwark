@@ -60,15 +60,17 @@ static void demo_draw(App *app, float alpha)
     Renderer *r = &app->renderer;
     world_draw(&app->world, r, &app->art, alpha);
 
-    /* "DEMO" and the way out, mid-screen between the invaders and the walls,
+    /* "DEMO" and the way out, low in the play area just above the walls,
      * like an arcade cabinet's attract mode. (Under the HUD there's no room
-     * with the large HUD: it covered the top row.) Nobody is playing, so
-     * text over the play area hides nothing that matters. The hint pulses
-     * gently: no hard blink, so it's fine with reduce flashing too. */
+     * with the large HUD: it covered the top row. Mid-screen, y 520, it sat
+     * on top of the wave banner "WAVE 1 / GET READY" and the game-over text,
+     * which use y 400 - 680 (M11 fix).) Nobody is playing, so text over the
+     * play area hides nothing that matters. The hint pulses gently: no hard
+     * blink, so it's fine with reduce flashing too. */
     const float cx = (float)GAME_WIDTH * 0.5f;
-    font_draw_text(r, "DEMO", vec2(cx, 520.0f), 64.0f, FONT_ALIGN_CENTER, color_with_alpha(DEMO_COLOR, 0.85f));
+    font_draw_text(r, "DEMO", vec2(cx, 690.0f), 52.0f, FONT_ALIGN_CENTER, color_with_alpha(DEMO_COLOR, 0.85f));
     float pulse = 0.55f + 0.45f * SDL_sinf(app->ui_time * 3.0f);
-    font_draw_text(r, "PRESS ANY KEY", vec2(cx, 610.0f), 28.0f, FONT_ALIGN_CENTER,
+    font_draw_text(r, "PRESS ANY KEY", vec2(cx, 752.0f), 26.0f, FONT_ALIGN_CENTER,
                    color_with_alpha(HINT_COLOR, HINT_COLOR.a * pulse));
 }
 

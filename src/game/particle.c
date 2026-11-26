@@ -98,6 +98,8 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
         if (!p->alive) continue;
 
         Vec2  pos  = vec2_lerp(p->prev_pos, p->pos, alpha);
+        /* Sizes (and ring radii) at WORLD_SCALE; where it flies is unchanged. */
+        renderer_set_scale(r, pos, WORLD_SCALE);
         float t    = clampf(p->age / p->life, 0.0f, 1.0f);   /* 0 = just born, 1 = dead */
         float fade = 1.0f - t;
         /* Fade out AND cool down: the colour loses brightness as well as
@@ -153,6 +155,7 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha)
             break;
         }
         }
+        renderer_reset_scale(r);
     }
 }
 

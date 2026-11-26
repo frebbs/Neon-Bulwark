@@ -67,6 +67,8 @@ add_library(neon_core STATIC
         src/game/boss_shapes.c
         src/game/wave.c
         src/game/wavegen.c
+        src/game/wave_event.c
+        src/game/ship.c
         src/game/weapon.c
         src/game/pickup.c
         src/game/storage.c

@@ -22,20 +22,22 @@ typedef struct Scene {
     int         wave;        /* skip to this wave (1 = the start) */
     bool        storm;       /* keep the particle pool full of explosions */
     bool        no_bloom, crt, vectors;
+    bool        render_1080;   /* the RENDER 1080P setting (the others run NATIVE) */
 } Scene;
 
 /* Wave 16 of Classic is the Helix Dreadnought: the boss with the most shots
  * in the air (its sprinkler fills ~80 of the 128-shot pool on Hard). */
 static const Scene SCENES[] = {
-    { "title screen",                SCENE_TITLE, MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  false, false, false, false },
-    { "wave 1 (Classic Normal)",     SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  false, false, false, false },
-    { "wave 18 (Endless Insane)",    SCENE_GAME,  MODE_ENDLESS, DIFFICULTY_INSANE, 18, false, false, false, false },
-    { "Helix boss (Classic Hard 16)", SCENE_GAME, MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, false, false },
-    { "Hive boss (Classic Hard 8)",  SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   8,  false, false, false, false },
-    { "particle storm (wave 1)",     SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  true,  false, false, false },
-    { "Helix boss, glow off",        SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, true,  false, false },
-    { "Helix boss, CRT on",          SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, true,  false },
-    { "Helix boss, vector graphics", SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, false, true  },
+    { "title screen",                SCENE_TITLE, MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  false, false, false, false, false },
+    { "wave 1 (Classic Normal)",     SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  false, false, false, false, false },
+    { "wave 18 (Endless Insane)",    SCENE_GAME,  MODE_ENDLESS, DIFFICULTY_INSANE, 18, false, false, false, false, false },
+    { "Helix boss (Classic Hard 16)", SCENE_GAME, MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, false, false, false },
+    { "Hive boss (Classic Hard 8)",  SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   8,  false, false, false, false, false },
+    { "particle storm (wave 1)",     SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_NORMAL, 1,  true,  false, false, false, false },
+    { "Helix boss, glow off",        SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, true,  false, false, false },
+    { "Helix boss, CRT on",          SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, true,  false, false },
+    { "Helix boss, vector graphics", SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, false, true , false },
+    { "Helix boss, RENDER 1080P",    SCENE_GAME,  MODE_CLASSIC, DIFFICULTY_HARD,   16, false, false, false, false, true },
 };
 enum { SCENE_COUNT = sizeof SCENES / sizeof SCENES[0] };
 
@@ -93,13 +95,15 @@ static void setup_scene(App *app)
     if (s->no_bloom) app->renderer.postfx.bloom_enabled = false;
     if (s->crt)      app->renderer.postfx.crt_enabled   = true;
     if (s->vectors)  app->art.sprites_enabled           = false;
+    app->renderer.cap_1080 = s->render_1080;
 }
 
 void bench_start(App *app)
 {
     app->bench.active = true;
     app->bench.scene  = 0;
-    app->save.settings.fullscreen = true;   /* the real thing: native resolution */
+    app->save.settings.fullscreen    = true;   /* the real thing: native resolution */
+    app->save.settings.render_native = true;   /* scenes measure NATIVE unless they say otherwise */
     app_apply_settings(app);
     uncap_frame_rate(app);
     setup_scene(app);

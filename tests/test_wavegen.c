@@ -51,7 +51,7 @@ static bool wave_has(const WaveDef *def, EnemyType type)
 
 static void test_generator_rules(void)
 {
-    int smaller_shapes = 0;
+    int smaller_shapes = 0, moving_waves = 0, mixed_waves = 0, wide_cells = 0;
     for (Uint64 seed = 1; seed <= 200; seed++) {
         for (int d = 0; d < DIFFICULTY_COUNT; d++) {
             for (int wave = 1; wave <= 24; wave++) {
@@ -67,27 +67,57 @@ static void test_generator_rules(void)
                 int n = wave_enemy_count(&def);
                 CHECK(n >= 20 && n <= FORMATION_MAX);   /* no shape is tiny */
                 if (n < FORMATION_MAX) smaller_shapes++;
-                if (wave == 1) CHECK(n == FORMATION_MAX);   /* an easy, full first wave */
+                if (wave == 1) CHECK(n == 50);   /* an easy, full first wave: the classic 10 x 5 (M11) */
+                if (wave <= 2) {                  /* the first waves march the classic way (M11) */
+                    for (int r = 0; r < FORMATION_ROWS; r++) CHECK(def.row_move[r] == ROW_GRID);
+                }
+                for (int r = 0; r < FORMATION_ROWS; r++) {   /* sliding rows: a direction and a sane speed */
+                    if (def.row_move[r] == ROW_SLIDE) CHECK(SDL_fabsf(def.row_speed[r]) >= 1.0f && SDL_fabsf(def.row_speed[r]) <= 1.5f);
+                    if (def.row_move[r] != ROW_SLIDE) CHECK(def.row_speed[r] == 0.0f);
+                }
+                if (wave >= 10) {   /* the grid grows: later waves use more than 10 columns */
+                    for (int r = 0; r < FORMATION_ROWS; r++) {
+                        for (int c = 10; c < FORMATION_COLS; c++) wide_cells += def.cells[r][c] != WAVE_EMPTY;
+                    }
+                }
+                bool moving = false, mixed = false;
+                for (int r = 0; r < FORMATION_ROWS; r++) {
+                    moving = moving || def.row_move[r] != ROW_GRID;
+                    EnemyType first = WAVE_EMPTY;
+                    for (int c = 0; c < FORMATION_COLS; c++) {
+                        EnemyType t = def.cells[r][c];
+                        if (t == WAVE_EMPTY) continue;
+                        if (first == WAVE_EMPTY) first = t;
+                        else if (t != first) mixed = true;
+                    }
+                }
+                moving_waves += moving;
+                mixed_waves  += mixed;
 
                 /* Only real grid types, and only ones unlocked by this wave. */
                 for (int r = 0; r < FORMATION_ROWS; r++) {
                     for (int c = 0; c < FORMATION_COLS; c++) {
                         EnemyType t = def.cells[r][c];
                         if (t == WAVE_EMPTY) continue;
-                        CHECK(t >= 0 && t < ENEMY_TYPE_COUNT && t != ENEMY_SPLITLING);
+                        CHECK(t >= 0 && t < ENEMY_TYPE_COUNT && t != ENEMY_SPLITLING && t != ENEMY_DRONE);
                         CHECK(wavegen_unlock_wave(t) <= wave);
                     }
                 }
                 /* A type is always in on the wave it unlocks. */
-                const EnemyType news[] = { ENEMY_DIVER, ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_GUNNER };
-                for (int i = 0; i < 4; i++) {
+                const EnemyType news[] = { ENEMY_DIVER, ENEMY_SHIELDED, ENEMY_SPLITTER, ENEMY_GUNNER,
+                                           ENEMY_ESCORT, ENEMY_TELEPORTER, ENEMY_KAMIKAZE, ENEMY_ELITE };
+                for (int i = 0; i < (int)(sizeof news / sizeof news[0]); i++) {
                     if (wavegen_unlock_wave(news[i]) == wave) CHECK(wave_has(&def, news[i]));
                 }
             }
         }
     }
     CHECK(smaller_shapes > 1000);   /* shapes really do vary */
-    printf("  %d generated formation waves used a shape smaller than the full grid\n", smaller_shapes);
+    CHECK(moving_waves > 2000);     /* M11: sliding / weaving rows are common later on */
+    CHECK(mixed_waves > 1000);      /* M11: mixed rows too */
+    CHECK(wide_cells > 0);          /* M11: the grid grows past 10 columns */
+    printf("  %d generated formation waves used a shape smaller than the full grid; %d had moving rows, %d mixed rows\n",
+           smaller_shapes, moving_waves, mixed_waves);
 }
 
 static void test_generator_determinism(void)
@@ -153,7 +183,9 @@ static void test_wave_file(void)
     CHECK(w1->cells[0][0] == ENEMY_RAY && w1->cells[0][1] == ENEMY_HEX && w1->cells[0][2] == ENEMY_SHARD);
     CHECK(w1->cells[0][3] == ENEMY_DIVER && w1->cells[0][4] == ENEMY_SHIELDED);
     CHECK(w1->cells[0][5] == ENEMY_SPLITTER && w1->cells[0][6] == ENEMY_GUNNER);
-    CHECK(w1->cells[0][7] == WAVE_EMPTY && w1->cells[1][2] == WAVE_EMPTY);   /* '.' and a short row */
+    CHECK(w1->cells[0][7] == WAVE_EMPTY);                                     /* '.' */
+    /* M11: a short row is centred under the widest (7 wide: "RR" moves 2 right). */
+    CHECK(w1->cells[1][0] == WAVE_EMPTY && w1->cells[1][2] == ENEMY_RAY && w1->cells[1][3] == ENEMY_RAY);
     CHECK(w1->cells[4][9] == WAVE_EMPTY);                                     /* rows never given */
     CHECK(wave_enemy_count(w1) == 9);
     CHECK(wave_set_get(&set, 2)->kind == WAVE_BOSS);
@@ -239,12 +271,12 @@ static void test_world_modes(void)
      * to generated waves instead of crashing. */
     setup = (GameSetup){ .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_EASY, .seed = 5, .classic = NULL };
     world_start(&w, &setup);
-    CHECK(w.formation.alive_count == FORMATION_MAX);   /* generated wave 1 is a full grid */
+    CHECK(w.formation.alive_count == 50);   /* generated wave 1 is a full 10 x 5 grid */
     WaveSet empty;
     memset(&empty, 0, sizeof empty);
     setup.classic = &empty;
     world_start(&w, &setup);
-    CHECK(w.formation.alive_count == FORMATION_MAX);
+    CHECK(w.formation.alive_count == 50);
 }
 
 /* A bot plays Endless on every difficulty, skipping ahead through the
@@ -314,7 +346,10 @@ static void test_generator_modifiers(void)
             if (wave < 3) CHECK(n == 0);
             if (n > 0) modified++;
             if (n == 2) doubles++;
-            if (def.modifiers & WAVE_MOD_DIVE_STORM) CHECK(wave_has(&def, ENEMY_DIVER));
+            /* DIVE STORM only where something dives (M11: Escorts and Kamikazes too). */
+            if (def.modifiers & WAVE_MOD_DIVE_STORM) {
+                CHECK(wave_has(&def, ENEMY_DIVER) || wave_has(&def, ENEMY_ESCORT) || wave_has(&def, ENEMY_KAMIKAZE));
+            }
         }
     }
     printf("  modifiers: %d of %d formation waves modified (%d with two)\n", modified, formation_waves, doubles);
@@ -534,6 +569,52 @@ static void test_boss_variants(void)
     CHECK(most[1] > most[0]);
 }
 
+/* M11 stage 3: generated waves fly in: from above on wave 1, every style
+ * turns up over a run, and the same seed gives the same choice. */
+static void test_generator_entries(void)
+{
+    WaveDef def, again;
+    wavegen_build(&def, 1234, 1, DIFFICULTY_NORMAL);
+    CHECK(def.entry == ENTRY_TOP);
+    bool seen[ENTRY_STYLE_COUNT] = { false };
+    for (int wave = 2; wave <= 60; wave++) {
+        wavegen_build(&def, 1234, wave, DIFFICULTY_NORMAL);
+        wavegen_build(&again, 1234, wave, DIFFICULTY_NORMAL);
+        CHECK(def.entry == again.entry);
+        if (def.kind != WAVE_FORMATION) continue;
+        CHECK(def.entry > ENTRY_NONE && def.entry < ENTRY_STYLE_COUNT);
+        seen[def.entry] = true;
+    }
+    for (int s = ENTRY_SIDES; s < ENTRY_STYLE_COUNT; s++) CHECK(seen[s]);
+}
+
+/* M11 stage 6: wave events only from WAVEGEN_EVENT_FROM, on some waves,
+ * all three kinds, never on a boss wave. */
+static void test_generator_events(void)
+{
+    int with = 0, formation = 0;
+    bool seen[WEVENT_COUNT] = { false };
+    for (Uint64 seed = 1; seed <= 40; seed++) {
+        for (int wave = 1; wave <= 40; wave++) {
+            WaveDef def;
+            wavegen_build(&def, seed, wave, DIFFICULTY_NORMAL);
+            if (def.kind != WAVE_FORMATION) {
+                CHECK(def.event == WEVENT_NONE);
+                continue;
+            }
+            CHECK(def.event >= WEVENT_NONE && def.event < WEVENT_COUNT);
+            if (wave < WAVEGEN_EVENT_FROM) CHECK(def.event == WEVENT_NONE);
+            if (wave < WAVEGEN_EVENT_FROM) continue;
+            formation++;
+            if (def.event != WEVENT_NONE) with++;
+            seen[def.event] = true;
+        }
+    }
+    printf("  wave events: %d of %d generated formation waves from wave %d\n", with, formation, WAVEGEN_EVENT_FROM);
+    CHECK(with > formation / 5 && with < formation * 3 / 5);
+    for (int t = WEVENT_METEORS; t < WEVENT_COUNT; t++) CHECK(seen[t]);
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -547,6 +628,8 @@ int main(void)
     test_wave_file_modifiers();
     test_world_modifiers();
     test_boss_variants();
+    test_generator_entries();
+    test_generator_events();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

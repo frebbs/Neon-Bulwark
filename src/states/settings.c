@@ -13,7 +13,7 @@
 
 enum {
     ITEM_GRAPHICS, ITEM_BACKGROUND, ITEM_BLOOM, ITEM_CRT,
-    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_ACCESS, ITEM_CONTROLS, ITEM_BACK, ITEM_COUNT
+    ITEM_MASTER_VOLUME, ITEM_MUSIC_VOLUME, ITEM_FULLSCREEN, ITEM_RENDER, ITEM_ACCESS, ITEM_CONTROLS, ITEM_BACK, ITEM_COUNT
 };
 
 static const Color HEADING    = { 1.0f, 0.25f, 0.8f, 1.0f };
@@ -22,6 +22,7 @@ static const Color HINT_COLOR = { 0.3f, 0.6f, 0.8f, 0.7f };
 static void settings_enter(App *app)
 {
     menu_init(&app->settings_menu, ITEM_COUNT, 0);
+    app->settings_menu.row_height = 64.0f;   /* 11 rows: a little tighter than the standard 74 */
 }
 
 /* Adds 'delta' to a stepped value and keeps it in 0..max. */
@@ -41,6 +42,7 @@ static void change(App *app, int item, int delta)
     case ITEM_BLOOM:      s->bloom      = !s->bloom;      break;
     case ITEM_CRT:        s->crt        = !s->crt;        break;
     case ITEM_FULLSCREEN: s->fullscreen = !s->fullscreen; break;
+    case ITEM_RENDER:     s->render_native = !s->render_native; break;
     case ITEM_MASTER_VOLUME:
         if (delta == 0) s->master_volume = (s->master_volume + 1) % (SAVE_VOLUME_STEPS + 1);
         else            step(&s->master_volume, delta, SAVE_VOLUME_STEPS);
@@ -126,13 +128,14 @@ static void settings_draw(App *app, float alpha)
         [ITEM_MASTER_VOLUME] = { "VOLUME",        NULL, s->master_volume, SAVE_VOLUME_STEPS },
         [ITEM_MUSIC_VOLUME]  = { "MUSIC",         NULL, s->music_volume, SAVE_VOLUME_STEPS },
         [ITEM_FULLSCREEN]    = { "FULLSCREEN",    on_off(s->fullscreen), 0, 0 },
+        [ITEM_RENDER]        = { "RENDER",        s->render_native ? "NATIVE" : "1080P", 0, 0 },
         [ITEM_ACCESS]        = { "ACCESSIBILITY", NULL, 0, 0 },
         [ITEM_CONTROLS]      = { "CONTROLS",      NULL, 0, 0 },
         [ITEM_BACK]          = { "BACK",          NULL, 0, 0 },
     };
-    /* 10 rows of 74 units (M10 added ACCESSIBILITY and moved SCREEN SHAKE
-     * there): the last row ends near 960, clear of the hint line. */
-    menu_draw(&app->settings_menu, r, items, 260.0f, 900.0f, app->ui_time);
+    /* 11 rows of 64 units (M11 added RENDER): from 250 the last row ends
+     * near 924, clear of the hint line at 1010. */
+    menu_draw(&app->settings_menu, r, items, 250.0f, 900.0f, app->ui_time);
 
     font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

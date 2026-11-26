@@ -26,7 +26,7 @@ static const PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
     [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14, false },   /* magenta */
     [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12, true },   /* blue: a bubble */
     [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10, true },   /* sky     */
-    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   7, true },   /* red     */
+    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   5, true },   /* red: grows on later waves (M11) */
     [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10, true },   /* violet: T for time */
     [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8, true },   /* white: W for walls */
     /* Weight 1 of about 95: roughly one capsule in a hundred is a 1-UP. */
@@ -134,22 +134,40 @@ float pickup_drop_chance(EnemyType type)
         [ENEMY_SPLITLING] = 0.020f,
         [ENEMY_GUNNER]    = 0.070f,
         [ENEMY_DRONE]     = 0.030f,
+        [ENEMY_ESCORT]     = 0.050f,
+        [ENEMY_TELEPORTER] = 0.070f,
+        [ENEMY_KAMIKAZE]   = 0.050f,
+        [ENEMY_ELITE]      = 1.0f,     /* always: the World drops one for it directly */
     };
     return (type >= 0 && type < ENEMY_TYPE_COUNT) ? CHANCE[type] : 0.0f;
 }
 
+int pickup_weight(PickupType type)
+{
+    return info(type)->weight;
+}
+
 PickupType pickup_choose(Rng *rng)
+{
+    return pickup_choose_bomb_weight(rng, PICKUP_INFO[PICKUP_BOMB].weight);
+}
+
+PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight)
 {
     /* A WEIGHTED choice: add up all the weights, pick a number below the
      * total, then walk the table subtracting weights until the number
      * falls inside one. A type with weight 16 is twice as likely as one
      * with weight 8. */
+    int weights[PICKUP_TYPE_COUNT];
     int total = 0;
-    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) total += PICKUP_INFO[t].weight;
+    for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
+        weights[t] = (t == PICKUP_BOMB) ? SDL_max(bomb_weight, 0) : PICKUP_INFO[t].weight;
+        total += weights[t];
+    }
     int roll = rng_range(rng, 0, total);
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
-        if (roll < PICKUP_INFO[t].weight) return (PickupType)t;
-        roll -= PICKUP_INFO[t].weight;
+        if (roll < weights[t]) return (PickupType)t;
+        roll -= weights[t];
     }
     return PICKUP_RAPID;   /* not reached; keeps the compiler sure we return something */
 }
@@ -194,6 +212,9 @@ static void draw_ring(Renderer *r, Vec2 c, float radius, Color col)
     }
 }
 
+/* The capsule's drawn size at design scale (the catch box is PICKUP_SIZE). */
+#define PICKUP_DRAW_SIZE 44.0f
+
 void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
 {
     for (int i = 0; i < PICKUP_MAX; i++) {
@@ -209,6 +230,8 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
         }
 
         Vec2  o     = vec2_lerp(c->prev_pos, c->pos, alpha);
+        /* Drawn at design size (PICKUP_DRAW_SIZE), shrunk to WORLD_SCALE around its centre. */
+        renderer_set_scale(r, o, WORLD_SCALE);
         Color col   = pickup_color(c->type);
         /* A pulse between 0.8x and 1.2x (neon_line then doubles it to HDR):
          * the beat catches the eye, "good thing, grab it". */
@@ -226,9 +249,10 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
                 float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
                 renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
             } else {
-                draw_ring(r, o, PICKUP_SIZE * 0.74f, color_with_alpha(line, 0.8f));
-                pickup_draw_icon(r, art, c->type, o, PICKUP_SIZE * 1.1f, 2.0f * pulse);
+                draw_ring(r, o, PICKUP_DRAW_SIZE * 0.74f, color_with_alpha(line, 0.8f));
+                pickup_draw_icon(r, art, c->type, o, PICKUP_DRAW_SIZE * 1.1f, 2.0f * pulse);
             }
+            renderer_reset_scale(r);
             continue;
         }
 
@@ -240,13 +264,14 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
             renderer_triangle(r, vec2_add(o, gem[0]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
             renderer_triangle(r, vec2_add(o, gem[2]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
             neon_poly(r, gem, 4, o, 2.5f, line);
+            renderer_reset_scale(r);
             continue;
         }
 
         /* The capsule: an elongated hexagon (pointy ends left and right),
          * filled dark so the letter stands out, outlined in neon. Six
          * corners, listed clockwise from the left point. */
-        const float hw = PICKUP_SIZE * 0.62f, hh = PICKUP_SIZE * 0.42f, cut = PICKUP_SIZE * 0.28f;
+        const float hw = PICKUP_DRAW_SIZE * 0.62f, hh = PICKUP_DRAW_SIZE * 0.42f, cut = PICKUP_DRAW_SIZE * 0.28f;
         Vec2 pts[6] = {
             { o.x - hw,       o.y },
             { o.x - hw + cut, o.y - hh },
@@ -266,5 +291,6 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
         char text[2] = { pickup_letter(c->type), '\0' };
         const Color letter = { 2.0f, 2.0f, 2.0f, 1.0f };
         font_draw_text(r, text, vec2(o.x, o.y - 11.0f), 22.0f, FONT_ALIGN_CENTER, letter);
+        renderer_reset_scale(r);
     }
 }
