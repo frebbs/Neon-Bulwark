@@ -22,6 +22,8 @@
  *                                 '~' it weaves up and down
  *     modifiers = fast, barrage  <- optional twists (see WAVE_MOD_*)
  *     spread = 1.2             <- M11, optional: wider spacing (1 .. 1.35)
+ *     entry = sides            <- M11, optional: how the enemies fly in:
+ *                                 sides, top, loop, cross (none = already there)
  *   (a row shorter than the wave's widest is centred under it)
  *     [wave 4]
  *     boss = warden            <- a boss wave instead of a formation: warden,
@@ -70,6 +72,11 @@ enum {
 const char *wave_mod_name(int index);
 const char *wave_mod_key(int index);
 
+/* The data-file word for an entry style ("sides"...), and the style for a
+ * word (ENTRY_STYLE_COUNT if it isn't one). */
+const char *wave_entry_key(EntryStyle style);
+EntryStyle  wave_entry_from_key(const char *key);
+
 /* How many bits are set in 'mods'. */
 int wave_mod_count(unsigned mods);
 
@@ -86,6 +93,7 @@ typedef struct WaveDef {
     /* M11: spacing between enemies, x the standard (0 = 1). Later waves
      * spread out (up to WAVE_SPREAD_MAX) to use more of the screen. */
     float     spread;
+    EntryStyle entry;         /* M11: how the enemies fly in (ENTRY_NONE = already in place) */
     BossType    boss_type;    /* WAVE_BOSS: which boss */
     BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;

@@ -12,6 +12,7 @@
  *
  * Since M7 an enemy can also LEAVE its slot. Each enemy has a STATE:
  *
+ *   ENTERING --(path done)--> IN_FORMATION    (M11: flying in at the wave start)
  *   IN_FORMATION --launch--> DIVING --(off the bottom)--> RETURNING --> IN_FORMATION
  *   FREE: a Splitter's fragment or a boss's drone, which never had a slot
  *         (it lives in one of the FORMATION_EXTRA spare slots at the end of
@@ -48,7 +49,18 @@ typedef enum EnemyState {
     ENEMY_DIVING,         /* swooping at the player */
     ENEMY_RETURNING,      /* came back in from the top, flying to its slot */
     ENEMY_FREE,           /* no slot (Splitlings, drones): drifts down until shot or grounded */
+    ENEMY_ENTERING,       /* M11: flying in along a curve to its slot at the start of a wave */
 } EnemyState;
+
+/* How a wave's enemies arrive (M11 "fly-in entrances"). */
+typedef enum EntryStyle {
+    ENTRY_NONE,    /* already in place when the wave starts (the classic look) */
+    ENTRY_SIDES,   /* rows swoop in from the left and right in turn, dipping low first */
+    ENTRY_TOP,     /* columns drop in from above, from the middle outwards, swaying */
+    ENTRY_LOOP,    /* two streams come in from the top corners and loop across the screen */
+    ENTRY_CROSS,   /* each half comes in from the OPPOSITE side, the streams crossing in the middle */
+    ENTRY_STYLE_COUNT
+} EntryStyle;
 
 typedef struct Enemy {
     Vec2       local;       /* offset from the formation origin (its slot) */
@@ -65,6 +77,15 @@ typedef struct Enemy {
     float      target_x;    /* DIVING: the x it swoops towards */
     int        bombs;       /* DIVING Diver: bombs it may still drop this dive (set by the World) */
     float      bomb_timer;  /* DIVING Diver: seconds until it may drop the next one */
+
+    /* ENTERING (M11): a curve from 'enter_from' through two control points
+     * to its slot (the slot is read live, so a weaving row still lines up).
+     * It waits 'enter_delay' seconds off screen first, then 'enter_t' goes
+     * from 0 to 1 along the curve. */
+    Vec2       enter_from, enter_c1, enter_c2;
+    float      enter_delay;
+    float      enter_t;
+    float      enter_time;  /* seconds the whole curve takes (longer curves take longer) */
 } Enemy;
 
 enum {
@@ -109,6 +130,7 @@ typedef struct Formation {
     RowMotion rows[FORMATION_ROWS];   /* how each row moves (from the WaveDef) */
     float dive_scale;       /* dive speed multiplier (the World sets it from the difficulty) */
     float drone_target_x;   /* where drones steer to (the World sets it to the ship's x each tick) */
+    int   entering;         /* M11: enemies still flying in (the grid holds still until it is 0) */
 } Formation;
 
 /* A FORWARD DECLARATION: "a struct called WaveDef exists". That is enough
@@ -121,6 +143,18 @@ struct WaveDef;
  * from wave_pressure: how far into the game we are) sets how fast it moves
  * and how low it starts. 'def' is only read. */
 void formation_spawn(Formation *f, const struct WaveDef *def, float pressure);
+
+/* M11: sends every grid enemy off screen to fly in to its slot in 'style'
+ * (ENTRY_NONE leaves them in place). Call right after formation_spawn. */
+void formation_begin_entry(Formation *f, EntryStyle style);
+
+/* Puts every enemy still flying in straight into its slot (the tests use
+ * it to skip the entrance). */
+void formation_finish_entry(Formation *f);
+
+/* True while an enemy waits off screen for its turn to fly in: it can't be
+ * hit and isn't drawn. */
+bool formation_enemy_waiting(const Enemy *e);
 
 /* 'moving' false = the grid stays put (intro, player death) but still
  * animates; divers then fly back to their slots. Enemies out of formation

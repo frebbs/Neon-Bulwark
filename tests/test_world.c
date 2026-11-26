@@ -144,8 +144,7 @@ static void test_full_session(void)
         prev = w.phase;
 
         /* Invariants that must hold on every tick. */
-        CHECK(w.lives >= 0 && w.lives <= NORMAL_LIVES);
-        CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_CAPACITY);
+        CHECK(w.lives >= 0 && w.lives <= NORMAL_LIVES + 2);   /* a 1-UP or extra life: up to 2 more than the start */        CHECK(w.formation.alive_count >= 0 && w.formation.alive_count <= FORMATION_CAPACITY);
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
         CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
@@ -360,6 +359,111 @@ static void test_accessibility(void)
 /* M11 living formations: row markers in the wave file, sliding rows that
  * go their own way and bounce, weaving rows, and a wave of only sliding
  * rows still coming down. */
+/* M11 stage 3: fly-in entrances. Every style brings every enemy to its slot
+ * in good time, along a smooth curve that stays clear of the walls, while
+ * the grid waits; and nobody shoots or dives until they're all in. */
+static void test_fly_in(void)
+{
+    static WaveSet set;
+    CHECK(wave_set_parse(&set,
+        "[wave 1]\n"
+        "entry = loop\n"
+        "row = SSSSSSSSSSSSSS\n"
+        "row = HHHHHHHHHHHHHH ~\n"
+        "row = HHHHHHHHHHHHHH <\n"
+        "row = DDDDDDDDDDDDDD\n"
+        "row = RRRRRRRRRRRRRR\n"
+        "row = RRRRRRRRRRRRRR\n"
+        "row = RRRRRRRRRRRRRR\n"
+        "spread = 1.3\n"
+        "[wave 2]\n"
+        "entry = wiggle\n"
+        "row = RRRR\n"));
+    CHECK(wave_set_get(&set, 1)->entry == ENTRY_LOOP);
+    CHECK(wave_set_get(&set, 2)->entry == ENTRY_NONE);   /* an unknown word is ignored */
+    CHECK(wave_entry_from_key("CROSS") == ENTRY_CROSS && wave_entry_from_key("x") == ENTRY_STYLE_COUNT);
+
+    WaveDef def = *wave_set_get(&set, 1);
+    static Formation f;   /* static: about 12 KB */
+    for (int style = ENTRY_SIDES; style < ENTRY_STYLE_COUNT; style++) {
+        formation_spawn(&f, &def, 0.5f);
+        int count = f.alive_count;
+        formation_begin_entry(&f, (EntryStyle)style);
+        CHECK(f.entering == count);
+        Vec2 origin = f.origin;
+        Vec2 last[FORMATION_MAX];
+        bool flying[FORMATION_MAX] = { false };
+        bool held = true, low = false, jump = false, parked = true, landed = true;
+        int  ticks = 0;
+        for (; ticks < GAME_TICK_RATE * 8 && f.entering > 0; ticks++) {
+            formation_update(&f, GAME_TICK_DT, true);
+            if (f.entering > 0 && (f.origin.x != origin.x || f.origin.y != origin.y)) held = false;
+            for (int i = 0; i < FORMATION_MAX; i++) {
+                const Enemy *e = &f.enemies[i];
+                if (!e->alive) continue;
+                Vec2 p = formation_enemy_pos(&f, e);
+                if (formation_enemy_waiting(e)) {
+                    if (p.y > -500.0f) parked = false;      /* out of reach until its turn */
+                } else if (e->state == ENEMY_ENTERING) {
+                    if (p.y > 700.0f) low = true;           /* never near the walls (820) or the ship */
+                    if (flying[i] && vec2_length(vec2_sub(p, last[i])) > 60.0f) jump = true;   /* smooth: no teleporting */
+                    flying[i] = true;
+                } else if (flying[i]) {
+                    /* Just arrived: its slot is where the curve ended. */
+                    if (vec2_length(vec2_sub(p, last[i])) > 30.0f) landed = false;
+                    flying[i] = false;
+                }
+                last[i] = p;
+            }
+        }
+        CHECK(f.entering == 0);
+        CHECK(ticks < GAME_TICK_RATE * 6);   /* the biggest wave is in within 6 seconds */
+        CHECK(held);
+        CHECK(!low);
+        CHECK(!jump);
+        CHECK(parked);
+        CHECK(landed);
+        CHECK(f.alive_count == count);
+        for (int i = 0; i < FORMATION_MAX; i++) {
+            if (f.enemies[i].alive) CHECK(f.enemies[i].state == ENEMY_IN_FORMATION);
+        }
+        /* Once they're in, the grid marches again. */
+        for (int t = 0; t < 10; t++) formation_update(&f, GAME_TICK_DT, true);
+        CHECK(f.origin.x != origin.x || f.origin.y != origin.y);
+    }
+    /* ENTRY_NONE: in place at once; finish_entry skips the show. */
+    formation_spawn(&f, &def, 0.5f);
+    formation_begin_entry(&f, ENTRY_NONE);
+    CHECK(f.entering == 0 && f.enemies[0].state == ENEMY_IN_FORMATION);
+    formation_begin_entry(&f, ENTRY_TOP);
+    formation_finish_entry(&f);
+    CHECK(f.entering == 0 && f.enemies[0].state == ENEMY_IN_FORMATION);
+
+    /* Shooting one on its way in pays double. */
+    CHECK(enemy_score(ENEMY_RAY, ENEMY_ENTERING) == 2 * enemy_score(ENEMY_RAY, ENEMY_IN_FORMATION));
+
+    /* In a game: no enemy shots and no dives until the wave is in, then both. */
+    World w;
+    start_game(&w, 99, DIFFICULTY_NORMAL);
+    CHECK(w.wave_def.entry == ENTRY_TOP && w.formation.entering > 0);   /* Classic wave 1 */
+    while (w.wave < 23) world_cheat_skip_wave(&w);   /* the biggest entrance: 84 enemies looping in */
+    CHECK(w.wave_def.entry == ENTRY_LOOP && w.formation.entering == w.formation.alive_count);
+    w.enemy_fire_timer = 0.0f;   /* ready to fire and dive at once: only the entrance holds them back */
+    w.dive_timer       = 0.0f;
+    Input idle = { 0 };
+    bool quiet = true, fired_after = false;
+    for (int t = 0; t < GAME_TICK_RATE * 20; t++) {
+        world_update(&w, &idle, GAME_TICK_DT);
+        /* Read AFTER the update: the tick the last one lands, the others may already fire. */
+        bool entering = w.formation.entering > 0;
+        if (entering && (bullet_pool_count(&w.enemy_bullets) > 0 || formation_diving_count(&w.formation) > 0)) quiet = false;
+        if (!entering && bullet_pool_count(&w.enemy_bullets) > 0) fired_after = true;
+        if (w.phase != PHASE_WAVE_INTRO && w.phase != PHASE_PLAYING) break;
+    }
+    CHECK(quiet);
+    CHECK(fired_after);
+}
+
 static void test_living_formations(void)
 {
     static WaveSet set;   /* static: ~40 KB, too big for the stack */
@@ -440,48 +544,61 @@ static void test_living_formations(void)
  * Normal (infinite lives, so it sees every wave) and we count, per wave,
  * how long it took, how often it was hit and what dropped. A yardstick for
  * "challenging but not impossible": the bot is decent, not great. */
+#define CAMPAIGN_RUNS 3   /* games per wave */
+
 static void test_campaign_balance(void)
 {
+    /* The bot is random, and one game can be lucky or unlucky: each wave is
+     * played CAMPAIGN_RUNS times with different bot seeds, and the rules look at
+     * the average (stage 3 found a single seed hid a wave that could not
+     * be cleared). */
     int total_hits = 0, total_bombs = 0, total_drops = 0, slowest = 0, worst = 0, waves = 0;
-    printf("  campaign (bot, Classic Normal): wave enemies seconds hits drops bombs\n");
+    printf("  campaign (bot, Classic Normal, %d runs a wave): wave enemies seconds hits drops bombs\n", CAMPAIGN_RUNS);
     for (int wave = 1; wave <= 23; wave++) {
         const WaveDef *def = wave_set_get(&g_classic, wave);
         if (def == NULL || def->kind != WAVE_FORMATION) continue;
-        World w;
-        GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 4242,
-                            .classic = &g_classic, .infinite_lives = true };
-        world_start(&w, &setup);
-        while (w.wave < wave) world_cheat_skip_wave(&w);
-        DemoBot bot;
-        demo_bot_init(&bot, (Uint64)wave * 31u);
-        Input in;
-        memset(&in, 0, sizeof in);
-        int hits = 0, drops = 0, bombs = 0, ticks = 0;
-        bool cleared = false;
-        for (; ticks < GAME_TICK_RATE * 240 && !cleared; ticks++) {
-            demo_bot_update(&bot, &w, &in);
-            world_update(&w, &in, GAME_TICK_DT);
-            for (int i = 0; i < w.events.count; i++) {
-                const GameEvent *e = &w.events.items[i];
-                hits  += e->type == EVT_PLAYER_HIT;
-                drops += e->type == EVT_PICKUP_DROPPED;
-                bombs += e->type == EVT_PICKUP_DROPPED && e->value == PICKUP_BOMB;
-                cleared = cleared || e->type == EVT_WAVE_CLEARED;
+        int hits = 0, drops = 0, bombs = 0, secs = 0;
+        for (int run = 0; run < CAMPAIGN_RUNS; run++) {
+            World w;
+            GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 4242,
+                                .classic = &g_classic, .infinite_lives = true };
+            world_start(&w, &setup);
+            while (w.wave < wave) world_cheat_skip_wave(&w);
+            DemoBot bot;
+            demo_bot_init(&bot, (Uint64)wave * 31u + (Uint64)run * 1000u);
+            Input in;
+            memset(&in, 0, sizeof in);
+            int run_hits = 0, ticks = 0;
+            bool cleared = false;
+            for (; ticks < GAME_TICK_RATE * 240 && !cleared; ticks++) {
+                demo_bot_update(&bot, &w, &in);
+                world_update(&w, &in, GAME_TICK_DT);
+                for (int i = 0; i < w.events.count; i++) {
+                    const GameEvent *e = &w.events.items[i];
+                    run_hits += e->type == EVT_PLAYER_HIT;
+                    drops    += e->type == EVT_PICKUP_DROPPED;
+                    bombs    += e->type == EVT_PICKUP_DROPPED && e->value == PICKUP_BOMB;
+                    cleared   = cleared || e->type == EVT_WAVE_CLEARED;
+                }
             }
+            CHECK(cleared);   /* the bot gets through every wave (with infinite lives), every time */
+            if (!cleared) printf("    wave %d run %d NOT CLEARED\n", wave, run);
+            hits += run_hits;
+            secs += ticks / GAME_TICK_RATE;
+            worst = SDL_max(worst, run_hits);
         }
-        int secs = ticks / GAME_TICK_RATE;
-        printf("    %2d  %3d  %4d  %2d  %2d  %d%s\n", wave, wave_enemy_count(def), secs, hits, drops, bombs, cleared ? "" : "  NOT CLEARED");
-        CHECK(cleared);   /* the bot gets through every wave (with infinite lives) */
+        printf("    %2d  %3d  %4d  %4.1f  %4.1f  %3.1f\n", wave, wave_enemy_count(def), secs / CAMPAIGN_RUNS,
+               (double)hits / CAMPAIGN_RUNS, (double)drops / CAMPAIGN_RUNS, (double)bombs / CAMPAIGN_RUNS);
         total_hits += hits;  total_drops += drops;  total_bombs += bombs;  waves++;
-        slowest = SDL_max(slowest, secs);  worst = SDL_max(worst, hits);
+        slowest = SDL_max(slowest, secs / CAMPAIGN_RUNS);
     }
-    printf("  campaign: %d waves, %d hits (worst %d), slowest %d s, %d drops, %d smart bombs\n",
-           waves, total_hits, worst, slowest, total_drops, total_bombs);
-    /* Guard rails, from the M11 tuning (19 hits, worst wave 5, 19 bombs):
-     * a change that makes the campaign much harder, or starves the smart
-     * bombs, shows up here. */
-    CHECK(total_hits <= 35 && worst <= 9);
-    CHECK(total_bombs >= 8);
+    printf("  campaign: %d waves, average %.1f hits (worst single wave %d), slowest %d s, %.1f drops, %.1f smart bombs\n",
+           waves, (double)total_hits / CAMPAIGN_RUNS, worst, slowest, (double)total_drops / CAMPAIGN_RUNS, (double)total_bombs / CAMPAIGN_RUNS);
+    /* Guard rails, from the M11 stage 3 tuning (about 27 hits a campaign,
+     * worst single wave 7, about 17 bombs): a change that makes the
+     * campaign much harder, or starves the smart bombs, shows up here. */
+    CHECK(total_hits <= 35 * CAMPAIGN_RUNS && worst <= 10);
+    CHECK(total_bombs >= 8 * CAMPAIGN_RUNS);
 }
 
 /* Attract mode (M10 stage 5): the demo bot plays a real game, nothing it
@@ -1809,6 +1926,7 @@ int main(void)
     test_accessibility();
     test_demo_bot();
     test_living_formations();
+    test_fly_in();
     test_campaign_balance();
     test_juice();
     test_difficulty();

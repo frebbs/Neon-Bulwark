@@ -565,6 +565,25 @@ static void test_boss_variants(void)
     CHECK(most[1] > most[0]);
 }
 
+/* M11 stage 3: generated waves fly in: from above on wave 1, every style
+ * turns up over a run, and the same seed gives the same choice. */
+static void test_generator_entries(void)
+{
+    WaveDef def, again;
+    wavegen_build(&def, 1234, 1, DIFFICULTY_NORMAL);
+    CHECK(def.entry == ENTRY_TOP);
+    bool seen[ENTRY_STYLE_COUNT] = { false };
+    for (int wave = 2; wave <= 60; wave++) {
+        wavegen_build(&def, 1234, wave, DIFFICULTY_NORMAL);
+        wavegen_build(&again, 1234, wave, DIFFICULTY_NORMAL);
+        CHECK(def.entry == again.entry);
+        if (def.kind != WAVE_FORMATION) continue;
+        CHECK(def.entry > ENTRY_NONE && def.entry < ENTRY_STYLE_COUNT);
+        seen[def.entry] = true;
+    }
+    for (int s = ENTRY_SIDES; s < ENTRY_STYLE_COUNT; s++) CHECK(seen[s]);
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -578,6 +597,7 @@ int main(void)
     test_wave_file_modifiers();
     test_world_modifiers();
     test_boss_variants();
+    test_generator_entries();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

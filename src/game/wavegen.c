@@ -366,4 +366,8 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
             out->modifiers |= flag;
         }
     }
+
+    /* 6. How the wave flies in (M11): always from above on wave 1, any
+     * style after that. Drawn last, so it never changes anything above. */
+    out->entry = (wave == 1) ? ENTRY_TOP : (EntryStyle)rng_range(&rng, ENTRY_SIDES, ENTRY_STYLE_COUNT);
 }

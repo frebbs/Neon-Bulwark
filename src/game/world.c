@@ -140,6 +140,9 @@ static void spawn_formation(World *w)
         w->formation.origin.y += 2.0f * 30.0f;   /* two rows' worth of the later-wave start drop */
         w->formation.prev_origin = w->formation.origin;
     }
+    /* M11: the enemies fly in (after the LOW ORBIT shift: they aim for
+     * their real slots). Firing and dives wait until they're all in. */
+    formation_begin_entry(&w->formation, w->wave_def.entry);
     w->enemy_fire_timer = 1.0f;
     w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
 }
@@ -350,6 +353,7 @@ void world_apply_autofire(const World *w, Input *input)
 
 static void update_enemy_fire(World *w, float dt)
 {
+    if (w->formation.entering > 0) return;   /* M11: nobody fires while the wave flies in */
     w->enemy_fire_timer -= dt;
     if (w->enemy_fire_timer > 0.0f) {
         return;
@@ -414,6 +418,7 @@ static void update_enemy_fire(World *w, float dt)
  * dive more often, and more Divers may be out at once. */
 static void update_dives(World *w, float dt)
 {
+    if (w->formation.entering > 0) return;   /* M11: no dives while the wave flies in */
     w->dive_timer -= dt;
     if (w->dive_timer > 0.0f) {
         return;

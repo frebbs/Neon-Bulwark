@@ -149,7 +149,8 @@ float demo_bot_danger(const World *w, float x)
     }
     for (int i = 0; i < FORMATION_CAPACITY; i++) {         /* divers, Splitlings and drones in flight */
         const Enemy *e = &w->formation.enemies[i];
-        if (!e->alive || e->state == ENEMY_IN_FORMATION) continue;
+        /* (Enemies flying in at the wave start stay high up: no threat.) */
+        if (!e->alive || e->state == ENEMY_IN_FORMATION || e->state == ENEMY_ENTERING) continue;
         if (arrival(e->pos, e->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, 30.0f, t);
         if (e->type == ENEMY_SPLITLING && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
             danger += threat(x, ship_x, hx, blast, t);
@@ -192,7 +193,7 @@ float demo_bot_shot_value(const World *w, float x)
 
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &w->formation.enemies[i];
-        if (!e->alive) continue;
+        if (!e->alive || formation_enemy_waiting(e)) continue;   /* not on screen yet */
         bool in_grid = e->state == ENEMY_IN_FORMATION;
         /* Each enemy's own velocity from its last step: rows can move
          * differently now (M11: sliding and weaving rows). */

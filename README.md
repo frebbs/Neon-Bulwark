@@ -67,11 +67,13 @@ lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4
 Modes: **Classic** plays the hand-made waves in [data/waves/classic.txt](data/waves/classic.txt)
 (24 waves meeting each of the six bosses once; edit the file and rebuild to change them; a row
 ending in `<` or `>` slides on its own, `<<`/`>>` faster, `~` weaves up and down; `spread = 1.2` spaces a
-wave out; short rows are centred); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
+wave out; `entry = sides` (or `top`, `loop`, `cross`, `none`) sets how the enemies fly in; short rows are centred); **Endless** plays generated waves, different every game, with occasional modifiers (FAST MARCH,
 BARRAGE, NO COVER, DIVE STORM, LOW ORBIT; each raises the wave bonus) and boss variants.
 **Power-ups:** destroyed enemies sometimes drop a capsule; fly into it to catch it. **R** rapid fire
 (hold fire), **S** spread shot, **L** piercing laser. Each lasts 12 seconds (the bar at the bottom
 left); catching the same one again raises its level (up to 3) and refills the time. Bosses drop one each time they get angrier. Losing a life loses the weapon.
+**Entrances:** each wave flies in along curves before it starts marching; nobody shoots or dives
+until all are in place, and an enemy shot on its way in scores double.
 **Bonuses:** quick kills build a **combo** (up to x8, shown beside the score; it breaks after 2
 seconds without a kill or when you lose a life). Gold **medals** fall from kills: each one caught in
 a row is worth 100 more (up to 2,000); letting one hit the ground breaks the chain. A gold

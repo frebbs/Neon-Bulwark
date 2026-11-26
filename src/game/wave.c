@@ -26,6 +26,22 @@ static const struct { const char *name, *key; } MODS[WAVE_MOD_COUNT] = {
 const char *wave_mod_name(int index) { return (index >= 0 && index < WAVE_MOD_COUNT) ? MODS[index].name : "?"; }
 const char *wave_mod_key(int index)  { return (index >= 0 && index < WAVE_MOD_COUNT) ? MODS[index].key : "?"; }
 
+/* Indexed by EntryStyle, in enum order. */
+static const char *const ENTRY_KEYS[ENTRY_STYLE_COUNT] = { "none", "sides", "top", "loop", "cross" };
+
+const char *wave_entry_key(EntryStyle style)
+{
+    return (style >= 0 && style < ENTRY_STYLE_COUNT) ? ENTRY_KEYS[style] : "?";
+}
+
+EntryStyle wave_entry_from_key(const char *key)
+{
+    for (int s = 0; s < ENTRY_STYLE_COUNT; s++) {
+        if (SDL_strcasecmp(key, ENTRY_KEYS[s]) == 0) return (EntryStyle)s;
+    }
+    return ENTRY_STYLE_COUNT;
+}
+
 int wave_mod_count(unsigned mods)
 {
     int n = 0;
@@ -158,6 +174,13 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         /* A decimal number: SDL_atof reads "1.25" (0 if it isn't one). */
         float s = (float)SDL_atof(value);
         ps->current->spread = SDL_clamp(s, 1.0f, WAVE_SPREAD_MAX);
+    } else if (strcmp(key, "entry") == 0) {
+        EntryStyle style = wave_entry_from_key(value);
+        if (style == ENTRY_STYLE_COUNT) {
+            SDL_Log("Waves: unknown entry '%s' (sides, top, loop, cross or none)", value);
+        } else {
+            ps->current->entry = style;
+        }
     } else if (strcmp(key, "modifiers") == 0) {
         /* A comma-separated list: "fast, barrage". strstr finds a key
          * anywhere in the text: simple, and fine for a handful of words
