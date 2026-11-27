@@ -40,7 +40,7 @@ static const char *const INFO[ITEM_COUNT] = {
 
 static void access_enter(App *app)
 {
-    menu_init(&app->access_menu, ITEM_COUNT, 0);
+    menu_init(&app->screens.access.menu, ITEM_COUNT, 0);
 }
 
 /* Changes the selected option. 'delta' is -1 (left), +1 (right) or 0
@@ -79,7 +79,7 @@ static void leave(App *app)
 
 static void access_update(App *app, float dt)
 {
-    Menu *m = &app->access_menu;
+    Menu *m = &app->screens.access.menu;
     switch (menu_update(m, &app->input, dt)) {
     case MENU_EVENT_MOVED:
         app_ui_sound(app, SFX_MENU_MOVE);
@@ -131,9 +131,9 @@ static void access_draw(App *app, float alpha)
         [ITEM_SHAKE]    = { "SCREEN SHAKE",    NULL, s->shake, SAVE_SHAKE_STEPS },
         [ITEM_BACK]     = { "BACK",            NULL, 0, 0 },
     };
-    menu_draw(&app->access_menu, r, items, 300.0f, 900.0f, app->ui_time);
+    menu_draw(&app->screens.access.menu, r, items, 300.0f, 900.0f, app->ui_time);
 
-    font_draw_text(r, INFO[app->access_menu.selected], vec2(cx, 840.0f), 24.0f, FONT_ALIGN_CENTER, INFO_COLOR);
+    font_draw_text(r, INFO[app->screens.access.menu.selected], vec2(cx, 840.0f), 24.0f, FONT_ALIGN_CENTER, INFO_COLOR);
     font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }

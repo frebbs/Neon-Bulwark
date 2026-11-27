@@ -84,6 +84,7 @@ static GameEvent make_event(const World *w, EventType type, int value, float x)
         .lives      = w->lives,
         .score      = w->score,
         .difficulty = (int)w->difficulty,
+        .mode       = (int)w->mode,
         .cheated    = w->cheated || w->demo,   /* a demo's events never count either */
     };
 }

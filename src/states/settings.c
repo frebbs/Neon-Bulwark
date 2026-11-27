@@ -21,8 +21,8 @@ static const Color HINT_COLOR = { 0.3f, 0.6f, 0.8f, 0.7f };
 
 static void settings_enter(App *app)
 {
-    menu_init(&app->settings_menu, ITEM_COUNT, 0);
-    app->settings_menu.row_height = 64.0f;   /* 11 rows: a little tighter than the standard 74 */
+    menu_init(&app->screens.settings.menu, ITEM_COUNT, 0);
+    app->screens.settings.menu.row_height = 64.0f;   /* 11 rows: a little tighter than the standard 74 */
 }
 
 /* Adds 'delta' to a stepped value and keeps it in 0..max. */
@@ -67,7 +67,7 @@ static void leave(App *app)
 
 static void settings_update(App *app, float dt)
 {
-    Menu *m = &app->settings_menu;
+    Menu *m = &app->screens.settings.menu;
     switch (menu_update(m, &app->input, dt)) {
     case MENU_EVENT_MOVED:
         app_ui_sound(app, SFX_MENU_MOVE);
@@ -135,7 +135,7 @@ static void settings_draw(App *app, float alpha)
     };
     /* 11 rows of 64 units (M11 added RENDER): from 250 the last row ends
      * near 924, clear of the hint line at 1010. */
-    menu_draw(&app->settings_menu, r, items, 250.0f, 900.0f, app->ui_time);
+    menu_draw(&app->screens.settings.menu, r, items, 250.0f, 900.0f, app->ui_time);
 
     font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
                    FONT_ALIGN_CENTER, HINT_COLOR);

@@ -81,11 +81,14 @@ add_library(neon_core STATIC
         src/systems/save.c
         src/systems/achievements.c
         src/systems/stats.c
+        src/systems/scores.c
         src/ui/menu.c
         src/ui/toast.c
         src/states/state.c
         src/states/title.c
         src/states/launch.c
+        src/states/name_entry.c
+        src/states/hiscores.c
         src/states/play.c
         src/states/pause.c
         src/states/settings.c

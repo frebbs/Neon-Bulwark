@@ -10,6 +10,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "systems/save.h"
+#include "systems/scores.h"   /* M13 */
 #include "ui/menu.h"
 #include "core/paths.h"
 #include "render/texture.h"   /* texture_decode (M12: no GPU needed) */
@@ -41,7 +42,7 @@ static bool saves_equal(const SaveData *a, const SaveData *b)
     }
     for (int m = 0; m < MODE_COUNT; m++) {
         for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-            if (a->hi_scores[m][d] != b->hi_scores[m][d]) return false;
+            if (a->legacy_hi_scores[m][d] != b->legacy_hi_scores[m][d]) return false;
         }
     }
     return true;
@@ -63,9 +64,6 @@ static void test_save_round_trip(void)
     a.settings.autofire      = true;
     a.settings.hud_large     = true;
     a.settings.render_native = true;   /* M11 */
-    a.hi_scores[MODE_CLASSIC][DIFFICULTY_HARD] = 123456;
-    a.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] = 654321;
-    a.hi_scores[MODE_DAILY][DIFFICULTY_EASY]   = 42;
 
     char text[2048];
     size_t len = save_format(&a, text, sizeof text);
@@ -74,6 +72,8 @@ static void test_save_round_trip(void)
     save_defaults(&b);
     save_parse(&b, text);
     CHECK(saves_equal(&a, &b));
+    /* M13: hi-scores are no longer written (scores.cfg has the tables). */
+    CHECK(strstr(text, "hiscore") == NULL);
 
     /* A buffer that's too small fails cleanly instead of overflowing. */
     char tiny[16];
@@ -99,10 +99,10 @@ static void test_save_tolerant(void)
     CHECK(d.settings.master_volume == SAVE_VOLUME_STEPS);
     CHECK(d.settings.shake == 0);
     CHECK(d.settings.difficulty == DIFFICULTY_COUNT - 1);
-    CHECK(d.hi_scores[MODE_CLASSIC][DIFFICULTY_EASY] == 0);
-    CHECK(d.hi_scores[MODE_CLASSIC][DIFFICULTY_NORMAL] == 77);   /* old key names = Classic */
-    CHECK(d.hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] == 31);
-    CHECK(d.hi_scores[MODE_ENDLESS][DIFFICULTY_NORMAL] == 0);
+    CHECK(d.legacy_hi_scores[MODE_CLASSIC][DIFFICULTY_EASY] == 0);
+    CHECK(d.legacy_hi_scores[MODE_CLASSIC][DIFFICULTY_NORMAL] == 77);   /* old key names = Classic */
+    CHECK(d.legacy_hi_scores[MODE_ENDLESS][DIFFICULTY_HARD] == 31);
+    CHECK(d.legacy_hi_scores[MODE_ENDLESS][DIFFICULTY_NORMAL] == 0);
     CHECK(d.settings.mode == MODE_COUNT - 1);
     CHECK(d.settings.sprites == true);
     /* A last line without '\n' is still read. */
@@ -139,7 +139,6 @@ static void test_save_file(void)
     SaveData a;
     save_defaults(&a);
     a.settings.fullscreen = true;
-    a.hi_scores[MODE_CLASSIC][DIFFICULTY_INSANE] = 4242;
     CHECK(save_write_file(&a, path));
     CHECK(save_read_file(&loaded, path));
     CHECK(saves_equal(&a, &loaded));
@@ -366,6 +365,133 @@ static void test_background_files(void)
     }
 }
 
+/* M13: the top-10 tables. */
+static ScoreEntry entry(int score, int wave, const char *initials)
+{
+    ScoreEntry e = { .score = score, .wave = wave, .ship = 1 };
+    SDL_snprintf(e.initials, sizeof e.initials, "%s", initials);
+    return e;
+}
+
+static bool tables_equal(const Scores *a, const Scores *b)
+{
+    if (a->daily_date != b->daily_date || strcmp(a->last_initials, b->last_initials) != 0) return false;
+    for (int m = 0; m < MODE_COUNT; m++) {
+        for (int d = 0; d < DIFFICULTY_COUNT; d++) {
+            const ScoreTable *x = &a->tables[m][d], *y = &b->tables[m][d];
+            if (x->count != y->count) return false;
+            for (int i = 0; i < x->count; i++) {
+                const ScoreEntry *p = &x->entries[i], *q = &y->entries[i];
+                if (p->score != q->score || p->wave != q->wave || p->ship != q->ship ||
+                    strcmp(p->initials, q->initials) != 0) return false;
+            }
+        }
+    }
+    return true;
+}
+
+static void test_scores(void)
+{
+    static Scores s;   /* static: ~2 KB, kept off the stack like the other big test structs */
+    scores_clear(&s);
+    CHECK(strcmp(s.last_initials, "AAA") == 0);
+    CHECK(scores_best(&s, MODE_CLASSIC, DIFFICULTY_NORMAL) == 0);
+    CHECK(scores_rank(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, 10) == 0);   /* an empty table takes anything... */
+    CHECK(scores_rank(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, 0) == -1);   /* ...but not nothing */
+
+    /* Twelve scores in a jumbled order: the table keeps the best ten, sorted. */
+    const int order[12] = { 500, 1200, 300, 900, 50, 2000, 700, 1100, 400, 800, 1500, 100 };
+    for (int i = 0; i < 12; i++) {
+        ScoreEntry e = entry(order[i], i + 1, "abc");
+        scores_insert(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, &e);
+    }
+    const ScoreTable *t = scores_table(&s, MODE_CLASSIC, DIFFICULTY_NORMAL);
+    CHECK(t->count == SCORES_TOP);
+    CHECK(t->entries[0].score == 2000 && t->entries[SCORES_TOP - 1].score == 300);
+    for (int i = 1; i < t->count; i++) CHECK(t->entries[i - 1].score >= t->entries[i].score);
+    CHECK(strcmp(t->entries[0].initials, "ABC") == 0);   /* cleaned to upper case */
+    CHECK(t->entries[0].wave == 6 && t->entries[0].ship == 1);
+    CHECK(scores_rank(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, 300) == -1);   /* a tie with the last doesn't get in */
+    CHECK(scores_rank(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, 301) == 9);
+    CHECK(scores_rank(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, 99999) == 0);
+    /* A tie goes BELOW the score already there. */
+    ScoreEntry tie = entry(1200, 3, "NEW");
+    CHECK(scores_insert(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, &tie) == 3);   /* 2000, 1500, 1200 (old), then this */
+    CHECK(strcmp(t->entries[2].initials, "ABC") == 0 && strcmp(t->entries[3].initials, "NEW") == 0);
+    CHECK(t->entries[SCORES_TOP - 1].score == 400);   /* 300 fell off the end */
+    ScoreEntry low = entry(10, 1, "LOW");
+    CHECK(scores_insert(&s, MODE_CLASSIC, DIFFICULTY_NORMAL, &low) == -1);
+    /* Other tables are untouched. */
+    CHECK(scores_table(&s, MODE_CLASSIC, DIFFICULTY_HARD)->count == 0);
+    CHECK(scores_table(&s, MODE_ENDLESS, DIFFICULTY_NORMAL)->count == 0);
+
+    /* Initials are always three valid letters. */
+    char name[SCORES_INITIALS + 1] = "a";
+    scores_clean_initials(name);
+    CHECK(strcmp(name, "A..") == 0);
+    char bad[SCORES_INITIALS + 1] = { 'x', '$', '7', '\0' };
+    scores_clean_initials(bad);
+    CHECK(strcmp(bad, "X.7") == 0);
+
+    /* A new day empties only the Daily tables. */
+    ScoreEntry daily = entry(4242, 9, "DAY");
+    scores_set_today(&s, scores_date(2026, 11, 26));
+    scores_insert(&s, MODE_DAILY, DIFFICULTY_HARD, &daily);
+    CHECK(!scores_set_today(&s, 20261126));   /* same day: kept */
+    CHECK(scores_best(&s, MODE_DAILY, DIFFICULTY_HARD) == 4242);
+    CHECK(scores_set_today(&s, 20261127));
+    CHECK(scores_table(&s, MODE_DAILY, DIFFICULTY_HARD)->count == 0);
+    CHECK(scores_best(&s, MODE_CLASSIC, DIFFICULTY_NORMAL) == 2000);
+    scores_insert(&s, MODE_DAILY, DIFFICULTY_HARD, &daily);
+    SDL_snprintf(s.last_initials, sizeof s.last_initials, "ZED");
+
+    /* Round trip through text. */
+    char text[8192];
+    size_t len = scores_format(&s, text, sizeof text);
+    CHECK(len > 0 && len == strlen(text));
+    static Scores b;
+    scores_clear(&b);
+    scores_parse(&b, text);
+    CHECK(tables_equal(&s, &b));
+    char tiny[32];
+    CHECK(scores_format(&s, tiny, sizeof tiny) == 0);   /* too small: fails cleanly */
+
+    /* Tolerant: junk is skipped, an unsorted file is sorted, at most ten a
+     * table, bad initials cleaned, unknown tables ignored. */
+    scores_clear(&b);
+    scores_parse(&b, "rubbish\nclassic_easy_1 = 100 2 AAA 0\nclassic_easy_2 = 900 5 b@b 1\n"
+                     "classic_easy_3 = -5 1 NEG 0\nclassic_easy_4 = notanumber\nbonus_easy_1 = 5 5 BON 0\n"
+                     "endless_insane_1 = 77\ninitials = q\ndaily_date = 20261126\n");
+    const ScoreTable *e = scores_table(&b, MODE_CLASSIC, DIFFICULTY_EASY);
+    CHECK(e->count == 2 && e->entries[0].score == 900 && strcmp(e->entries[0].initials, "B.B") == 0);
+    CHECK(scores_table(&b, MODE_ENDLESS, DIFFICULTY_INSANE)->count == 0);   /* no wave: not a full entry */
+    CHECK(strcmp(b.last_initials, "Q..") == 0 && b.daily_date == 20261126);
+    scores_clear(&b);
+    char many[2048] = "";
+    for (int i = 0; i < 15; i++) {
+        char line[64];
+        SDL_snprintf(line, sizeof line, "endless_hard_%d = %d 3 ABC 0\n", i + 1, 100 + i);
+        SDL_strlcat(many, line, sizeof many);
+    }
+    scores_parse(&b, many);
+    CHECK(scores_table(&b, MODE_ENDLESS, DIFFICULTY_HARD)->count == SCORES_TOP);
+
+    /* A real file, next to the test binary (never the player's). */
+    char path[1024];
+    if (!asset_path(path, sizeof path, "test_scores.cfg")) {
+        CHECK(false);
+        return;
+    }
+    SDL_RemovePath(path);
+    CHECK(!scores_read_file(&b, path));   /* missing: empty tables */
+    CHECK(scores_table(&b, MODE_CLASSIC, DIFFICULTY_NORMAL)->count == 0);
+    s.dirty = true;
+    CHECK(scores_write_file(&s, path) && !s.dirty);
+    CHECK(scores_read_file(&b, path));
+    CHECK(tables_equal(&s, &b));
+    SDL_RemovePath(path);
+}
+
 int main(void)
 {
     printf("test_systems\n");
@@ -376,6 +502,7 @@ int main(void)
     test_save_tolerant();
     test_save_file();
     test_menu();
+    test_scores();
 
     if (g_failures == 0) {
         printf("All tests passed.\n");

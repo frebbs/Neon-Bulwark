@@ -16,6 +16,7 @@
 #                   value = N / min_value = N (the event's own value: see
 #                   core/events.h; e.g. special_used value 5 = the smart bomb,
 #                   combo_changed min_value 8 = a x8 combo)
+#                   mode = classic / endless / daily (M13: only games in that mode)
 #   icon            M12, optional: kill, wave, skill, score, hard, boss, power,
 #                   bonus, cosmos or ship (otherwise picked from the event)
 #
@@ -308,3 +309,28 @@ name  = STORM CHASER
 desc  = LIVE THROUGH 10 WAVE EVENTS
 event = wave_event_ended
 count = 10
+
+# M13: the Daily challenge. game_over = a Daily run played to the end
+# (quitting from the pause menu doesn't count).
+[daily_first]
+name  = DAY ONE
+desc  = FINISH A DAILY CHALLENGE
+event = game_over
+mode  = daily
+icon  = cosmos
+
+[daily_regular]
+name  = CREATURE OF HABIT
+desc  = FINISH 7 DAILY CHALLENGES
+event = game_over
+mode  = daily
+count = 7
+icon  = cosmos
+
+[daily_hero]
+name     = DAILY HERO
+desc     = CLEAR WAVE 10 IN A DAILY CHALLENGE
+event    = wave_cleared
+min_wave = 10
+mode     = daily
+icon     = wave

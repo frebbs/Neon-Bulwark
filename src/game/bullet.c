@@ -99,6 +99,24 @@ void bullet_pool_draw_arrows(const BulletPool *pool, Renderer *r, float alpha, C
     }
 }
 
+void bullet_pool_draw_hot(const BulletPool *pool, Renderer *r, float alpha, Color color, Color core)
+{
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) {
+        const Bullet *b = &pool->items[i];
+        if (!b->alive) continue;
+        Vec2 p = vec2_lerp(b->prev_pos, b->pos, alpha);
+        float speed = vec2_length(b->vel);
+        /* Straight down unless it moves (a Gunner's shot flies at an angle). */
+        Vec2 dir = speed > 0.0f ? vec2_scale(b->vel, 1.0f / speed) : vec2(0.0f, 1.0f);
+        renderer_set_scale(r, p, WORLD_SCALE);
+        /* The coloured body (6 wide, 32 long), then the core on top of it:
+         * thinner and shorter, so a rim of colour shows all round. */
+        renderer_line(r, vec2_sub(p, vec2_scale(dir, 16.0f)), vec2_add(p, vec2_scale(dir, 16.0f)), 6.0f, color);
+        renderer_line(r, vec2_sub(p, vec2_scale(dir, 11.0f)), vec2_add(p, vec2_scale(dir, 11.0f)), 2.0f, core);
+        renderer_reset_scale(r);
+    }
+}
+
 void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color color)
 {
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {

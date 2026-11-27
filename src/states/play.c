@@ -27,6 +27,25 @@ static void play_update(App *app, float dt)
 {
     bool menu = input_pressed(&app->input, ACTION_MENU) || input_pressed(&app->input, ACTION_BACK);
 
+    if (app->world.phase != PHASE_GAME_OVER) {
+        app->screens.play.score_checked = false;   /* a new game (also FIRE's "play again" inside the World) */
+    } else if (!app->screens.play.score_checked && app->world.phase_time >= 1.0f) {
+        /* (After a second: "GAME OVER" shows first, and a FIRE still held from
+         * the last fight can't type a letter. The World ignores FIRE on this
+         * screen for 1.2 s, so a replay can't slip in before this.) */
+        /* M13: the game has just ended. A score that makes its top-10
+         * table asks for initials first (an overlay on the game-over
+         * screen); the name entry then shows the table. */
+        app->screens.play.score_checked = true;
+        int rank = app_score_rank(app);
+        if (rank >= 0) {
+            NameEntryScreen *n = &app->screens.name_entry;
+            SDL_memcpy(n->initials, app->scores.last_initials, sizeof n->initials);   /* last time's initials, ready to confirm */
+            n->rank = rank;
+            state_push(app, STATE_NAME_ENTRY);
+            return;
+        }
+    }
     if (app->world.phase == PHASE_GAME_OVER) {
         app_record_progress(app);   /* cheap: only saves when something changed */
         if (menu) {

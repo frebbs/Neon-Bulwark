@@ -32,11 +32,17 @@ file and line. To turn them off, pass `-DNEON_SANITIZE=OFF`.
 | Menus: confirm | Enter, Space or Z | A |
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
+| New high score: initials | Type letters / digits, or ↑ ↓ to change a letter, ← → to move, Enter: next / OK, Backspace: back | D-pad, A, B |
 
 Keys and gamepad buttons for moving, firing, the special slots and pause can be changed in
 **Settings > Controls** (DEVICE switches between keyboard and gamepad; two per action; one used
 elsewhere moves over; Backspace / the pad's Back empties a slot; the triggers LT / RT can be bound
 too). The menu keys (arrows, Enter, Esc) and the pad's B, Start and Guide always work.
+**Modes and high scores (M13):** the launch screen offers CLASSIC (the hand-made waves), ENDLESS
+(new waves every game) and DAILY (today's waves, the same run for everyone all day). Every mode and
+difficulty has a top-10 table (HIGH SCORES on the title; left / right: mode, up / down: difficulty);
+the Daily tables only hold today's runs. A finished game that makes a table asks for three initials.
+Cheated, slowed (game speed) and demo games never count. Tables are kept in `scores.cfg` next to the save file.
 **Stats:** the achievements screen has a second page (left / right) with lifetime statistics. **How to play** on the
 title screen explains enemies, power-ups, specials, bonuses and bosses.
 
@@ -123,8 +129,9 @@ start-up) or part of its name, e.g. `NEON_DISPLAY=2 ./build/neon_bulwark` or `NE
 also goes to that monitor.
 
 ### Benchmark
-`NEON_BENCH=1 ./build/neon_bulwark` runs about 2 minutes fullscreen with vsync off, playing 9
-scenes by itself, prints a frame-time report (lines starting with `BENCH`) and quits. Use a Release
+`NEON_BENCH=1 ./build/neon_bulwark` runs about 2.5 minutes fullscreen with vsync off, playing 10
+scenes by itself, prints a frame-time report (lines starting with `BENCH`) and quits. It saves nothing, so it
+doesn't change your settings. Use a Release
 build for real numbers (`-DCMAKE_BUILD_TYPE=Release`); Debug adds the sanitizers' overhead.
 
 ## Achievements

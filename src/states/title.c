@@ -17,7 +17,7 @@
 #include "render/font.h"
 #include "render/neon.h"
 
-enum { ITEM_PLAY, ITEM_HELP, ITEM_ACHIEVEMENTS, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_PLAY, ITEM_SCORES, ITEM_HELP, ITEM_ACHIEVEMENTS, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
 
 static const Color TITLE_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
@@ -36,27 +36,27 @@ static void title_enter(App *app)
     /* Only the first time (start-up): coming back from a game the logo is
      * simply lit (the old flicker on every return was jarring). */
     if (title_shown_at < 0.0f) title_shown_at = app->ui_time;
-    app->title_idle = 0.0f;
+    app->screens.title.idle = 0.0f;
     /* Keep the previous selection (a Menu starts zeroed = START). */
-    menu_init(&app->title_menu, ITEM_COUNT, SDL_min(app->title_menu.selected, ITEM_COUNT - 1));
-    app->title_menu.row_height = 78.0f;   /* M12: five roomy rows */
+    menu_init(&app->screens.title.menu, ITEM_COUNT, SDL_min(app->screens.title.menu.selected, ITEM_COUNT - 1));
+    app->screens.title.menu.row_height = 66.0f;   /* M13: six rows (M12 had five at 78) */
     app_play_music(app, MUSIC_MENU);
 }
 
 static void title_update(App *app, float dt)
 {
-    Menu *m = &app->title_menu;
+    Menu *m = &app->screens.title.menu;
 
     /* Nobody touching anything? After a while, show the demo. Any input
      * (even a key bound to nothing) restarts the count. */
     bool key = input_take_key(&app->input) != SDL_SCANCODE_UNKNOWN;
     bool button = input_take_button(&app->input) != INPUT_PAD_NONE;
     if (input_any_activity(&app->input) || key || button) {
-        app->title_idle = 0.0f;
+        app->screens.title.idle = 0.0f;
     } else {
-        app->title_idle += dt;
+        app->screens.title.idle += dt;
     }
-    if (app->title_idle >= TITLE_IDLE_SECONDS) {
+    if (app->screens.title.idle >= TITLE_IDLE_SECONDS) {
         app_start_demo(app);
         state_reset(app, STATE_DEMO);
         return;
@@ -79,6 +79,16 @@ static void title_update(App *app, float dt)
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_SETTINGS);
             return;
+        case ITEM_SCORES: {
+            /* M13: open on the table for the last mode and difficulty played. */
+            ScoresScreen *s = &app->screens.scores;
+            s->mode       = (GameMode)app->save.settings.mode;
+            s->difficulty = (Difficulty)app->save.settings.difficulty;
+            s->after_game = false;
+            app_ui_sound(app, SFX_MENU_SELECT);
+            state_push(app, STATE_HISCORES);
+            return;
+        }
         case ITEM_HELP:
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_HELP);
@@ -145,19 +155,21 @@ static void title_draw(App *app, float alpha)
     /* M12: five plain centred rows, no box: the backdrop shows through. */
     const MenuItemView items[ITEM_COUNT] = {
         [ITEM_PLAY]         = { .label = "PLAY" },
+        [ITEM_SCORES]       = { .label = "HIGH SCORES" },
         [ITEM_HELP]         = { .label = "HOW TO PLAY" },
         [ITEM_ACHIEVEMENTS] = { .label = "ACHIEVEMENTS", .value = ach_text },
         [ITEM_SETTINGS]     = { .label = "SETTINGS" },
         [ITEM_QUIT]         = { .label = "QUIT" },
     };
-    menu_draw(&app->title_menu, r, items, 470.0f, 620.0f, app->ui_time);
+    menu_draw(&app->screens.title.menu, r, items, 470.0f, 620.0f, app->ui_time);
 
-    /* The best score for the last mode and difficulty played. */
+    /* The best score for the last mode and difficulty played, and whose. */
     const Difficulty d = (Difficulty)app->save.settings.difficulty;
     const GameMode mode = (GameMode)app->save.settings.mode;
-    char hi_text[64];
-    snprintf(hi_text, sizeof hi_text, "HI SCORE %s %s  %07d", game_mode_name(mode),
-             difficulty_profile(d)->name, app->save.hi_scores[mode][d]);
+    const ScoreTable *t = scores_table(&app->scores, mode, d);
+    char hi_text[80];
+    snprintf(hi_text, sizeof hi_text, "HI SCORE %s %s  %s %07d", game_mode_name(mode), difficulty_profile(d)->name,
+             t->count > 0 ? t->entries[0].initials : "...", t->count > 0 ? t->entries[0].score : 0);
     font_draw_text(r, hi_text, vec2(cx, 930.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
 
     font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,

@@ -113,6 +113,7 @@ typedef struct GameEvent {
     int   lives;        /* lives left AFTER the event */
     int   score;
     int   difficulty;   /* a Difficulty value */
+    int   mode;         /* M13: a GameMode value (an int, like difficulty: core/ doesn't include game/) */
     bool  flawless;     /* EVT_WAVE_CLEARED, EVT_BOSS_DEFEATED: no life lost during the wave */
     bool  perfect;      /* EVT_WAVE_CLEARED: no shot missed during the wave */
     bool  cheated;      /* a dev cheat was used this game: achievements ignore the event */

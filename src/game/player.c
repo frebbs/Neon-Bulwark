@@ -259,9 +259,15 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     renderer_set_scale(r, o, WORLD_SCALE);
 
 
+    /* Game review G-04: the eye should find your own ship first, so it
+     * sits on a soft, steady glow (a constant: a pulsing one would read as a
+     * power-up) and its flame is HDR-bright, so the bloom flares it. The
+     * hitbox doesn't change. */
+    renderer_glow(r, vec2(o.x, o.y + 6.0f), 64.0f, (Color){ 0.25f, 0.75f, 1.0f, 0.22f });
+
     /* Engine flame: its length flickers with a sine wave. */
     float flicker = 14.0f + 6.0f * SDL_sinf(p->anim_time * 40.0f);
-    const Color flame = { 1.0f, 0.45f, 0.1f, 0.9f };
+    const Color flame = { 2.0f, 0.9f, 0.25f, 0.95f };
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
     draw_exhaust(p, r, art, o);
     float bank = p->prev_bank + (p->bank - p->prev_bank) * alpha;

@@ -255,6 +255,8 @@ static void test_world_modes(void)
     setup.mode = MODE_DAILY;
     setup.seed = wavegen_daily_seed(2026, 11, 25);
     world_start(&w, &setup);
+    /* M13: every event carries the mode (the Daily achievements filter on it). */
+    CHECK(w.events.count > 0 && w.events.items[0].mode == MODE_DAILY);
     Uint64 daily = w.wave_seed;
     WaveDef wave1 = w.wave_def;
     world_cheat_skip_wave(&w);

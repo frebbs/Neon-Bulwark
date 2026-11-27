@@ -815,14 +815,16 @@ static void test_combo(void)
     CHECK(w.combo == 1);
     /* Rays in the bottom row (wave 1): 10 points each, x the combo. */
     int k0 = 4 * FORMATION_COLS;
-    int points[8];
-    for (int i = 0; i < 8; i++) {
+    int points[9];
+    for (int i = 0; i < 9; i++) {
         int before = w.score;
         kill_enemy(&w, &in, k0 + i);
         points[i] = w.score - before;
     }
-    /* Kills 1-3 at x1, the 4th starts x2, the 8th x3. */
-    CHECK(points[0] == points[2] && points[3] == 2 * points[0] && points[7] == 3 * points[0]);
+    /* Kills 1-3 at x1, the 4th starts x2, the 8th is still x2, the 9th x3
+     * (each step needs one kill more than the last, game review G-06). */
+    CHECK(points[0] == points[2] && points[3] == 2 * points[0] && points[7] == 2 * points[0] &&
+          points[8] == 3 * points[0]);
     CHECK(w.combo == 3);
     /* Waiting too long breaks the chain. */
     int changed = 0;
@@ -840,6 +842,8 @@ static void test_combo(void)
     CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo == 1);
     /* The combo never passes 8 (in play: a wreck's kills start no chain, review P4-02). */
     while (w.phase == PHASE_PLAYER_DEAD) tick(&w, &in, false);
+    for (int i = 0; i < 47; i++) powerups_register_kill(&w);
+    CHECK(w.combo == 7);   /* 48 kills: one short of x8 */
     for (int i = 0; i < 100; i++) powerups_register_kill(&w);
     CHECK(w.combo == 8);
     /* Sound only when it rises. */

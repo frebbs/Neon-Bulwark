@@ -100,7 +100,7 @@ static const Color HINT_COLOR = { 0.3f, 0.6f, 0.8f, 0.7f };
 
 static void help_enter(App *app)
 {
-    app->help_page = 0;
+    app->screens.help.page = 0;
 }
 
 static void help_update(App *app, float dt)
@@ -109,11 +109,11 @@ static void help_update(App *app, float dt)
     const Input *in = &app->input;
     int turn = (input_pressed(in, ACTION_MENU_RIGHT) ? 1 : 0) - (input_pressed(in, ACTION_MENU_LEFT) ? 1 : 0);
     bool confirm = input_pressed(in, ACTION_CONFIRM) || input_pressed(in, ACTION_FIRE);
-    if (confirm && app->help_page < HELP_PAGES - 1) turn = 1;   /* Enter / fire: next page... */
+    if (confirm && app->screens.help.page < HELP_PAGES - 1) turn = 1;   /* Enter / fire: next page... */
     if (turn != 0) {
-        int page = SDL_clamp(app->help_page + turn, 0, HELP_PAGES - 1);
-        if (page != app->help_page) {
-            app->help_page = page;
+        int page = SDL_clamp(app->screens.help.page + turn, 0, HELP_PAGES - 1);
+        if (page != app->screens.help.page) {
+            app->screens.help.page = page;
             app_ui_sound(app, SFX_MENU_MOVE);
         }
         return;
@@ -170,11 +170,11 @@ static void help_draw(App *app, float alpha)
     Renderer *r = &app->renderer;
     const float cx = (float)GAME_WIDTH * 0.5f;
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
-    const HelpPage *page = &PAGES[app->help_page];
+    const HelpPage *page = &PAGES[app->screens.help.page];
     font_draw_text(r, page->title, vec2(cx, 120.0f), 60.0f, FONT_ALIGN_CENTER, HEADING);
 
     const float top = 250.0f, step = 100.0f;
-    if (app->help_page == 0) {
+    if (app->screens.help.page == 0) {
         /* The basics, with the player's real keys (they may have rebound them). */
         static char k[4][64];
         keys_text(&app->input, ACTION_MOVE_LEFT, k[0], sizeof k[0]);
@@ -207,7 +207,7 @@ static void help_draw(App *app, float alpha)
     }
 
     char footer[64];
-    snprintf(footer, sizeof footer, "<  PAGE %d / %d  >", app->help_page + 1, HELP_PAGES);
+    snprintf(footer, sizeof footer, "<  PAGE %d / %d  >", app->screens.help.page + 1, HELP_PAGES);
     font_draw_text(r, footer, vec2(cx, 960.0f), 26.0f, FONT_ALIGN_CENTER, LINE1);
     font_draw_text(r, "LEFT / RIGHT: TURN PAGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
 }
