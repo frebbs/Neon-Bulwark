@@ -6,6 +6,10 @@
  * what shows STATE and so must be drawn in code: the parts (turrets, bays,
  * pods, alive or wrecked), the Bastion's turning shield and the core, whose
  * colour shows the phase. Takes a 'const Boss *': drawing never changes it.
+ *
+ * M16 (the tuning file): the hull outlines, part shapes and glow sizes are drawing coordinates. These numbers are ART, not tuning, so they
+ * stay here rather than in data/tuning.cfg (shapes and
+ * synth sounds are designed, not balanced).
  * ============================================================================= */
 
 #include "game/boss.h"

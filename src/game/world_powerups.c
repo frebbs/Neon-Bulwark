@@ -27,7 +27,6 @@
  * nearly a whole wave without a 2-second gap: a feat, not the resting state
  * (game review G-06: with a flat 4 kills per step, x8 came at 28 kills and
  * the attract-mode bot sat on it from wave 1). Index = multiplier. */
-static const int COMBO_KILLS_FOR[COMBO_MAX + 1] = { 0, 0, 4, 9, 15, 22, 30, 39, 49 };
 
 /* What a medal is worth as the 'chain'-th in a row: 100 x the chain (up to
  * MEDAL_CHAIN_CAP), + 50% per MEDALS upgrade rank. */
@@ -85,7 +84,7 @@ void powerups_maybe_drop(World *w, Vec2 pos, EnemyType type)
     /* Medals have their own roll (and their own limit), before the capsule's. */
     if (pickups_count_type(&w->pickups, PICKUP_MEDAL) < tune.medal_max_falling &&
         rng_float01(&w->drop_rng) < tune.medal_chance) {
-        pickups_spawn(&w->pickups, vec2(pos.x + 18.0f, pos.y), PICKUP_MEDAL);
+        pickups_spawn(&w->pickups, vec2(pos.x + tune.medal_drop_offset_x, pos.y), PICKUP_MEDAL);
     }
     int capsules = pickups_count(&w->pickups) - pickups_count_type(&w->pickups, PICKUP_MEDAL);
     if (capsules >= tune.pickup_max_falling) {
@@ -107,12 +106,12 @@ void powerups_maybe_drop(World *w, Vec2 pos, EnemyType type)
 static void catch_pickup(World *w, Pickup *c)
 {
     c->alive = false;
-    particles_sparks(&w->particles, c->pos, pickup_color(c->type), 16, 0.0f);
+    particles_sparks(&w->particles, c->pos, pickup_color(c->type), tune.fx_sparks_pickup, 0.0f);
     if (c->type != PICKUP_MEDAL) {   /* medals have their own event and sound */
         world_emit(w, EVT_POWERUP_COLLECTED, (int)c->type, c->pos.x);
     }
     if (c->type == PICKUP_MEDAL) {
-        w->medal_chain = SDL_min(w->medal_chain + 1, 999);
+        w->medal_chain = SDL_min(w->medal_chain + 1, tune.medal_chain_max);
         int points = medal_value(w, w->medal_chain);
         world_emit(w, EVT_MEDAL_COLLECTED, points, c->pos.x);
         world_add_score(w, points);
@@ -141,7 +140,7 @@ static void smart_bomb(World *w)
 {
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->enemy_bullets.items[i];
-        if (b->alive && i % 3 == 0) particles_sparks(&w->particles, b->pos, SPARK_WHITE, 2, 0.0f);
+        if (b->alive && i % tune.fx_smart_bomb_spark_every == 0) particles_sparks(&w->particles, b->pos, SPARK_WHITE, tune.fx_sparks_smart_bomb_shot, 0.0f);
         b->alive = false;
     }
     hazards_clear_bombs(&w->hazards);   /* bombs, mines, missiles (blasts already going off keep fading) */
@@ -150,7 +149,7 @@ static void smart_bomb(World *w)
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive) continue;
         Vec2 pos = formation_enemy_pos(&w->formation, e);
-        if (pos.y < -40.0f) continue;   /* off the top of the screen: out of reach */
+        if (pos.y < -tune.smart_bomb_top_margin) continue;   /* off the top of the screen: out of reach */
         EnemyState state = e->state;
         if (formation_hit(&w->formation, e)) {
             world_enemy_destroyed(w, e, pos, state, false);
@@ -170,8 +169,8 @@ static void smart_bomb(World *w)
     }
     /* A white flash ring out from the ship, and a big shake. */
     particles_explosion(&w->particles, w->player.pos, SPARK_WHITE);
-    particles_sparks(&w->particles, w->player.pos, SPARK_WHITE, 40, 0.0f);
-    world_add_trauma(w, 0.8f);
+    particles_sparks(&w->particles, w->player.pos, SPARK_WHITE, tune.fx_sparks_smart_bomb, 0.0f);
+    world_add_trauma(w, tune.shake_smart_bomb);
 }
 
 /* Whether special 'type' can be used right now. If not, it stays in its slot. */
@@ -209,7 +208,7 @@ static void use_special(World *w, PickupType type)
         for (int i = 0; i < w->barriers.wall_count; i++) {
             particles_sparks(&w->particles,
                              vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.wall_count + 1) + w->barriers.shift, WORLD_BARRIER_Y),
-                             pickup_color(PICKUP_REPAIR), 14, 0.0f);
+                             pickup_color(PICKUP_REPAIR), tune.fx_sparks_repair, 0.0f);
         }
         break;
     default:
@@ -321,9 +320,9 @@ bool powerups_absorb_hit(World *w)
     }
     w->player.shield = false;
     w->player.invuln_timer = tune.shield_pop_invuln;   /* a moment to get clear */
-    particles_sparks(&w->particles, w->player.pos, pickup_color(PICKUP_SHIELD), 24, 0.0f);
+    particles_sparks(&w->particles, w->player.pos, pickup_color(PICKUP_SHIELD), tune.fx_sparks_shield_pop, 0.0f);
     world_emit(w, EVT_SHIELD_BROKEN, 0, w->player.pos.x);
-    world_add_trauma(w, 0.4f);
+    world_add_trauma(w, tune.shake_shield_broken);
     return true;
 }
 
@@ -424,7 +423,7 @@ int powerups_register_kill(World *w)
     w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
     w->combo_timer = tune.combo_window;
     int level = 1;
-    while (level < COMBO_MAX && w->combo_kills >= COMBO_KILLS_FOR[level + 1]) level++;
+    while (level < COMBO_MAX && w->combo_kills >= tune.combo_kills_for[level + 1]) level++;
     if (level != w->combo) {
         w->combo = level;
         world_emit(w, EVT_COMBO_CHANGED, level, w->player.pos.x);
@@ -452,12 +451,12 @@ static void carrier_destroyed(World *w)
 {
     Vec2 at = w->carrier.pos;
     particles_explosion(&w->particles, at, (Color){ 1.0f, 0.78f, 0.3f, 1.0f });
-    particles_sparks(&w->particles, at, SPARK_WHITE, 20, 0.0f);
+    particles_sparks(&w->particles, at, SPARK_WHITE, tune.fx_sparks_carrier_destroyed, 0.0f);
     world_emit(w, EVT_CARRIER_DESTROYED, 0, at.x);
-    world_add_trauma(w, 0.35f);
+    world_add_trauma(w, tune.shake_carrier_destroyed);
     world_add_score(w, tune.carrier_score);
     /* The cargo: always dropped, even past the usual 2-capsule limit. */
-    powerups_drop(w, vec2(at.x, at.y + 30.0f));
+    powerups_drop(w, vec2(at.x, at.y + tune.carrier_drop_y));
 }
 
 /* One hit on the carrier from anything (a shot or the smart bomb). */
@@ -466,7 +465,7 @@ static void hit_carrier(World *w, Vec2 where)
     if (carrier_hit(&w->carrier)) {
         carrier_destroyed(w);
     } else {
-        particles_sparks(&w->particles, where, SPARK_WHITE, 8, 1.0f);
+        particles_sparks(&w->particles, where, SPARK_WHITE, tune.fx_sparks_carrier_hit, 1.0f);
         world_emit(w, EVT_CARRIER_DAMAGED, 0, where.x);
     }
 }

@@ -23,9 +23,8 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
-#define REPEAT_DELAY 0.35f   /* hold UP/DOWN this long before letters start running */
-#define REPEAT_STEP  0.08f   /* then one letter every this many seconds */
 
 /* Cursor positions: the letters 0..SCORES_INITIALS-1, then OK. */
 enum { CURSOR_OK = SCORES_INITIALS };
@@ -139,11 +138,11 @@ static void name_entry_update(App *app, float dt)
     }
     float before = n->hold;
     n->hold += dt;
-    if (n->hold >= REPEAT_DELAY) {
+    if (n->hold >= tune.name_entry_repeat_delay) {
         /* How many repeat steps have passed by now, and by last tick: one
          * letter for each new step (so the speed doesn't depend on dt). */
-        int steps_now  = (int)((n->hold - REPEAT_DELAY) / REPEAT_STEP);
-        int steps_then = before < REPEAT_DELAY ? -1 : (int)((before - REPEAT_DELAY) / REPEAT_STEP);
+        int steps_now  = (int)((n->hold - tune.name_entry_repeat_delay) / tune.name_entry_repeat_step);
+        int steps_then = before < tune.name_entry_repeat_delay ? -1 : (int)((before - tune.name_entry_repeat_delay) / tune.name_entry_repeat_step);
         if (steps_now > steps_then) cycle_letter(app, n, dir);
     }
 }
@@ -159,44 +158,44 @@ static void name_entry_draw(App *app, float alpha)
      * HDR-bright and glowed through even a 90 % dark veil. */
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
 
-    float pulse = 1.0f + 0.2f * SDL_sinf(n->time * 5.0f);
-    font_draw_text(r, "NEW HIGH SCORE", vec2(cx, 210.0f), 84.0f, FONT_ALIGN_CENTER, color_scale(GOLD, 1.2f * pulse));
+    float pulse = tune.name_entry_pulse_base + tune.name_entry_pulse_amp * SDL_sinf(n->time * tune.name_entry_pulse_speed);
+    font_draw_text(r, "NEW HIGH SCORE", vec2(cx, tune.name_entry_heading_y), tune.name_entry_heading_size, FONT_ALIGN_CENTER, color_scale(GOLD, tune.name_entry_heading_brightness * pulse));
     char line[96];
     snprintf(line, sizeof line, "NUMBER %d IN %s %s", n->rank + 1, game_mode_name(w->mode),
              difficulty_profile(w->difficulty)->name);
-    font_draw_text(r, line, vec2(cx, 320.0f), 32.0f, FONT_ALIGN_CENTER, HEAD_COLOR);
+    font_draw_text(r, line, vec2(cx, tune.name_entry_rank_y), tune.name_entry_rank_size, FONT_ALIGN_CENTER, HEAD_COLOR);
     snprintf(line, sizeof line, "%07d   WAVE %d", w->score, w->wave);
-    font_draw_text(r, line, vec2(cx, 380.0f), 40.0f, FONT_ALIGN_CENTER, LETTER_COLOR);
-    font_draw_text(r, "ENTER YOUR INITIALS", vec2(cx, 455.0f), 28.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+    font_draw_text(r, line, vec2(cx, tune.name_entry_score_y), tune.name_entry_score_size, FONT_ALIGN_CENTER, LETTER_COLOR);
+    font_draw_text(r, "ENTER YOUR INITIALS", vec2(cx, tune.name_entry_prompt_y), tune.name_entry_prompt_size, FONT_ALIGN_CENTER, HINT_COLOR);
 
     /* The three letters, big, with the chosen one lit and marked by small
      * chevrons above and below ("up / down changes this one"). Text is
      * placed by its TOP edge (font_draw_text), so 'top' is the letters' top. */
-    const float size = 120.0f, gap = 140.0f, top = 570.0f;
-    const float under = top + size + 18.0f;   /* the underline */
+    const float size = tune.name_entry_letter_size, gap = tune.name_entry_letter_gap, top = tune.name_entry_letters_y;
+    const float under = top + size + tune.name_entry_underline_gap;   /* the underline */
     for (int i = 0; i < SCORES_INITIALS; i++) {
-        float x = cx + ((float)i - 1.0f) * gap - 70.0f;
+        float x = cx + ((float)i - 1.0f) * gap - tune.name_entry_letters_shift;
         char letter[2] = { n->initials[i], '\0' };   /* a one-letter string */
         bool on = (i == n->cursor);
-        Color c = on ? color_scale(LETTER_COLOR, 1.4f * pulse) : color_with_alpha(LETTER_COLOR, 0.6f);
+        Color c = on ? color_scale(LETTER_COLOR, tune.name_entry_letter_brightness * pulse) : color_with_alpha(LETTER_COLOR, tune.name_entry_letter_dim_alpha);
         font_draw_text(r, letter, vec2(x, top), size, FONT_ALIGN_CENTER, c);
-        neon_line(r, vec2(x - 45.0f, under), vec2(x + 45.0f, under), on ? 4.0f : 2.0f, c);
+        neon_line(r, vec2(x - tune.name_entry_underline_half, under), vec2(x + tune.name_entry_underline_half, under), on ? tune.name_entry_underline_width_sel : tune.name_entry_underline_width, c);
         if (on) {
-            Color a = color_with_alpha(HINT_COLOR, 0.9f);
-            neon_line(r, vec2(x - 22.0f, top - 18.0f), vec2(x, top - 38.0f), 3.0f, a);
-            neon_line(r, vec2(x, top - 38.0f), vec2(x + 22.0f, top - 18.0f), 3.0f, a);
-            neon_line(r, vec2(x - 22.0f, under + 18.0f), vec2(x, under + 38.0f), 3.0f, a);
-            neon_line(r, vec2(x, under + 38.0f), vec2(x + 22.0f, under + 18.0f), 3.0f, a);
+            Color a = color_with_alpha(HINT_COLOR, tune.name_entry_arrow_alpha);
+            neon_line(r, vec2(x - tune.name_entry_arrow_half, top - tune.name_entry_arrow_gap), vec2(x, top - tune.name_entry_arrow_tip), tune.name_entry_arrow_width, a);
+            neon_line(r, vec2(x, top - tune.name_entry_arrow_tip), vec2(x + tune.name_entry_arrow_half, top - tune.name_entry_arrow_gap), tune.name_entry_arrow_width, a);
+            neon_line(r, vec2(x - tune.name_entry_arrow_half, under + tune.name_entry_arrow_gap), vec2(x, under + tune.name_entry_arrow_tip), tune.name_entry_arrow_width, a);
+            neon_line(r, vec2(x, under + tune.name_entry_arrow_tip), vec2(x + tune.name_entry_arrow_half, under + tune.name_entry_arrow_gap), tune.name_entry_arrow_width, a);
         }
     }
     bool ok_on = (n->cursor == CURSOR_OK);
-    float ok_x = cx + 2.0f * gap - 30.0f;
-    Color ok = ok_on ? color_scale(GOLD, 1.4f * pulse) : color_with_alpha(GOLD, 0.55f);
-    font_draw_text(r, "OK", vec2(ok_x, top + (size - 64.0f) * 0.5f), 64.0f, FONT_ALIGN_CENTER, ok);
-    if (ok_on) neon_line(r, vec2(ok_x - 50.0f, under), vec2(ok_x + 50.0f, under), 4.0f, ok);
+    float ok_x = cx + 2.0f * gap - tune.name_entry_ok_shift;
+    Color ok = ok_on ? color_scale(GOLD, tune.name_entry_ok_brightness * pulse) : color_with_alpha(GOLD, tune.name_entry_ok_dim_alpha);
+    font_draw_text(r, "OK", vec2(ok_x, top + (size - tune.name_entry_ok_size) * 0.5f), tune.name_entry_ok_size, FONT_ALIGN_CENTER, ok);
+    if (ok_on) neon_line(r, vec2(ok_x - tune.name_entry_ok_underline_half, under), vec2(ok_x + tune.name_entry_ok_underline_half, under), tune.name_entry_ok_underline_width, ok);
 
     font_draw_text(r, "TYPE OR UP / DOWN: LETTER   LEFT / RIGHT: MOVE   ENTER: NEXT / OK   BACKSPACE: BACK",
-                   vec2(cx, 1010.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+                   vec2(cx, tune.name_entry_hint_y), tune.name_entry_hint_size, FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
 const StateDef STATE_DEF_NAME_ENTRY = {

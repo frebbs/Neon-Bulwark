@@ -20,6 +20,7 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { ITEM_MODE, ITEM_DIFFICULTY, ITEM_SHIP, ITEM_START, ITEM_COUNT };
 
@@ -35,7 +36,7 @@ static void launch_enter(App *app)
 {
     /* Open on START: most of the time the last choices are what you want. */
     menu_init(&app->screens.launch.menu, ITEM_COUNT, ITEM_START);
-    app->screens.launch.menu.row_height = 84.0f;
+    app->screens.launch.menu.row_height = tune.launch_row_height;
     if (scores_set_today(&app->scores, app_today())) app_record_progress(app);   /* see title_enter */
 }
 
@@ -112,23 +113,23 @@ static void draw_ship_preview(App *app, ShipType ship, bool open)
 {
     Renderer *r = &app->renderer;
     const ShipDef *def = ship_def(ship);
-    const float x = 1500.0f, y = 440.0f;   /* level with the middle of the choices */
+    const float x = tune.launch_ship_x, y = tune.launch_ship_y;   /* level with the middle of the choices */
     if (open) {
-        player_draw_icon(r, &app->art, ship, vec2(x, y), 1.8f);   /* the sprite, or the vector hull */
+        player_draw_icon(r, &app->art, ship, vec2(x, y), tune.launch_ship_scale);   /* the sprite, or the vector hull */
     } else {
-        ship_draw_hull(r, ship, vec2(x, y), 1.8f, 0.3f);
+        ship_draw_hull(r, ship, vec2(x, y), tune.launch_ship_scale, tune.launch_locked_ship_alpha);
     }
-    font_draw_text(r, def->name, vec2(x, y + 100.0f), 40.0f, FONT_ALIGN_CENTER, open ? def->color : HINT_COLOR);
+    font_draw_text(r, def->name, vec2(x, y + tune.launch_ship_name_dy), tune.launch_ship_name_size, FONT_ALIGN_CENTER, open ? def->color : HINT_COLOR);
     if (!open) {
-        font_draw_text(r, "LOCKED", vec2(x, y - 150.0f), 28.0f, FONT_ALIGN_CENTER, HINT_COLOR);
-        font_draw_text(r, def->unlock_text, vec2(x, y + 152.0f), 20.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+        font_draw_text(r, "LOCKED", vec2(x, y - tune.launch_locked_dy), tune.launch_locked_size, FONT_ALIGN_CENTER, HINT_COLOR);
+        font_draw_text(r, def->unlock_text, vec2(x, y + tune.launch_ship_about_dy), tune.launch_ship_about_size, FONT_ALIGN_CENTER, SUB_COLOR);
         return;
     }
-    font_draw_text(r, def->about, vec2(x, y + 152.0f), 20.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, def->about, vec2(x, y + tune.launch_ship_about_dy), tune.launch_ship_about_size, FONT_ALIGN_CENTER, SUB_COLOR);
     char line[48];
     snprintf(line, sizeof line, "SPEED %d%%   GUN %d%%", (int)(def->speed * 100.0f + 0.5f),
              (int)(100.0f / def->cooldown + 0.5f));
-    font_draw_text(r, line, vec2(x, y + 190.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+    font_draw_text(r, line, vec2(x, y + tune.launch_ship_stats_dy), tune.launch_ship_stats_size, FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
 static void launch_draw(App *app, float alpha)
@@ -137,9 +138,9 @@ static void launch_draw(App *app, float alpha)
     const float cx = (float)GAME_WIDTH * 0.5f;
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
 
-    font_draw_text(r, "LAUNCH", vec2(cx, 90.0f), 80.0f, FONT_ALIGN_CENTER, color_scale(HEAD_COLOR, 1.2f));
-    float w = font_text_width("LAUNCH", 80.0f) * 0.5f;
-    neon_line(r, vec2(cx - w, 196.0f), vec2(cx + w, 196.0f), 3.0f, HEAD_COLOR);
+    font_draw_text(r, "LAUNCH", vec2(cx, tune.launch_heading_y), tune.launch_heading_size, FONT_ALIGN_CENTER, color_scale(HEAD_COLOR, tune.launch_heading_brightness));
+    float w = font_text_width("LAUNCH", tune.launch_heading_size) * 0.5f;
+    neon_line(r, vec2(cx - w, tune.launch_heading_line_y), vec2(cx + w, tune.launch_heading_line_y), tune.launch_heading_line_width, HEAD_COLOR);
 
     const Difficulty d = (Difficulty)app->save.settings.difficulty;
     const GameMode mode = (GameMode)app->save.settings.mode;
@@ -157,12 +158,12 @@ static void launch_draw(App *app, float alpha)
     };
     /* The menu is drawn centred on the screen; moving it left of centre
      * (renderer offset) leaves the right third for the ship. */
-    renderer_set_offset(r, vec2(-330.0f, 0.0f));
-    menu_draw(&app->screens.launch.menu, r, items, 330.0f, 760.0f, app->ui_time);
+    renderer_set_offset(r, vec2(tune.launch_menu_shift, 0.0f));
+    menu_draw(&app->screens.launch.menu, r, items, tune.launch_menu_y, tune.launch_menu_width, app->ui_time);
     renderer_set_offset(r, vec2(0.0f, 0.0f));
 
     /* A thin divider between the choices and the ship. */
-    neon_line(r, vec2(1170.0f, 290.0f), vec2(1170.0f, 660.0f), 2.0f, color_with_alpha(SUB_COLOR, 0.35f));
+    neon_line(r, vec2(tune.launch_divider_x, tune.launch_divider_top), vec2(tune.launch_divider_x, tune.launch_divider_bottom), tune.launch_divider_width, color_with_alpha(SUB_COLOR, tune.launch_divider_alpha));
     draw_ship_preview(app, ship, app_ship_unlocked(app, ship));
 
     /* The best of this mode and difficulty (Daily: today's), and whose. */
@@ -170,18 +171,18 @@ static void launch_draw(App *app, float alpha)
     char hi_text[80];
     snprintf(hi_text, sizeof hi_text, "%s  %s %07d", mode == MODE_DAILY ? "BEST TODAY" : "HI SCORE",
              t->count > 0 ? t->entries[0].initials : "...", t->count > 0 ? t->entries[0].score : 0);
-    font_draw_text(r, hi_text, vec2(cx, 820.0f), 34.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, hi_text, vec2(cx, tune.launch_hiscore_y), tune.launch_hiscore_size, FONT_ALIGN_CENTER, SUB_COLOR);
     const char *about[MODE_COUNT] = {
         [MODE_CLASSIC] = "THE HAND-MADE WAVES, THE SAME EVERY GAME",
         [MODE_ENDLESS] = "NEW WAVES EVERY GAME, AS FAR AS YOU CAN GO",
         [MODE_DAILY]   = "ONE RUN A DAY: THE SAME WAVES FOR EVERYONE",
     };
-    font_draw_text(r, about[mode], vec2(cx, 880.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+    font_draw_text(r, about[mode], vec2(cx, tune.launch_mode_about_y), tune.launch_mode_about_size, FONT_ALIGN_CENTER, HINT_COLOR);
 
-    font_draw_text(r, "UP / DOWN: CHOOSE   LEFT / RIGHT: CHANGE   ENTER: START   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
+    font_draw_text(r, "UP / DOWN: CHOOSE   LEFT / RIGHT: CHANGE   ENTER: START   ESC: BACK", vec2(cx, tune.launch_hint_y), tune.launch_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
     if (app->dev_unlock_all) {
-        font_draw_text(r, "DEV: ALL SHIPS UNLOCKED", vec2(cx, 1048.0f), 18.0f, FONT_ALIGN_CENTER, (Color){ 1.0f, 0.45f, 0.15f, 1.0f });
+        font_draw_text(r, "DEV: ALL SHIPS UNLOCKED", vec2(cx, tune.launch_dev_note_y), tune.launch_dev_note_size, FONT_ALIGN_CENTER, (Color){ 1.0f, 0.45f, 0.15f, 1.0f });
     }
 }
 

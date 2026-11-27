@@ -18,9 +18,8 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"   /* color_with_alpha */
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
-#define DEMO_SECONDS     60.0f   /* longest a demo runs before going back to the title */
-#define DEMO_GAME_OVER   3.0f    /* seconds of "GAME OVER" shown before leaving */
 
 static const Color DEMO_COLOR = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color HINT_COLOR = { 0.3f, 0.85f, 1.0f, 0.85f };
@@ -43,8 +42,8 @@ static void demo_update(App *app, float dt)
 {
     World *w = &app->world;
     app->screens.demo.time += dt;
-    bool over = w->phase == PHASE_GAME_OVER && w->phase_time > DEMO_GAME_OVER;
-    if (player_woke_up(app) || over || app->screens.demo.time > DEMO_SECONDS) {
+    bool over = w->phase == PHASE_GAME_OVER && w->phase_time > tune.demo_game_over;
+    if (player_woke_up(app) || over || app->screens.demo.time > tune.demo_seconds) {
         state_reset(app, STATE_TITLE);
         return;
     }
@@ -70,14 +69,14 @@ static void demo_draw(App *app, float alpha)
      * wave banner and game-over text; just above the walls the boss's shot
      * spiral and the bonus flights; game review G-01.) The hint pulses
      * gently: no hard blink, so it's fine with reduce flashing too. */
-    const float cx = (float)GAME_WIDTH * 0.5f, mid = HUD_BOTTOM_MID;   /* the strip's middle */
-    const float demo_size = 30.0f, hint_size = 22.0f, gap = 40.0f;
+    const float cx = (float)GAME_WIDTH * 0.5f, mid = tune.hud_bottom_mid;   /* the strip's middle */
+    const float demo_size = tune.demo_label_size, hint_size = tune.demo_hint_size, gap = tune.demo_gap;
     float demo_w = font_text_width("DEMO", demo_size), hint_w = font_text_width("PRESS ANY KEY", hint_size);
     float left = cx - (demo_w + gap + hint_w) * 0.5f;   /* both words centred as one line */
     /* font_draw_text places text by its TOP edge: half the size above the middle. */
     font_draw_text(r, "DEMO", vec2(left, mid - demo_size * 0.5f), demo_size, FONT_ALIGN_LEFT,
-                   color_with_alpha(DEMO_COLOR, 0.9f));
-    float pulse = 0.55f + 0.45f * SDL_sinf(app->ui_time * 3.0f);
+                   color_with_alpha(DEMO_COLOR, tune.demo_label_alpha));
+    float pulse = tune.demo_hint_pulse_base + tune.demo_hint_pulse_amp * SDL_sinf(app->ui_time * tune.demo_hint_pulse_speed);
     font_draw_text(r, "PRESS ANY KEY", vec2(left + demo_w + gap, mid - hint_size * 0.5f), hint_size, FONT_ALIGN_LEFT,
                    color_with_alpha(HINT_COLOR, HINT_COLOR.a * pulse));
 }

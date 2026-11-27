@@ -10,6 +10,7 @@
 #include "core/app.h"
 #include "core/config.h"
 #include "render/font.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum {
     ITEM_GRAPHICS, ITEM_BACKGROUND, ITEM_BLOOM, ITEM_CRT,
@@ -22,7 +23,7 @@ static const Color HINT_COLOR = { 0.3f, 0.6f, 0.8f, 0.7f };
 static void settings_enter(App *app)
 {
     menu_init(&app->screens.settings.menu, ITEM_COUNT, 0);
-    app->screens.settings.menu.row_height = 64.0f;   /* 11 rows: a little tighter than the standard 74 */
+    app->screens.settings.menu.row_height = tune.settings_row_height;   /* 11 rows: a little tighter than the standard 74 */
 }
 
 /* Adds 'delta' to a stepped value and keeps it in 0..max. */
@@ -119,7 +120,7 @@ static void settings_draw(App *app, float alpha)
      * title or game would shine through any dimming. */
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
 
-    font_draw_text(r, "SETTINGS", vec2(cx, 130.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "SETTINGS", vec2(cx, tune.settings_heading_y), tune.settings_heading_size, FONT_ALIGN_CENTER, HEADING);
     const MenuItemView items[ITEM_COUNT] = {
         [ITEM_GRAPHICS]      = { "GRAPHICS",      s->sprites ? "SPRITES" : "VECTOR", 0, 0 },
         [ITEM_BACKGROUND]    = { "BACKGROUND",    on_off(s->background), 0, 0 },
@@ -135,9 +136,9 @@ static void settings_draw(App *app, float alpha)
     };
     /* 11 rows of 64 units (M11 added RENDER): from 250 the last row ends
      * near 924, clear of the hint line at 1010. */
-    menu_draw(&app->screens.settings.menu, r, items, 250.0f, 900.0f, app->ui_time);
+    menu_draw(&app->screens.settings.menu, r, items, tune.settings_menu_y, tune.settings_menu_width, app->ui_time);
 
-    font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
+    font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, tune.settings_hint_y), tune.settings_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 

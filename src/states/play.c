@@ -59,7 +59,7 @@ static void play_update(App *app, float dt)
 
     if (app->world.phase != PHASE_GAME_OVER) {
         app->screens.play.score_checked = false;   /* a new game (also FIRE's "play again" inside the World) */
-    } else if (!app->screens.play.score_checked && (app->world.phase_time >= GAME_OVER_SCORE_DELAY || menu)) {
+    } else if (!app->screens.play.score_checked && (app->world.phase_time >= tune.game_over_score_delay || menu)) {
         /* M14 review: Esc/Back in that first second used to skip this check
          * and go straight to the title, losing a top-10 score. Now the
          * check comes first; a press that leads to name entry is used up. */

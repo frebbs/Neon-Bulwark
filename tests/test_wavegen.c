@@ -15,6 +15,7 @@
 #include "game/wave.h"
 #include "game/wavegen.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 
 
@@ -583,14 +584,14 @@ static void test_generator_events(void)
                 continue;
             }
             CHECK(def.event >= WEVENT_NONE && def.event < WEVENT_COUNT);
-            if (wave < WAVEGEN_EVENT_FROM) CHECK(def.event == WEVENT_NONE);
-            if (wave < WAVEGEN_EVENT_FROM) continue;
+            if (wave < tune.wavegen_event_from) CHECK(def.event == WEVENT_NONE);
+            if (wave < tune.wavegen_event_from) continue;
             formation++;
             if (def.event != WEVENT_NONE) with++;
             seen[def.event] = true;
         }
     }
-    printf("  wave events: %d of %d generated formation waves from wave %d\n", with, formation, WAVEGEN_EVENT_FROM);
+    printf("  wave events: %d of %d generated formation waves from wave %d\n", with, formation, tune.wavegen_event_from);
     CHECK(with > formation / 5 && with < formation * 3 / 5);
     for (int t = WEVENT_METEORS; t < WEVENT_COUNT; t++) CHECK(seen[t]);
 }
@@ -620,10 +621,10 @@ static void test_wall_layouts_and_shift(void)
                 continue;
             }
             const bool shift = (def.modifiers & WAVE_MOD_SHIFT) != 0;
-            if (wave < WAVEGEN_SHIFT_FROM) CHECK(!shift);
-            if (wave >= WAVEGEN_SHIFT_ALWAYS) CHECK(shift);
+            if (wave < tune.wavegen_shift_from) CHECK(!shift);
+            if (wave >= tune.wavegen_shift_always) CHECK(shift);
             if (shift) CHECK(!(def.modifiers & WAVE_MOD_NO_COVER));
-            if (shift && wave < WAVEGEN_SHIFT_ALWAYS) shifted_early++;
+            if (shift && wave < tune.wavegen_shift_always) shifted_early++;
         }
         /* The same seed always gives the same layouts (the Daily is fair). */
         CHECK(wavegen_wall_layout(s, 37) == wavegen_wall_layout(s, 37));

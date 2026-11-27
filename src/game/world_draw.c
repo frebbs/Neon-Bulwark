@@ -13,9 +13,8 @@
 #include "core/config.h"
 #include "game/hud.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
-#define SHAKE_MAX_OFFSET    18.0f    /* logical units, at full trauma */
-#define NEBULA_BRIGHTNESS   0.65f    /* the nebula image is multiplied by this */
 
 /* Shots are HDR (above 1.0): the brightest things on screen. */
 static const Color PLAYER_SHOT  = { 1.2f, 2.4f, 2.2f, 1.0f };
@@ -31,7 +30,7 @@ static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
  * means drawing never changes any game state. */
 static Vec2 shake_offset(const World *w, float alpha)
 {
-    float amount = w->trauma * w->trauma * SHAKE_MAX_OFFSET * w->shake_strength;
+    float amount = w->trauma * w->trauma * tune.shake_max_offset * w->shake_strength;
     if (amount <= 0.0f) {
         return vec2(0.0f, 0.0f);
     }
@@ -41,7 +40,6 @@ static Vec2 shake_offset(const World *w, float alpha)
     return vec2(x * amount / 1.5f, y * amount / 1.5f);
 }
 
-#define BG_FADE_TIME 1.5f   /* seconds a new wave's background takes to fade in (the intro is 1.8 s) */
 
 /* One full-screen background image at 'alpha' (1 = opaque). The textures are
  * premultiplied and the shader multiplies the tint by its alpha, so drawing
@@ -52,7 +50,7 @@ static void draw_background(Renderer *r, const Art *art, ArtId id, float alpha, 
     const Texture *tex = art_get(art, id);
     alpha *= art_fade_in(art, id);   /* M12: a background that just streamed in fades in */
     if (tex == NULL || alpha <= 0.0f) return;
-    const Color dim = { NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, NEBULA_BRIGHTNESS, alpha };
+    const Color dim = { tune.space_nebula_brightness, tune.space_nebula_brightness, tune.space_nebula_brightness, alpha };
     /* M12: the nebula is alive: it drifts on a slow loop (two sine waves at
      * unrelated periods, about 7 and 9 minutes) and breathes a little in
      * size. It's drawn 6 % oversize so its edges never come into view. */
@@ -84,7 +82,7 @@ static void draw_space(Renderer *r, const Art *art, const World *w, const SpaceV
     ArtId now = art_background(wave);
     float fade = 1.0f;
     if (w != NULL && w->phase == PHASE_WAVE_INTRO && wave > 1) {
-        fade = clampf(w->phase_time / BG_FADE_TIME, 0.0f, 1.0f);
+        fade = clampf(w->phase_time / tune.space_bg_fade_time, 0.0f, 1.0f);
         fade = fade * fade * (3.0f - 2.0f * fade);   /* "smoothstep": eases in and out */
     }
     if (fade < 1.0f) {

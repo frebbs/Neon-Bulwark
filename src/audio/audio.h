@@ -127,5 +127,3 @@ void audio_set_music_intensity(Audio *a, float target);
 
 /* Seconds for a full glide from calm to full (rising) and back (falling):
  * danger arrives quickly, calm returns slowly. */
-#define AUDIO_INTENSITY_RISE 1.5f
-#define AUDIO_INTENSITY_FALL 4.0f

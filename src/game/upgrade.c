@@ -3,23 +3,36 @@
  * ============================================================================= */
 
 #include "game/upgrade.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers */
 
-static const UpgradeInfo UPGRADE_INFO[UPGRADE_COUNT] = {
-    [UPG_SPEED]        = { "FASTER SHIP",    "SHIP SPEED",        "+10% PER RANK",      "SPD",  3, { 0.3f, 0.95f, 1.0f, 1.0f } },
-    [UPG_COOLDOWN]     = { "QUICKER SHOTS",  "TIME BETWEEN SHOTS", "-10% PER RANK",     "ROF",  3, { 1.0f, 0.85f, 0.15f, 1.0f } },
-    [UPG_EXTRA_SHOT]   = { "ONE MORE SHOT",  "BASIC GUN: +1 SHOT", "ON SCREEN PER RANK", "+1",  2, { 0.3f, 1.0f, 0.35f, 1.0f } },
-    [UPG_DURATION]     = { "LONGER POWER",   "WEAPONS DRONES AND", "SLOW-MO LAST +25%",  "DUR",  3, { 0.7f, 0.4f, 1.0f, 1.0f } },
-    [UPG_MAGNET]       = { "MAGNET",         "CAPSULES AND MEDALS", "DRIFT TO YOU",      "MAG",  3, { 1.0f, 0.3f, 0.95f, 1.0f } },
-    [UPG_WALLS]        = { "TOUGHER WALLS",  "WALL SEGMENTS TAKE", "+1 HIT PER RANK",    "WAL",  2, { 0.3f, 1.0f, 0.6f, 1.0f } },
-    [UPG_STORAGE]      = { "BIGGER STORAGE", "A 4TH SLOT FOR",     "SPECIALS",           "SLOT", 1, { 0.9f, 0.95f, 0.9f, 1.0f } },
-    [UPG_LUCKY]        = { "LUCKY",          "CAPSULES DROP",      "+25% MORE OFTEN",    "LUCK", 3, { 0.3f, 0.9f, 0.5f, 1.0f } },
-    [UPG_SHIELD_START] = { "START SHIELDED", "A FREE SHIELD AT",   "EVERY WAVE START",   "SHLD", 1, { 0.35f, 0.55f, 1.0f, 1.0f } },
-    [UPG_MEDALS]       = { "MEDAL VALUE",    "MEDALS ARE WORTH",   "+50% PER RANK",      "MDL",  2, { 1.0f, 0.85f, 0.35f, 1.0f } },
+static UpgradeInfo UPGRADE_INFO[UPGRADE_COUNT] = {
+    [UPG_SPEED] = { .name = "FASTER SHIP", .line1 = "SHIP SPEED", .line2 = "+10% PER RANK", .tag = "SPD", .color = { 0.3f, 0.95f, 1.0f, 1.0f } },
+    [UPG_COOLDOWN] = { .name = "QUICKER SHOTS", .line1 = "TIME BETWEEN SHOTS", .line2 = "-10% PER RANK", .tag = "ROF", .color = { 1.0f, 0.85f, 0.15f, 1.0f } },
+    [UPG_EXTRA_SHOT] = { .name = "ONE MORE SHOT", .line1 = "BASIC GUN: +1 SHOT", .line2 = "ON SCREEN PER RANK", .tag = "+1", .color = { 0.3f, 1.0f, 0.35f, 1.0f } },
+    [UPG_DURATION] = { .name = "LONGER POWER", .line1 = "WEAPONS DRONES AND", .line2 = "SLOW-MO LAST +25%", .tag = "DUR", .color = { 0.7f, 0.4f, 1.0f, 1.0f } },
+    [UPG_MAGNET] = { .name = "MAGNET", .line1 = "CAPSULES AND MEDALS", .line2 = "DRIFT TO YOU", .tag = "MAG", .color = { 1.0f, 0.3f, 0.95f, 1.0f } },
+    [UPG_WALLS] = { .name = "TOUGHER WALLS", .line1 = "WALL SEGMENTS TAKE", .line2 = "+1 HIT PER RANK", .tag = "WAL", .color = { 0.3f, 1.0f, 0.6f, 1.0f } },
+    [UPG_STORAGE] = { .name = "BIGGER STORAGE", .line1 = "A 4TH SLOT FOR", .line2 = "SPECIALS", .tag = "SLOT", .color = { 0.9f, 0.95f, 0.9f, 1.0f } },
+    [UPG_LUCKY] = { .name = "LUCKY", .line1 = "CAPSULES DROP", .line2 = "+25% MORE OFTEN", .tag = "LUCK", .color = { 0.3f, 0.9f, 0.5f, 1.0f } },
+    [UPG_SHIELD_START] = { .name = "START SHIELDED", .line1 = "A FREE SHIELD AT", .line2 = "EVERY WAVE START", .tag = "SHLD", .color = { 0.35f, 0.55f, 1.0f, 1.0f } },
+    [UPG_MEDALS] = { .name = "MEDAL VALUE", .line1 = "MEDALS ARE WORTH", .line2 = "+50% PER RANK", .tag = "MDL", .color = { 1.0f, 0.85f, 0.35f, 1.0f } },
 };
+
+/* M16: a row of UPGRADE_INFO with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const UpgradeInfo *UPGRADE_INFO_row(int i)
+{
+    UpgradeInfo *p = &UPGRADE_INFO[i];
+    const int k = i;   /* its column in the tuning file */
+    p->max_rank = tune.upgrade_max_rank[k];
+    return p;
+}
+
 
 const UpgradeInfo *upgrade_info(UpgradeId id)
 {
-    return &UPGRADE_INFO[(id >= 0 && id < UPGRADE_COUNT) ? id : 0];
+    return UPGRADE_INFO_row((id >= 0 && id < UPGRADE_COUNT) ? id : 0);
 }
 
 int upgrade_rank(const Upgrades *u, UpgradeId id)

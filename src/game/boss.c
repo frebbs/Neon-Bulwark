@@ -19,7 +19,9 @@
  * 1. Data
  * --------------------------------------------------------------------------- */
 
-/* One row per BossType. The positions were measured on each hull sprite
+/* One row per BossType. (M16: these sizes and offsets are fitted to the
+ * sprites, like the vector shapes, so they stay here; how a boss PLAYS is in
+ * data/tuning.cfg: patrol speed, variants, attack timings.) The positions were measured on each hull sprite
  * (tools: flood-fill centroids of the holes in the image; see
  * assets/SOURCES.md), so the code-drawn core and parts sit in the sprite's
  * sockets. The core's HIT box reaches down towards the hull's bottom edge:
@@ -86,22 +88,35 @@ static const BossTypeInfo TYPES[BOSS_TYPE_COUNT] = {
         .hull_color = { 1.0f, 0.8f, 0.2f, 1.0f }, .part_color = { 0.3f, 1.0f, 0.9f, 1.0f },
     },
 };
-/* How fast each type patrols, x PATROL_SPEED (a fortress is slow). */
-static const float PATROL_SCALE[BOSS_TYPE_COUNT] = {
-    [BOSS_WARDEN] = 1.0f, [BOSS_HIVE] = 0.8f, [BOSS_PRISM] = 1.2f,
-    [BOSS_HELIX] = 0.7f, [BOSS_STINGER] = 1.3f, [BOSS_BASTION] = 0.5f,
-};
 /* One row per BossVariant. Designated initialisers ([BOSS_VARIANT_...] =)
  * keep each row next to its name, so the table can't get out of step with
  * the enum. */
-static const BossVariantInfo VARIANTS[BOSS_VARIANT_COUNT] = {
-    /*                         name        core  solo  parts attack extra split special cd  */
-    [BOSS_VARIANT_STANDARD]  = { "",          1.0f,  1.0f, 1.0f, 1.0f,  0, 0.0f, 3, 1.0f },
-    [BOSS_VARIANT_FORTIFIED] = { "FORTIFIED", 0.85f, 1.3f, 2.0f, 1.0f,  0, 0.0f, 3, 1.0f },
-    [BOSS_VARIANT_BROOD]     = { "BROOD",     0.9f,  0.9f, 1.0f, 1.1f,  0, 4.5f, 3, 1.0f },
-    [BOSS_VARIANT_LANCER]    = { "LANCER",    1.0f,  1.0f, 1.0f, 1.15f, 0, 0.0f, 2, 0.75f },
-    [BOSS_VARIANT_GUNSHIP]   = { "GUNSHIP",   0.85f, 0.85f, 1.0f, 0.8f, 2, 0.0f, 3, 1.0f },
+static BossVariantInfo VARIANTS[BOSS_VARIANT_COUNT] = {
+    [BOSS_VARIANT_STANDARD] = { .name = "",},
+    [BOSS_VARIANT_FORTIFIED] = { .name = "FORTIFIED",},
+    [BOSS_VARIANT_BROOD] = { .name = "BROOD",},
+    [BOSS_VARIANT_LANCER] = { .name = "LANCER",},
+    [BOSS_VARIANT_GUNSHIP] = { .name = "GUNSHIP",},
 };
+
+/* M16: a row of VARIANTS with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const BossVariantInfo *VARIANTS_row(int i)
+{
+    BossVariantInfo *p = &VARIANTS[i];
+    const int k = i;   /* its column in the tuning file */
+    p->core_hp_scale = tune.boss_variant_core_hp_scale[k];
+    p->core_hp_scale_solo = tune.boss_variant_core_hp_scale_solo[k];
+    p->part_hp_scale = tune.boss_variant_part_hp_scale[k];
+    p->attack_scale = tune.boss_variant_attack_scale[k];
+    p->extra_shots = tune.boss_variant_extra_shots[k];
+    p->splitling_interval = tune.boss_variant_splitling_interval[k];
+    p->special_phase = tune.boss_variant_special_phase[k];
+    p->special_cooldown = tune.boss_variant_special_cooldown[k];
+    return p;
+}
+
 
 /* Every size and offset of 'in' multiplied by its scale (hover height and
  * colours stay as they are). */
@@ -167,7 +182,7 @@ BossType boss_type_from_key(const char *key)
 const BossVariantInfo *boss_variant_info(BossVariant v)
 {
     if (v < 0 || v >= BOSS_VARIANT_COUNT) v = BOSS_VARIANT_STANDARD;
-    return &VARIANTS[v];
+    return VARIANTS_row(v);
 }
 
 /* Which of the Bastion's 12 shield segments are solid: three gaps, spread
@@ -234,7 +249,7 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
     b->alt_timer      = tune.boss_first_alt_delay;
     b->spawn_timer    = tune.boss_first_splitling_delay;
     b->bomb_timer     = tune.boss_first_bomb_delay;
-    b->laser_cooldown = 2.0f;
+    b->laser_cooldown = tune.boss_special_spawn_delay;
 }
 
 /* How close the hull's centre may come to a screen edge: SIDE_MARGIN, or
@@ -317,7 +332,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
     /* Movement: beams hold it still (the Warden's tracking moves it itself). */
     bool held = update_beams(b, dt, player, out);
     if (!held) {
-        float speed = tune.boss_patrol_speed * PATROL_SCALE[b->type] * (1.0f + tune.boss_patrol_phase_boost * (float)(b->phase - 1));
+        float speed = tune.boss_patrol_speed * tune.boss_patrol_scale[b->type] * (1.0f + tune.boss_patrol_phase_boost * (float)(b->phase - 1));
         float margin = side_margin(b);
         b->pos.x += b->dir * speed * dt;
         if (b->pos.x > (float)GAME_WIDTH - margin) { b->pos.x = (float)GAME_WIDTH - margin; b->dir = -1.0f; }
@@ -328,7 +343,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
 
     /* The Bastion's shield turns, faster with its special. */
     if (b->type == BOSS_BASTION) {
-        float spin = boss_special_ready(b) ? tune.boss_bastion_spin_special : (b->phase >= 2 ? tune.boss_bastion_spin_phase2 : 0.8f);
+        float spin = boss_special_ready(b) ? tune.boss_bastion_spin_special : (b->phase >= 2 ? tune.boss_bastion_spin_phase2 : tune.boss_bastion_spin_phase1);
         b->shield_angle += spin * dt;
     }
 

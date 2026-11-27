@@ -3,8 +3,9 @@
  *
  * A DifficultyProfile is a bundle of multipliers and numbers. The game rules
  * read them wherever difficulty matters, instead of scattering
- * "if (difficulty == HARD)" checks through the code. Adding a level, or
- * retuning one, means editing the table in difficulty.c, nothing else.
+ * "if (difficulty == HARD)" checks through the code. The numbers are in
+ * data/tuning.cfg (M16): one line per field, one column per level
+ * (difficulty_lives = 5 3 3 2); difficulty.c keeps the names.
  * ============================================================================= */
 #pragma once
 

@@ -16,6 +16,7 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { ITEM_PLAY, ITEM_SCORES, ITEM_HELP, ITEM_ACHIEVEMENTS, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
 
@@ -24,7 +25,6 @@ static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
 static const Color HINT_COLOR  = { 0.3f, 0.6f, 0.8f, 0.7f };
 
 /* Attract mode (M10): seconds of no input on the title before the demo. */
-#define TITLE_IDLE_SECONDS 25.0f
 
 /* When the title first appeared (seconds of UI time): the logo's glow-up
  * counts from here. 'static' at file level: one variable that lives for the
@@ -39,7 +39,7 @@ static void title_enter(App *app)
     app->screens.title.idle = 0.0f;
     /* Keep the previous selection (a Menu starts zeroed = START). */
     menu_init(&app->screens.title.menu, ITEM_COUNT, SDL_min(app->screens.title.menu.selected, ITEM_COUNT - 1));
-    app->screens.title.menu.row_height = 66.0f;   /* M13: six rows (M12 had five at 78) */
+    app->screens.title.menu.row_height = tune.title_row_height;   /* M13: six rows (M12 had five at 78) */
     /* A new day since the last look: today's Daily table starts empty (M14
      * review: after midnight the menus still showed yesterday's best). */
     if (scores_set_today(&app->scores, app_today())) app_record_progress(app);
@@ -59,7 +59,7 @@ static void title_update(App *app, float dt)
     } else {
         app->screens.title.idle += dt;
     }
-    if (app->screens.title.idle >= TITLE_IDLE_SECONDS) {
+    if (app->screens.title.idle >= tune.title_idle_seconds) {
         app_start_demo(app);
         state_reset(app, STATE_DEMO);
         return;
@@ -133,25 +133,25 @@ static void title_draw(App *app, float alpha)
      * then glows with a slow pulse, and every 8 s a soft light sweeps
      * across it. */
     float on = app->ui_time - title_shown_at;
-    float pulse = 1.15f + 0.15f * SDL_sinf(app->ui_time * 1.4f);
+    float pulse = tune.title_pulse_base + tune.title_pulse_amp * SDL_sinf(app->ui_time * tune.title_pulse_speed);
     float lit = pulse;
-    if (on < 1.3f) {
-        float k = on / 1.3f;
+    if (on < tune.title_glow_in_time) {
+        float k = on / tune.title_glow_in_time;
         k = k * k * (3.0f - 2.0f * k);   /* "smoothstep": eases in and out, no sudden change */
         lit = pulse * k;
     }
-    font_draw_text(r, "NEON BULWARK", vec2(cx, 115.0f), 130.0f, FONT_ALIGN_CENTER,
+    font_draw_text(r, "NEON BULWARK", vec2(cx, tune.title_logo_y), tune.title_logo_size, FONT_ALIGN_CENTER,
                    color_scale(TITLE_COLOR, lit));
-    float w = font_text_width("NEON BULWARK", 130.0f) * 0.5f;
-    neon_line(r, vec2(cx - w, 285.0f), vec2(cx + w, 285.0f), 3.0f, color_scale(TITLE_COLOR, lit / 1.3f));
+    float w = font_text_width("NEON BULWARK", tune.title_logo_size) * 0.5f;
+    neon_line(r, vec2(cx - w, tune.title_logo_line_y), vec2(cx + w, tune.title_logo_line_y), tune.title_logo_line_width, color_scale(TITLE_COLOR, lit / tune.title_logo_line_dim));
     const Texture *dot = art_dot(&app->art);
-    float sweep = SDL_fmodf(app->ui_time, 8.0f);
-    if (dot != NULL && on > 1.3f && sweep < 1.0f) {
-        float x = cx - w - 100.0f + (2.0f * w + 200.0f) * sweep;
-        renderer_sprite(r, dot, vec2(x, 195.0f), 90.0f, 300.0f, 0.25f, (Color){ 1.0f, 0.9f, 1.0f, 0.22f * SDL_sinf(sweep * SDL_PI_F) });
+    float sweep = SDL_fmodf(app->ui_time, tune.title_sweep_period);
+    if (dot != NULL && on > tune.title_glow_in_time && sweep < 1.0f) {
+        float x = cx - w - tune.title_sweep_margin + (2.0f * w + 2.0f * tune.title_sweep_margin) * sweep;
+        renderer_sprite(r, dot, vec2(x, tune.title_sweep_y), tune.title_sweep_width, tune.title_sweep_height, tune.title_sweep_angle, (Color){ 1.0f, 0.9f, 1.0f, 0.22f * SDL_sinf(sweep * SDL_PI_F) });
     }
 
-    font_draw_text(r, "HOLD THE LINE", vec2(cx, 308.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, "HOLD THE LINE", vec2(cx, tune.title_subtitle_y), tune.title_subtitle_size, FONT_ALIGN_CENTER, SUB_COLOR);
 
     char ach_text[24];
     snprintf(ach_text, sizeof ach_text, "%d/%d", achievements_unlocked_count(&app->achievements),
@@ -166,7 +166,7 @@ static void title_draw(App *app, float alpha)
         [ITEM_SETTINGS]     = { .label = "SETTINGS" },
         [ITEM_QUIT]         = { .label = "QUIT" },
     };
-    menu_draw(&app->screens.title.menu, r, items, 470.0f, 620.0f, app->ui_time);
+    menu_draw(&app->screens.title.menu, r, items, tune.title_menu_y, tune.title_menu_width, app->ui_time);
 
     /* The best score for the last mode and difficulty played, and whose. */
     const Difficulty d = (Difficulty)app->save.settings.difficulty;
@@ -175,9 +175,9 @@ static void title_draw(App *app, float alpha)
     char hi_text[80];
     snprintf(hi_text, sizeof hi_text, "HI SCORE %s %s  %s %07d", game_mode_name(mode), difficulty_profile(d)->name,
              t->count > 0 ? t->entries[0].initials : "...", t->count > 0 ? t->entries[0].score : 0);
-    font_draw_text(r, hi_text, vec2(cx, 930.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, hi_text, vec2(cx, tune.title_hiscore_y), tune.title_hiscore_size, FONT_ALIGN_CENTER, SUB_COLOR);
 
-    font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
+    font_draw_text(r, "ARROWS: CHOOSE   SPACE / ENTER: OK   ESC: BACK", vec2(cx, tune.title_hint_y), tune.title_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 

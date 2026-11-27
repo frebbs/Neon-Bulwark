@@ -73,8 +73,6 @@ enum {
     WAVE_MOD_SHIFT      = 1u << 5,   /* SHIFTING COVER (walls stage 2): the walls slide side to side */
     WAVE_MOD_COUNT      = 6,         /* how many there are (not a flag) */
 };
-#define WAVE_MOD_BONUS 0.5f          /* +50% wave-clear bonus per modifier */
-#define WAVE_SPREAD_MAX 1.35f        /* the widest spacing a wave may ask for */
 
 /* Name of modifier number 'index' (0 .. WAVE_MOD_COUNT-1), e.g. "FAST MARCH",
  * and its short name in data files, e.g. "fast". */

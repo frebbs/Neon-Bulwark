@@ -64,7 +64,7 @@ void world_update_enemy_fire(World *w, float dt)
     }
     Vec2  from  = formation_enemy_pos(&w->formation, shooter);
     float speed = enemy_shot_speed(d, pressure);
-    Vec2 muzzle = vec2(from.x, from.y + 24.0f);
+    Vec2 muzzle = vec2(from.x, from.y + tune.enemy_muzzle_y);
 
     /* Up to 3 shots. Normal enemies fire one straight down; a Gunner fires
      * either one AIMED shot (at the player) or a 3-shot spread, at random. */
@@ -81,9 +81,9 @@ void world_update_enemy_fire(World *w, float dt)
                 vels[0] = vec2_scale(to, speed * tune.gunner_aimed_speed / len);
             }
         } else {
-            vels[0] = vec2(-tune.gunner_spread_side * speed, speed * 0.96f);
+            vels[0] = vec2(-tune.gunner_spread_side * speed, speed * tune.gunner_spread_down);
             vels[1] = vec2(0.0f, speed);
-            vels[2] = vec2(tune.gunner_spread_side * speed, speed * 0.96f);
+            vels[2] = vec2(tune.gunner_spread_side * speed, speed * tune.gunner_spread_down);
             count   = 3;
         }
     }
@@ -93,7 +93,7 @@ void world_update_enemy_fire(World *w, float dt)
         fired |= (bullet_spawn(&w->enemy_bullets, muzzle, vels[i]) != NULL);
     }
     if (fired) {
-        particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);   /* small downward puff */
+        particles_sparks(&w->particles, muzzle, SPARK_ORANGE, tune.fx_sparks_enemy_fire, 1.0f);   /* small downward puff */
         world_emit(w, EVT_ENEMY_FIRED, shooter->type, muzzle.x);
     }
 }
@@ -141,7 +141,7 @@ void world_update_diver_bombs(World *w, float dt)
 
         /* The bomb starts with part of the Diver's speed, then gravity takes over. */
         Vec2 vel = vec2(e->vel.x * tune.diver_bomb_inherit, SDL_max(e->vel.y * tune.diver_bomb_inherit, tune.diver_bomb_min_fall));
-        Vec2 pos = vec2(e->pos.x, e->pos.y + 24.0f);
+        Vec2 pos = vec2(e->pos.x, e->pos.y + tune.diver_bomb_drop_y);
         if (hazards_drop_bomb(&w->hazards, pos, vel, tune.bomb_max_fall * world_profile(w)->enemy_bullet_speed) != NULL) {
             e->bombs--;
             e->bomb_timer = tune.diver_bomb_gap;
@@ -164,12 +164,12 @@ void world_update_escort_shots(World *w, float dt)
         bool above = SDL_fabsf(e->pos.x - w->player.pos.x) < 2.0f * tune.diver_bomb_range_x;
         bool high  = e->pos.y > tune.escort_shot_top && e->pos.y < w->player.pos.y - tune.diver_bomb_min_height;
         if (e->bomb_timer > 0.0f || !above || !high) continue;
-        Vec2  muzzle = vec2(e->pos.x, e->pos.y + 18.0f);
+        Vec2  muzzle = vec2(e->pos.x, e->pos.y + tune.escort_muzzle_y);
         Vec2  to     = vec2_sub(w->player.pos, muzzle);
         float len    = SDL_max(vec2_length(to), 1.0f);
         if (bullet_spawn(&w->enemy_bullets, muzzle, vec2_scale(to, speed / len)) != NULL) {
             e->bombs--;
-            particles_sparks(&w->particles, muzzle, SPARK_ORANGE, 4, 1.0f);
+            particles_sparks(&w->particles, muzzle, SPARK_ORANGE, tune.fx_sparks_enemy_fire, 1.0f);
             world_emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
         }
     }
@@ -189,7 +189,7 @@ void world_update_elite_fire(World *w, float dt)
         e->timer = rng_float_range(&w->rng, tune.elite_burst_min, tune.elite_burst_max) / ((1.0f + tune.elite_fire_pressure * pressure) * d->enemy_fire_rate);
 
         Vec2  from   = formation_enemy_pos(&w->formation, e);
-        Vec2  muzzle = vec2(from.x, from.y + 30.0f * WORLD_SCALE);
+        Vec2  muzzle = vec2(from.x, from.y + tune.elite_muzzle_y * WORLD_SCALE);
         Vec2  to     = vec2_sub(w->player.pos, muzzle);
         float len    = SDL_max(vec2_length(to), 1.0f);
         Vec2  dir    = vec2_scale(to, 1.0f / len);
@@ -201,7 +201,7 @@ void world_update_elite_fire(World *w, float dt)
             fired |= (bullet_spawn(&w->enemy_bullets, muzzle, v) != NULL);
         }
         if (fired) {
-            particles_sparks(&w->particles, muzzle, SPARK_PINK, 8, 1.0f);
+            particles_sparks(&w->particles, muzzle, SPARK_PINK, tune.fx_sparks_elite_fire, 1.0f);
             world_emit(w, EVT_ENEMY_FIRED, e->type, muzzle.x);
         }
     }
@@ -213,8 +213,8 @@ void world_show_teleports(World *w)
 {
     for (int j = 0; j < w->formation.jumps; j++) {
         Color c = enemy_color(ENEMY_TELEPORTER);
-        particles_sparks(&w->particles, w->formation.jump_from[j], c, 10, 0.0f);
-        particles_sparks(&w->particles, w->formation.jump_to[j], c, 14, 0.0f);
+        particles_sparks(&w->particles, w->formation.jump_from[j], c, tune.fx_sparks_teleport_from, 0.0f);
+        particles_sparks(&w->particles, w->formation.jump_to[j], c, tune.fx_sparks_teleport_to, 0.0f);
         world_emit(w, EVT_ENEMY_TELEPORTED, ENEMY_TELEPORTER, w->formation.jump_to[j].x);
     }
 }
@@ -229,7 +229,7 @@ static void crash_enemy(World *w, Enemy *e, Vec2 pos)
 {
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     world_emit(w, EVT_ENEMY_CRASHED, (int)e->type, pos.x);
-    world_add_trauma(w, 0.2f);
+    world_add_trauma(w, tune.shake_enemy_crash);
     if (e->type == ENEMY_KAMIKAZE) {   /* M11: it goes off on impact: gone for good */
         world_emit(w, EVT_ENEMY_ESCAPED, (int)e->type, pos.x);
         formation_kill(&w->formation, e);
@@ -257,7 +257,7 @@ void world_erase_barriers_under_enemies(World *w)
         if (!flying) box = vec2_scale(box, march_scale);
         int removed = barriers_erase_box(&w->barriers, pos, box);
         if (removed == 0) continue;
-        particles_sparks(&w->particles, pos, SPARK_GREEN, 4 * removed, 0.0f);
+        particles_sparks(&w->particles, pos, SPARK_GREEN, tune.fx_sparks_per_wall_block * removed, 0.0f);
         world_emit(w, EVT_BARRIER_BROKEN, removed, pos.x);
         if (e->state == ENEMY_DIVING || e->state == ENEMY_FREE) {
             crash_enemy(w, e, pos);
@@ -271,7 +271,7 @@ void world_ground_free_enemies(World *w)
 {
     for (int k = 0; k < FORMATION_MAX; k++) {
         Enemy *e = &w->formation.enemies[k];
-        if (e->alive && e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->pos.y > WORLD_GROUND_Y - 10.0f) {
+        if (e->alive && e->type == ENEMY_KAMIKAZE && e->state == ENEMY_DIVING && e->pos.y > WORLD_GROUND_Y - tune.enemy_ground_margin) {
             world_emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
             formation_kill(&w->formation, e);
             particles_explosion(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type));
@@ -280,13 +280,13 @@ void world_ground_free_enemies(World *w)
     }
     for (int k = FORMATION_MAX; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
-        if (e->alive && e->pos.y > WORLD_GROUND_Y - 10.0f) {
+        if (e->alive && e->pos.y > WORLD_GROUND_Y - tune.enemy_ground_margin) {
             world_emit(w, EVT_ENEMY_ESCAPED, (int)e->type, e->pos.x);
             formation_kill(&w->formation, e);
             if (e->type == ENEMY_SPLITLING) {
                 world_ground_blast(w, e->pos.x, BLAST_SPLIT, 0);
             } else {   /* a drone just fizzles out */
-                particles_sparks(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type), 8, -1.0f);
+                particles_sparks(&w->particles, vec2(e->pos.x, WORLD_GROUND_Y), enemy_color(e->type), tune.fx_sparks_drone_ground, -1.0f);
             }
         }
     }

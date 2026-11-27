@@ -63,7 +63,7 @@ int bullet_pool_count(const BulletPool *pool)
 
 void bullet_pool_update(BulletPool *pool, float dt)
 {
-    const float margin = 64.0f;   /* let bullets leave the screen fully before removing them */
+    const float margin = tune.bullet_offscreen_margin;   /* let bullets leave the screen fully before removing them */
 
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &pool->items[i];
@@ -135,7 +135,7 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
             renderer_rect(r, p, 8.0f, tune.laser_hit_h / WORLD_SCALE, outer);
             renderer_rect(r, p, 3.0f, tune.laser_hit_h / WORLD_SCALE - 8.0f, core);
         } else if (b->kind == BULLET_DRONE) {
-            renderer_rect(r, p, 3.0f, 18.0f, color_scale(color, 0.8f));   /* thinner, a little dimmer */
+            renderer_rect(r, p, 3.0f, 18.0f, color_scale(color, tune.bullet_drone_brightness));   /* thinner, a little dimmer */
         } else if (b->vel.x == 0.0f) {
             renderer_rect(r, p, 4.0f, 28.0f, color);   /* bloom adds the glow around it */
         } else {

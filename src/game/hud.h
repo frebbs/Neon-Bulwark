@@ -5,7 +5,6 @@
 
 #include "render/renderer.h"
 #include "game/art.h"
-#define HUD_BOTTOM_MID  1054.0f   /* middle of the strip under the ground line */   /* M14: in the header so other modules use it, not a copy */
 
 /* A FORWARD DECLARATION: it tells the compiler "a struct called World exists"
  * without including world.h. That's enough to use POINTERS to it, because

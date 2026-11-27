@@ -28,9 +28,13 @@
 typedef struct Tuning {
 #define TF(name, lo, hi, doc) float name;
 #define TI(name, lo, hi, doc) int name;
+#define TFA(name, count, lo, hi, doc, cols) float name[count];
+#define TIA(name, count, lo, hi, doc, cols) int name[count];
 #include "game/tuning_list.h"
 #undef TF
 #undef TI
+#undef TFA
+#undef TIA
 #undef TSECTION
 } Tuning;
 
@@ -43,12 +47,18 @@ extern Tuning tune;
 typedef enum TuneType { TUNE_SECTION, TUNE_FLOAT, TUNE_INT } TuneType;
 
 typedef struct TuneInfo {
+    /* Ordered largest-first (pointers, size_t and doubles are 8 bytes, the
+     * enum and int 4): the compiler then needs no padding between fields. */
     const char *key;     /* "player_speed" (for a section: its title) */
-    TuneType    type;
     size_t      offset;  /* where the field is in a Tuning: offsetof(Tuning, player_speed) */
     double      lo, hi;
     const char *doc;
+    const char *cols;    /* M16, per-type entries: what each column is ("easy normal hard insane") */
+    TuneType    type;
+    int         count;   /* 1 for a single number; M16: the row length of a per-type entry */
 } TuneInfo;
+
+enum { TUNING_MAX_COLS = 16 };   /* the longest per-type row (M16) */
 
 int             tuning_count(void);          /* rows in the table, sections included */
 const TuneInfo *tuning_info(int index);      /* NULL outside 0..count-1 */

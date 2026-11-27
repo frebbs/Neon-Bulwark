@@ -76,7 +76,7 @@ static float beam_reach(World *w)   /* not const: barriers_hit_box takes a non-c
 /* Where the boss drops things from its core (Splitlings, bombs). */
 static Vec2 boss_drop_point(const World *w)
 {
-    return vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 70.0f * WORLD_SCALE));
+    return vec2_add(boss_core_pos(&w->boss), vec2(0.0f, tune.boss_drop_y * WORLD_SCALE));
 }
 
 /* Turns what the boss asked for this tick into World things: shots,
@@ -93,7 +93,7 @@ static void spawn_boss_actions(World *w, const BossActions *a)
         if (bullet_spawn(&w->enemy_bullets, a->shot_pos[i], vec2_scale(a->shot_dir[i], speed * a->shot_speed[i])) == NULL) {
             continue;
         }
-        if (fired % 4 == 0) particles_sparks(&w->particles, a->shot_pos[i], BOSS_FIRE, 3, 1.0f);
+        if (fired % tune.fx_boss_shot_spark_every == 0) particles_sparks(&w->particles, a->shot_pos[i], BOSS_FIRE, tune.fx_sparks_boss_shot, 1.0f);
         fired++;
     }
     if (fired > 0 && a->volley_sound) {
@@ -110,7 +110,7 @@ static void spawn_boss_actions(World *w, const BossActions *a)
     for (int i = 0; i < a->missile_count; i++) {
         if (hazards_launch_missile(&w->hazards, a->missile_pos[i], a->missile_dir[i],
                                    tune.boss_missile_speed * world_profile(w)->enemy_bullet_speed) != NULL) {
-            particles_sparks(&w->particles, a->missile_pos[i], SPARK_PINK, 6, 1.0f);
+            particles_sparks(&w->particles, a->missile_pos[i], SPARK_PINK, tune.fx_sparks_missile_launch, 1.0f);
             world_emit(w, EVT_MISSILE_LAUNCHED, 0, a->missile_pos[i].x);
         }
     }
@@ -137,15 +137,15 @@ static void laser_against_walls(World *w)
 {
     w->laser_floor = WORLD_GROUND_Y;
     if (barriers_info(&w->barriers)->blocks_lasers && (w->boss.laser == LASER_WARNING || w->boss.laser == LASER_FIRING)) {
-        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, tune.boss_laser_width * 0.25f, WORLD_GROUND_Y);
+        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, tune.boss_laser_width * tune.boss_laser_wall_probe, WORLD_GROUND_Y);
         if (boss_laser_deadly(&w->boss) && w->laser_floor < WORLD_GROUND_Y && (w->tick % 4u) == 0u) {
-            particles_sparks(&w->particles, vec2(w->boss.laser_x, w->laser_floor), SPARK_ORANGE, 3, -1.0f);
+            particles_sparks(&w->particles, vec2(w->boss.laser_x, w->laser_floor), SPARK_ORANGE, tune.fx_sparks_laser_floor, -1.0f);
         }
     } else if (boss_laser_deadly(&w->boss)) {
         int removed = barriers_erase_box(&w->barriers, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
                                          vec2(tune.boss_laser_width, tune.boss_laser_erase_height));
         if (removed > 0) {
-            particles_sparks(&w->particles, vec2(w->boss.laser_x, WORLD_BARRIER_Y), SPARK_GREEN, 4 * removed, 0.0f);
+            particles_sparks(&w->particles, vec2(w->boss.laser_x, WORLD_BARRIER_Y), SPARK_GREEN, tune.fx_sparks_per_wall_block * removed, 0.0f);
             world_emit(w, EVT_BARRIER_BROKEN, removed, w->boss.laser_x);
         }
     }
@@ -158,28 +158,28 @@ void world_update_boss(World *w, float dt, bool attack)
     boss_update(&w->boss, dt, w->player.pos, attack, world_profile(w)->enemy_fire_rate, &w->rng, &a);
     spawn_boss_actions(w, &a);
     if (a.new_phase > 0) {
-        particles_sparks(&w->particles, boss_core_pos(&w->boss), BOSS_SPARK, 30, 0.0f);
+        particles_sparks(&w->particles, boss_core_pos(&w->boss), BOSS_SPARK, tune.fx_sparks_boss_phase, 0.0f);
         world_emit(w, EVT_BOSS_PHASE, a.new_phase, w->boss.pos.x);
-        world_add_trauma(w, 0.3f);
+        world_add_trauma(w, tune.shake_boss_phase);
         /* Every phase change shakes a capsule loose (after the M9
          * stage-1 playtest): always, and not limited by PICKUP_MAX_FALLING,
          * a reward for getting the boss this far. */
-        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));
+        powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, tune.boss_capsule_drop_y * WORLD_SCALE)));
     }
     float beam_x = (w->boss.type == BOSS_PRISM) ? w->boss.pos.x : w->boss.laser_x;
     if (a.laser_warning) world_emit(w, EVT_BOSS_LASER_WARNING, 0, beam_x);
     if (a.laser_fired) {
         world_emit(w, EVT_BOSS_LASER_FIRED, 0, beam_x);
-        world_add_trauma(w, 0.35f);
+        world_add_trauma(w, tune.shake_boss_laser);
     }
     if (a.explosion) {
         particles_explosion(&w->particles, a.explosion_pos, BOSS_SPARK);
         world_emit(w, EVT_BOSS_EXPLOSION, 0, a.explosion_pos.x);
-        world_add_trauma(w, 0.25f);
+        world_add_trauma(w, tune.shake_boss_explosion);
     }
     if (a.finished) {
         particles_player_explosion(&w->particles, w->boss.pos);   /* the final, biggest blast */
-        world_add_trauma(w, 0.8f);
+        world_add_trauma(w, tune.shake_boss_final_blast);
     }
 
     w->beam_reach = boss_beam_deadly(&w->boss) ? beam_reach(w) : 0.0f;
@@ -227,8 +227,8 @@ void world_boss_defeated(World *w)
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
     world_add_score(w, tune.boss_kill_score * w->boss.tier);
-    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));   /* the prize: always a capsule */
-    world_add_trauma(w, 1.0f);
+    powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, tune.boss_capsule_drop_y * WORLD_SCALE)));   /* the prize: always a capsule */
+    world_add_trauma(w, tune.shake_boss_destroyed);
     w->hitstop_ticks = tune.hitstop_player_death;
 }
 
@@ -241,7 +241,7 @@ bool world_shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
     case BOSS_PART_NONE:
         return false;
     case BOSS_PART_SHIELD:   /* the Bastion's shield: armour that moves */
-        particles_sparks(&w->particles, b->pos, BOSS_SPARK, 5, 1.0f);
+        particles_sparks(&w->particles, b->pos, BOSS_SPARK, tune.fx_sparks_boss_shield_hit, 1.0f);
         world_emit(w, EVT_BOSS_ARMOR_HIT, 1, b->pos.x);
         break;
     case BOSS_PART_HULL:     /* the hull: less damage the further from the core */
@@ -250,19 +250,19 @@ bool world_shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
         if (destroyed) world_boss_defeated(w);
         break;
     case BOSS_PART_TURRET:
-        particles_sparks(&w->particles, b->pos, BOSS_FIRE, 8, 1.0f);
+        particles_sparks(&w->particles, b->pos, BOSS_FIRE, tune.fx_sparks_boss_turret_hit, 1.0f);
         world_emit(w, EVT_BOSS_DAMAGED, 1, b->pos.x);
         if (destroyed) {
             particles_explosion(&w->particles, b->pos, BOSS_FIRE);
             world_emit(w, EVT_BOSS_TURRET_DESTROYED, 0, b->pos.x);
             world_add_score(w, tune.boss_turret_score);
-            world_add_trauma(w, 0.4f);
+            world_add_trauma(w, tune.shake_boss_turret);
         }
         break;
     case BOSS_PART_CORE:
-        particles_sparks(&w->particles, b->pos, SPARK_CYAN, 10, 1.0f);
+        particles_sparks(&w->particles, b->pos, SPARK_CYAN, tune.fx_sparks_boss_core_hit, 1.0f);
         world_emit(w, EVT_BOSS_DAMAGED, 0, b->pos.x);
-        world_add_trauma(w, 0.05f);
+        world_add_trauma(w, tune.shake_boss_core_hit);
         if (destroyed) world_boss_defeated(w);
         break;
     }

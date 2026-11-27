@@ -533,9 +533,12 @@ static void test_tuning(void)
         numbers++;
         CHECK(i->doc != NULL && i->doc[0] != '\0');   /* every number says what it means */
         CHECK(i->lo <= i->hi);
-        double v = (i->type == TUNE_FLOAT) ? (double)*(const float *)((const char *)&tune + i->offset)
-                                           : (double)*(const int *)((const char *)&tune + i->offset);
-        CHECK(v >= i->lo && v <= i->hi);
+        CHECK(i->count >= 1 && i->count <= TUNING_MAX_COLS);
+        for (int c = 0; c < i->count; c++) {   /* M16: per-type entries have a value per column */
+            double v = (i->type == TUNE_FLOAT) ? (double)((const float *)((const char *)&tune + i->offset))[c]
+                                               : (double)((const int *)((const char *)&tune + i->offset))[c];
+            CHECK(v >= i->lo && v <= i->hi);
+        }
         for (int j = k + 1; j < tuning_count(); j++) CHECK(SDL_strcmp(i->key, tuning_info(j)->key) != 0);
     }
     CHECK(numbers > 100 && tuning_is_baked(&tune));

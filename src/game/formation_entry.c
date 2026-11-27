@@ -203,7 +203,7 @@ static float entry_curve(const Formation *f, Enemy *e, int i, EntryStyle style, 
     int   row  = i / FORMATION_COLS - top_row;
     Vec2  slot = formation_slot_at(f, e, false);
     float side = from_left ? -1.0f : 1.0f;            /* -1 = coming from the left */
-    float edge = from_left ? -80.0f : W + 80.0f;      /* just off that side */
+    float edge = from_left ? -tune.entry_side_offscreen : W + tune.entry_side_offscreen;      /* just off that side */
     float delay;
     /* Every control point stays above ENTRY_LOWEST, so the curve does
      * too (a Bezier curve never leaves the outline of its points): well
