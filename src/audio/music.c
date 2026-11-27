@@ -27,7 +27,7 @@
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
 #endif
 #pragma GCC diagnostic ignored "-Wstrict-prototypes"
-#include "third_party/stb_vorbis.c"
+#include "third_party/stb_vorbis.c"   /* NOLINT(bugprone-suspicious-include): a single-file library, built here on purpose */
 #pragma GCC diagnostic pop
 
 bool music_load(Music *out, const char *path)

@@ -4,6 +4,8 @@
 
 #include "systems/kvfile.h"
 
+#include <stdarg.h>   /* va_list */
+
 #include <string.h>   /* memchr */
 #include <SDL3/SDL.h>
 
@@ -107,4 +109,20 @@ bool kv_pref_path(const char *file_name, char *out, size_t size)
     int n = SDL_snprintf(out, size, "%s%s", dir, file_name);
     SDL_free(dir);
     return n > 0 && (size_t)n < size;
+}
+
+bool kv_appendf(char *buffer, size_t size, size_t *used, const char *fmt, ...)
+{
+    if (*used >= size) return false;
+    /* '...' arrives as a va_list: va_start points it at the first extra
+     * argument, SDL_vsnprintf reads them, va_end tidies up. SDL_vsnprintf
+     * returns how many chars it WANTED to write: if that doesn't fit in
+     * what's left, the buffer is too small. */
+    va_list args;
+    va_start(args, fmt);
+    int n = SDL_vsnprintf(buffer + *used, size - *used, fmt, args);
+    va_end(args);
+    if (n < 0 || (size_t)n >= size - *used) return false;
+    *used += (size_t)n;
+    return true;
 }

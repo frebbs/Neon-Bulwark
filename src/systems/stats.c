@@ -162,13 +162,9 @@ void stats_parse(Stats *s, const char *text)
 size_t stats_format(const Stats *s, char *buffer, size_t size)
 {
     size_t used = 0;
-    int n = SDL_snprintf(buffer, size, "# Neon Bulwark lifetime statistics.\n");
-    if (n < 0 || (size_t)n >= size) return 0;
-    used = (size_t)n;
+    if (!kv_appendf(buffer, size, &used, "# Neon Bulwark lifetime statistics.\n")) return 0;
     for (int i = 0; i < STAT_COUNT; i++) {
-        n = SDL_snprintf(buffer + used, size - used, "%s = %lld\n", STAT_INFO[i].key, s->value[i]);
-        if (n < 0 || (size_t)n >= size - used) return 0;
-        used += (size_t)n;
+        if (!kv_appendf(buffer, size, &used, "%s = %lld\n", STAT_INFO[i].key, s->value[i])) return 0;
     }
     return used;
 }

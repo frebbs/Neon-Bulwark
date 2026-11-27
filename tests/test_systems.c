@@ -15,16 +15,9 @@
 #include "core/paths.h"
 #include "render/texture.h"   /* texture_decode (M12: no GPU needed) */
 #include "game/art.h"
+#include "test_common.h"
 
-static int g_failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            g_failures++;                                                  \
-        }                                                                  \
-    } while (0)
 
 /* Two SaveData are equal if every field is. (memcmp would also compare
  * padding bytes between fields, which may hold anything.) */
@@ -492,6 +485,39 @@ static void test_scores(void)
     SDL_RemovePath(path);
 }
 
+/* M14 review fixes: (1) FIRE, USE, the slots and PAUSE can't take a key or
+ * button the menu's directions use (FIRE on Up would confirm instead of
+ * moving); MOVE may share them (the arrows move both). (2) The score file
+ * keeps the BEST 10 lines in any order, and out-of-range numbers are safe. */
+static void test_review_fixes(void)
+{
+    Input in;
+    input_init(&in);
+    CHECK(!input_bind_key(&in, ACTION_FIRE, 1, SDL_SCANCODE_UP));
+    CHECK(!input_bind_key(&in, ACTION_MENU, 1, SDL_SCANCODE_S));
+    CHECK(!input_bind_button(&in, ACTION_USE, 1, SDL_GAMEPAD_BUTTON_DPAD_UP));
+    CHECK(input_bind_key(&in, ACTION_MOVE_LEFT, 1, SDL_SCANCODE_UP));
+    CHECK(input_bind_key(&in, ACTION_FIRE, 1, SDL_SCANCODE_K));
+    CHECK(input_bind_button(&in, ACTION_USE, 1, SDL_GAMEPAD_BUTTON_SOUTH));   /* sharing CONFIRM's button is fine */
+    input_shutdown(&in);
+
+    static Scores s;
+    scores_clear(&s);
+    char text[2048] = "";
+    for (int k = 1; k <= 12; k++) {   /* 12 lines, worst first: only the best 10 survive */
+        char line[96];
+        SDL_snprintf(line, sizeof line, "classic_normal_%d = %d %d ABC 0\n", k, k * 100, k);
+        SDL_strlcat(text, line, sizeof text);
+    }
+    SDL_strlcat(text, "endless_hard_1 = 99999999999999999999 -5 ZZZZZZ 7\n", sizeof text);
+    SDL_strlcat(text, "endless_hard_2 = nonsense\n", sizeof text);
+    scores_parse(&s, text);
+    const ScoreTable *t = scores_table(&s, MODE_CLASSIC, DIFFICULTY_NORMAL);
+    CHECK(t->count == SCORES_TOP && t->entries[0].score == 1200 && t->entries[SCORES_TOP - 1].score == 300);
+    const ScoreTable *h = scores_table(&s, MODE_ENDLESS, DIFFICULTY_HARD);
+    CHECK(h->count == 1 && h->entries[0].score == 999999999 && h->entries[0].wave == 0);
+}
+
 int main(void)
 {
     printf("test_systems\n");
@@ -504,10 +530,6 @@ int main(void)
     test_menu();
     test_scores();
 
-    if (g_failures == 0) {
-        printf("All tests passed.\n");
-        return 0;
-    }
-    printf("%d check(s) FAILED.\n", g_failures);
-    return 1;
+    test_review_fixes();
+    return test_finish();
 }

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""tools/check_sizes.py: keeps files and functions from growing into "god" code (M14).
+
+The limits (also in CLAUDE.md):
+  - a source file in src/ (.c)      at most 800 lines
+  - a test file in tests/ (.c)       at most 1200 lines
+  - a function in src/               at most 80 lines (signature to closing brace)
+Third-party code (src/third_party) and generated files (boss_shapes.c) are
+skipped. Run by ctest as the "sizes" test, so a change that breaks a limit
+fails the build's tests: split the file or the function instead of raising
+the number.
+
+A function is found the simple way the code is written here: a line that
+starts with a non-space character and ends in ')' (the signature), followed
+by a line that is just '{', up to the next line that is just '}'.
+"""
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FILE_LIMIT = {"src": 800, "tests": 1200}
+FUNCTION_LIMIT = 80
+SKIP = {"boss_shapes.c"}
+
+
+def functions(lines):
+    """Yields (name, first_line, length) for every top-level function."""
+    i = 0
+    while i < len(lines):
+        if lines[i] == "{" and i > 0:
+            sig = lines[i - 1]
+            name = sig.split("(")[0].split()[-1].lstrip("*") if "(" in sig else "?"
+            j = i + 1
+            while j < len(lines) and lines[j] != "}":
+                j += 1
+            yield name, i, j - i + 1
+            i = j
+        i += 1
+
+
+def main():
+    problems = []
+    for area, limit in FILE_LIMIT.items():
+        for path in sorted((ROOT / area).rglob("*.c")):
+            if "third_party" in path.parts or path.name in SKIP:
+                continue
+            lines = path.read_text(encoding="utf-8").split("\n")
+            rel = path.relative_to(ROOT)
+            if len(lines) > limit:
+                problems.append(f"{rel}: {len(lines)} lines (limit {limit})")
+            if area == "src":
+                for name, line, length in functions(lines):
+                    if length > FUNCTION_LIMIT:
+                        problems.append(f"{rel}:{line}: {name}() is {length} lines (limit {FUNCTION_LIMIT})")
+    for p in problems:
+        print(p)
+    print(f"check_sizes: {len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

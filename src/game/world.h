@@ -46,6 +46,8 @@
 #include "game/wave_event.h"
 #include "game/space.h"
 #include "core/events.h"
+#define GAME_OVER_INPUT_DELAY 1.2f   /* ignore FIRE briefly so a held button doesn't skip the screen */   /* M14: in the header so other modules use it, not a copy */
+#define GAME_OVER_SCORE_DELAY 1.0f   /* the App checks the top-10 tables this long into game over: must stay BELOW the input delay, so a replay can't start before it */
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
  * (world_draw.c) and the tests. */
@@ -203,6 +205,10 @@ void world_set_speed(World *w, int percent);
 /* Whether this run's score may become the saved hi-score: not when cheated,
  * not when assisted, not in a demo. */
 bool world_hiscore_counts(const World *w);
+
+/* What the next medal caught would be worth (the HUD shows it). M14: one
+ * function, so the HUD and the rules can't disagree. */
+int world_next_medal_value(const World *w);
 
 /* Auto-fire (accessibility): while PLAYING, makes FIRE held and pressed in
  * 'input' (the caller's copy), so every weapon fires as fast as its cooldown

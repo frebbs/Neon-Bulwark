@@ -15,24 +15,11 @@
 #include "core/paths.h"
 #include "game/world.h"
 #include "game/wave.h"
+#include "game/boss_internal.h"   /* white-box: boss_add_arc (M14) */
+#include "test_common.h"
 
-static int g_failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            g_failures++;                                                  \
-        }                                                                  \
-    } while (0)
 
-static void fake_input(Input *in, bool fire, float move_x)
-{
-    for (int a = 0; a < ACTION_COUNT; a++) in->was_down[a] = in->down[a];
-    in->down[ACTION_FIRE] = fire;
-    for (int a = 0; a < ACTION_COUNT; a++) in->pressed[a] = in->down[a] && !in->was_down[a];
-    in->move_x = move_x;
-}
 
 static void tick(World *w, Input *in)
 {
@@ -557,6 +544,40 @@ static void test_full_pool_volleys(void)
     }
 }
 
+/* M14 review: an arc burst leaves a gap of EXACTLY 'gap' shots (a gap of 2
+ * used to remove 3), and the Stinger's pods take turns in phase 1. */
+static void test_review_fixes(void)
+{
+    for (int gap = 1; gap <= 4; gap++) {
+        BossActions a;
+        memset(&a, 0, sizeof a);
+        boss_add_arc(&a, vec2(960.0f, 300.0f), 11, gap, 0.2f, 1.0f);
+        CHECK(a.shot_count == 11 - gap);
+    }
+
+    static World w;
+    static WaveSet set;
+    Input in;
+    memset(&in, 0, sizeof in);
+    start_boss(&w, &set, "stinger", DIFFICULTY_NORMAL, 5);
+    int last_side = 0, volleys = 0, repeats = 0;
+    for (int t = 0; t < GAME_TICK_RATE * 60 && w.boss.phase == 1; t++) {
+        w.player.invuln_timer = 1000.0f;
+        w.boss.hp = w.boss.max_hp;   /* stays in phase 1 */
+        tick(&w, &in);
+        for (int i = 0; i < w.events.count; i++) {
+            const GameEvent *e = &w.events.items[i];
+            if (e->type != EVT_MISSILE_LAUNCHED) continue;
+            int side = (e->x < w.boss.pos.x) ? -1 : 1;
+            if (side == last_side) repeats++;
+            last_side = side;
+            volleys++;
+            break;   /* one per volley is enough: the side it came from */
+        }
+    }
+    CHECK(volleys >= 8 && repeats == 0);
+}
+
 int main(void)
 {
     printf("test_bosses\n");
@@ -571,10 +592,6 @@ int main(void)
     test_drones();
     test_classic_bosses();
     test_full_pool_volleys();
-    if (g_failures == 0) {
-        printf("All tests passed.\n");
-        return 0;
-    }
-    printf("%d check(s) FAILED.\n", g_failures);
-    return 1;
+    test_review_fixes();
+    return test_finish();
 }

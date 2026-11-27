@@ -42,12 +42,16 @@ static void name_entry_enter(App *app)
     n->cursor = 0;
     n->time   = 0.0f;
     n->hold   = 0.0f;
+    /* Forget any key pressed during the game (Z to fire, A/D to move...):
+     * otherwise it would be typed as the first letter (M14 review). */
+    input_take_key(&app->input);
     app_ui_sound(app, SFX_ACHIEVEMENT);   /* the jingle: you made the table */
 }
 
 /* Moves the letter under the cursor 'delta' places through the alphabet. */
 static void cycle_letter(App *app, NameEntryScreen *n, int delta)
 {
+    if (n->cursor < 0 || n->cursor >= SCORES_INITIALS) return;   /* the cursor is always on a letter */
     const int count = (int)strlen(SCORES_ALPHABET);
     const char *at = strchr(SCORES_ALPHABET, n->initials[n->cursor]);
     int index = (at != NULL) ? (int)(at - SCORES_ALPHABET) : 0;   /* pointer minus pointer = how far apart */

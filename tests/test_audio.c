@@ -15,16 +15,49 @@
 #include "audio/music.h"
 #include "audio/wav.h"
 #include "audio/audio.h"
+#include "test_common.h"
 
-static int g_failures = 0;
+/* M14 review: a smart bomb starts dozens of explosions in one tick. At most
+ * AUDIO_SAME_START copies of one sound may start together, and an
+ * IMPORTANT sound (the bomb's boom) is never the one stolen. No device is
+ * needed: a plain SDL audio stream stands in for it. */
+static void test_mixer_priority(void)
+{
+    static Audio a;   /* big (every sound set): static, not on the stack */
+    SDL_memset(&a, 0, sizeof a);
+    const SDL_AudioSpec spec = { SDL_AUDIO_F32, 2, AUDIO_SAMPLE_RATE };
+    a.stream = SDL_CreateAudioStream(&spec, &spec);
+    CHECK(a.stream != NULL);
+    if (a.stream == NULL) return;
+    for (int id = 0; id < SFX_COUNT; id++) {
+        Sound *s = &a.sound_sets[AUDIO_SFX_SET_RETRO][id];
+        CHECK(sfx_generate((SfxId)id, AUDIO_SAMPLE_RATE, &s->samples, &s->count));
+    }
+    const Sound *bomb    = &a.sound_sets[AUDIO_SFX_SET_RETRO][SFX_SMART_BOMB];
+    const Sound *explode = &a.sound_sets[AUDIO_SFX_SET_RETRO][SFX_ENEMY_EXPLODE];
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            g_failures++;                                                  \
-        }                                                                  \
-    } while (0)
+    audio_play(&a, SFX_SMART_BOMB, 1.0f, 0.0f);
+    for (int k = 0; k < 60; k++) audio_play(&a, SFX_ENEMY_EXPLODE, 1.0f, 0.0f);
+    int explosions = 0, bombs = 0;
+    for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
+        if (!a.voices[v].active) continue;
+        explosions += a.voices[v].sound == explode;
+        bombs      += a.voices[v].sound == bomb;
+    }
+    CHECK(explosions == AUDIO_SAME_START && bombs == 1);
+
+    /* A full mixer of ordinary sounds steals from them, never the bomb. */
+    for (int k = 0; k < AUDIO_MAX_VOICES * 3; k++) {
+        SfxId id = (SfxId)(k % SFX_COUNT);
+        if (!sfx_important(id)) audio_play(&a, id, 1.0f, 0.0f);
+    }
+    bombs = 0;
+    for (int v = 0; v < AUDIO_MAX_VOICES; v++) bombs += a.voices[v].active && a.voices[v].sound == bomb;
+    CHECK(bombs == 1);
+
+    SDL_DestroyAudioStream(a.stream);
+    for (int id = 0; id < SFX_COUNT; id++) SDL_free(a.sound_sets[AUDIO_SFX_SET_RETRO][id].samples);
+}
 
 int main(void)
 {
@@ -163,10 +196,6 @@ int main(void)
         CHECK(!wav_load("assets/sfx/a/does_not_exist.wav", rate, 1.0f, &samples, &count));
         CHECK(samples == NULL && count == 0);   /* nothing was set */
     }
-    if (g_failures == 0) {
-        printf("All tests passed.\n");
-        return 0;
-    }
-    printf("%d check(s) FAILED.\n", g_failures);
-    return 1;
+    test_mixer_priority();
+    return test_finish();
 }

@@ -14,7 +14,7 @@ void events_clear(EventQueue *q)
 bool events_push(EventQueue *q, const GameEvent *e)
 {
     if (q->count >= EVENT_QUEUE_MAX) {
-        q->dropped++;
+        if (q->dropped++ == 0) SDL_Log("Event queue full: events dropped this tick (raise EVENT_QUEUE_MAX)");
         return false;
     }
     /* '*e' is the whole struct the pointer points at, so this line COPIES

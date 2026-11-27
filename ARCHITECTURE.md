@@ -15,7 +15,7 @@ src/
     app.h/.c                window, GPU device, main loop (fixed timestep), FPS in title; services for the
                             states (apply/save settings, start a game, record progress, dispatch events, music,
                             UI sounds); owns the event bus and its listener subscriptions
-    events.h/.c             event bus: GameEvent (type + value + x + game snapshot), per-tick EventQueue (256),
+    events.h/.c             event bus: GameEvent (type + value + x + game snapshot), per-tick EventQueue (1024, M14),
                             EventBus (up to 8 listeners = function pointer + void *ctx), event names
     paths.h/.c              asset_path: "<executable folder>/<relative>" for every loader (NULL-safe, no truncation)
     sanitizer_suppressions.c  LeakSanitizer rules (GPU driver noise), ASan builds only
@@ -60,10 +60,20 @@ src/
     neon.h/.c               neon_line / neon_poly: lines drawn over-bright (HDR) so bloom makes them glow
     font.h/.c               vector stroke font (A-Z, 0-9, - + . : ! < > / %), 4x6 grid strokes
   game/
-    world.h/.c              game rules: phase state machine, collisions, score, waves, cheats (changes the World)
+    world.h/.c              game rules: starting games and waves, the phase machine (one update_<phase> function
+                            each), score, lives, deaths, the bonus stage, cheats; world_update calls the files below
+    world_enemies.c         M14 split: enemy fire, dives and Diver bombs, Escort and Elite shots, Teleporter
+                            warnings, enemies that crash or land, walls erased by marching invaders
+    world_hazards.c         M14 split: mines, missiles, ground blasts, bombs/blasts against the ship; wave events
+                            (meteors, EMP, solar flare)
+    world_boss.c            M14 split: the boss seen from the World (spawning, acting on its BossActions, laser and
+                            beam vs ship and walls, the player's hits, the payout)
+    world_collide.c         M14 split: player shots (moving, trails, misses) against enemy shots, walls, hazards,
+                            meteors, the carrier, the boss and enemies; enemy shots vs walls and ship; wall debris
     world_powerups.c        M9: the World's power-up rules: drops, catching, storage keys, using specials (shield,
                             drones, smart bomb, slow-mo, repair), the shield taking a hit, slow-mo's enemy time step
-    world_internal.h        helpers shared by world.c and world_powerups.c only (world_emit, world_add_score...)
+    world_internal.h        what the world_*.c files share (and nothing else includes): world_emit, world_add_score,
+                            the per-file entry points (world_update_boss...), shared constants (CENTER_X...)
     upgrade.h/.c            M9: UpgradeInfo table (10 upgrades, max ranks, card text, HUD tag), Upgrades (ranks owned),
                             upgrade_offer (3 different non-maxed ones, partial Fisher-Yates)
     carrier.h/.c            M9: the bonus Carrier (one struct): launch from a side, fly across at y 128, 2 hits, vector drawing
@@ -78,6 +88,8 @@ src/
                             weapon), drop chance per enemy type, vector capsule drawing
     bullet.h/.c             fixed-size bullet pool (used for player AND enemy bullets); kind (shot / laser), pierce, counts_miss
     particle.h/.c           particle pool (1024): sparks, dots, spinning shards, rings, round flash glows (renderer_glow) + effect recipes
+    formation_entry.c, formation_dive.c, formation_draw.c, enemy.c, formation_internal.h:
+                            M14 split of formation.c (fly-ins / dives and teleports / drawing / per-type data)
     formation.h/.c          enemy grid + 24 spare slots: movement, enemy states (formation / diving / returning /
                             free), dives, splitting, shield hits, spawning from a WaveDef, vector drawing of 8 types
     mode.h                  GameMode: Classic / Endless / Daily (own header so save.h can use it cheaply)
@@ -88,6 +100,7 @@ src/
     hazard.h/.c             Hazards: bombs (16), blasts (16, ground domes or air rings), mines (12), homing missiles (12)
                             in fixed pools; move + draw only
     barrier.h/.c            Barriers: up to 5 neon walls of up to 20x6 cells (fixed array), wall tiers + shapes, damage / erase helpers, drawing
+    boss_attack.c, boss_internal.h  M14 split of boss.c: weapon builders and the six attack scripts
     boss.h/.c               six boss types (type + variant tables, one attack script per type), movement, phases,
                             beams, shield, hit tests; boss_update returns a BossActions "to do" list world.c carries out
     boss_shapes.c           GENERATED (tools/boss_profiles.py): each hull sprite's silhouette, 48 columns, for hit tests
@@ -425,6 +438,65 @@ Shader resource conventions for SDL_GPU + SPIR-V: vertex uniforms are `set = 1`,
 - Difficulty (in `test_world`): every level is harder than the one before in every multiplier; out-of-range ids fall back to Normal; 2 simulated minutes on each level keep the invariants.
 - Manual check of a clean exit: start the game in the background and stop it with **SIGTERM** (`pkill -TERM`), not SIGINT: a background job started from a script ignores SIGINT, so SDL never installs its Ctrl+C handler.
 - Run: `ctest --test-dir build --output-on-failure`. Runs under ASan/UBSan in Debug.
+
+## Code health (M14)
+
+Done in M14 "Code health" (code quality, maintainability, reuse, bugs, no god files). Six
+review agents read the code area by area; every finding was checked by hand before it was fixed.
+
+**Splits** (behaviour unchanged, proved with `tools/replay.c`: the same fingerprint before and after
+each move):
+- `world.c` (1810 lines) -> `world.c`, `world_enemies.c`, `world_hazards.c`, `world_boss.c`, `world_collide.c`
+  (see the module map); `world_update` is one function per phase plus `update_ship` (shared by PLAYING and
+  BONUS), `update_enemy_side` and `clear_wave`.
+- `formation.c` (1569) -> `formation.c` (spawn, slots, march: `update_slide_rows`, `march_grid`),
+  `formation_entry.c` (fly-ins, bonus flights), `formation_dive.c` (dives, escorts, Kamikazes, teleports),
+  `formation_draw.c`, `enemy.c` (per-type data); private helpers in `formation_internal.h`.
+- `boss.c` (900) -> `boss.c` + `boss_attack.c` (weapon builders and the six attack scripts), sharing
+  `boss_internal.h` (FireStyle, AttackCtx, `boss_add_arc`, `boss_aim_dir`; boss_draw.c uses the latter too).
+- Long functions split into named steps: `wavegen_build` (a `GenState` and `gen_shape`, `gen_budget`,
+  `gen_buy_types`, `gen_fill_rows`, `gen_row_moves`, `gen_modifiers`, `gen_elites`; the random draws stay in
+  the same order), `app_init` (`open_window_and_gpu`, `load_progress`, `load_audio`), `renderer_init`
+  (`create_pipelines`, `create_buffers`; the vertex layout is file-level `static const`), `renderer_end_frame`
+  (`upload_vertices`, `letterbox`, `draw_scene`), the wave and achievement file parsers, `hud_draw`,
+  `hazards_draw`, `particles_draw`, `pickups_draw`, `world_collide_player_bullets` (one function per target,
+  `use_shot`), `world_update_boss`, `formation_begin_entry`, `powerups_update`, `art_stream`.
+- Tests: `test_world.c` (3016) -> `test_world`, `test_enemies`, `test_walls`, `test_stages`; `test_powerups.c`
+  -> `test_powerups` + `test_bonuses`. `tests/test_common.c/.h`: `CHECK`, `g_failures`, `g_classic`,
+  `test_load_classic`, `test_finish` and the helpers that drive a World (fake_input, skip_intro, start_game...).
+
+**Shared helpers instead of copies:** `kv_appendf` (kvfile: every *_format builds its file with it), a cell
+visitor in barrier.c (`for_each_cell` + `visit_hit` / `visit_erase`), `enemy_shot_speed`, the ground-mark
+helpers in world_draw.c (`mark_color`, `landing_x`, `blast_mark`), `world_start_lives`,
+`world_next_medal_value`; `PLAYER_SPEED`, `HUD_BOTTOM_MID`, `GAME_OVER_INPUT_DELAY` / `GAME_OVER_SCORE_DELAY`
+and `METEOR_COUNT` moved into headers.
+
+**Fixed** (each with a test that fails without the fix, unless noted):
+- Event queue 256 -> 1024: a smart bomb on a full Splitter grid lost the "wave cleared" event (`test_bomb_event_flood`).
+- "Play again" kept the last game's wall-tier history (no WALLS UPGRADED banners) (`test_play_again_walls`).
+- The extra-life cap now includes the ship's own lives (the Strider could earn its handicap back) (`test_lives_cap_per_ship`).
+- The HUD's next-medal value ignored the MEDALS upgrade (`test_next_medal_value`).
+- Arc bursts with an even gap removed one shot too many (Prism, Helix) (`test_review_fixes` in test_bosses).
+- The Stinger's pods take turns by a toggle, not the clock (same test).
+- A meteor shower always drops all 14 rocks (`test_meteor_count`).
+- Teleporters only jump to slots on screen (`test_teleport_on_screen`).
+- Rebinding: FIRE / USE / slots / PAUSE can't take the menu's direction keys or buttons (`test_review_fixes` in test_systems).
+- scores.cfg: the best 10 lines survive in any order; numbers parsed with strtoll (no undefined behaviour) (same test).
+- Achievement ids too long for the id field are refused instead of eating slots (`test_long_id`).
+- Wave file: `spread = nan` -> 1, a loop point out of range is refused, short rows centre under the widest row
+  even when it starts with dots (`test_wave_file_edges`).
+- Mixer: at most 3 copies of one sound start together, and important sounds (smart bomb, ship explosion, extra
+  life, achievement) are never stolen for ordinary ones (`test_mixer_priority`).
+- Not headless-testable (checked by reading, the game run under ASan): Esc in the first second of game over no
+  longer skips the top-10 check; a key pressed in play is no longer typed into name entry; a failed save write is
+  retried every 5 s, not 60 times a second; the old Daily hi-score isn't moved into today's table; the Daily table
+  rolls over on entering the title / launch screens; the boss WARNING and game-over prompt don't blink with Reduce
+  Flashing; bindings are stored after every change; a failed GPU upload of a streamed background keeps the old image
+  and stops retrying; reloading a sound set frees the old one.
+
+**Guardrails:** `tools/check_sizes.py` (ctest `sizes`): src files <= 800 lines, test files <= 1200, functions
+<= 80. `.clang-tidy` + the `tidy` target (clean on our code; the few deliberate exceptions carry a NOLINT with
+the reason). `neon_replay` (tools/replay.c) for refactors.
 
 ## Build
 

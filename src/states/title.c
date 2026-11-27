@@ -40,6 +40,9 @@ static void title_enter(App *app)
     /* Keep the previous selection (a Menu starts zeroed = START). */
     menu_init(&app->screens.title.menu, ITEM_COUNT, SDL_min(app->screens.title.menu.selected, ITEM_COUNT - 1));
     app->screens.title.menu.row_height = 66.0f;   /* M13: six rows (M12 had five at 78) */
+    /* A new day since the last look: today's Daily table starts empty (M14
+     * review: after midnight the menus still showed yesterday's best). */
+    if (scores_set_today(&app->scores, app_today())) app_record_progress(app);
     app_play_music(app, MUSIC_MENU);
 }
 
@@ -88,6 +91,8 @@ static void title_update(App *app, float dt)
             app_ui_sound(app, SFX_MENU_SELECT);
             state_push(app, STATE_HISCORES);
             return;
+        default:
+            break;
         }
         case ITEM_HELP:
             app_ui_sound(app, SFX_MENU_SELECT);

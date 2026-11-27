@@ -177,6 +177,7 @@ typedef struct Boss {
     float spiral_angle;            /* Helix: where the spiral arms point now (radians) */
     float spiral_timer;            /* Helix: seconds until the next spiral shot */
     float shield_angle;            /* Bastion: how far the shield ring has turned */
+    int   pod_turn;                /* Stinger phase 1: which pod fires next (0 / 1) */
     BossLaser laser;
     float laser_timer;             /* tracking: time spent so far; warning/firing: time left */
     float laser_cooldown;          /* seconds until the next special */

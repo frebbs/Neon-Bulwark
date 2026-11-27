@@ -18,6 +18,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <SDL3/SDL_stdinc.h>   /* SDL_PRINTF_FORMAT_STRING / SDL_PRINTF_VARARG_FUNC */
 
 enum {
     KV_MAX_KEY   = 64,    /* longer keys/sections are cut to fit */
@@ -46,3 +47,12 @@ bool kv_write_file(const char *path, const char *text, size_t len);
 /* Builds the full path of 'file_name' in the game's pref folder
  * (~/.local/share/neonbulwark/neon-bulwark/). False if SDL has none. */
 bool kv_pref_path(const char *file_name, char *out, size_t size);
+
+/* M14: builds a file in a buffer, one printf-style piece at a time. Writes
+ * at buffer + *used and moves *used on; false if it doesn't fit (the
+ * caller gives up: a cut-off file must never be written). Used by every
+ * *_format function (save, scores, stats, achievements), which each had
+ * their own copy of these lines. The VARARG_FUNC note lets the compiler
+ * check the format string against the arguments, as it does for printf. */
+bool kv_appendf(char *buffer, size_t size, size_t *used, SDL_PRINTF_FORMAT_STRING const char *fmt, ...)
+    SDL_PRINTF_VARARG_FUNC(4);

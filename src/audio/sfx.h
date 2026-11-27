@@ -71,3 +71,8 @@ bool sfx_generate(SfxId id, int sample_rate, float **out_samples, int *out_count
 /* A short lowercase name for each sound ("player_shot"...), used for file
  * names of the generated sample sets (assets/sfx/<set>/<name>.wav). */
 const char *sfx_name(SfxId id);
+
+/* M14: sounds the player must hear even when the mixer is full (the smart
+ * bomb, the ship blowing up, an extra life, an achievement): the mixer
+ * steals other voices first. */
+bool sfx_important(SfxId id);

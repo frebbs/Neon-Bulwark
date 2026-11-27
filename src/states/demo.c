@@ -12,6 +12,7 @@
  * ============================================================================= */
 
 #include "states/state.h"
+#include "game/hud.h"   /* HUD_BOTTOM_MID */
 
 #include "core/app.h"
 #include "core/config.h"
@@ -69,7 +70,7 @@ static void demo_draw(App *app, float alpha)
      * wave banner and game-over text; just above the walls the boss's shot
      * spiral and the bonus flights; game review G-01.) The hint pulses
      * gently: no hard blink, so it's fine with reduce flashing too. */
-    const float cx = (float)GAME_WIDTH * 0.5f, mid = 1054.0f;   /* the strip's middle (hud.c HUD_BOTTOM_MID) */
+    const float cx = (float)GAME_WIDTH * 0.5f, mid = HUD_BOTTOM_MID;   /* the strip's middle */
     const float demo_size = 30.0f, hint_size = 22.0f, gap = 40.0f;
     float demo_w = font_text_width("DEMO", demo_size), hint_w = font_text_width("PRESS ANY KEY", hint_size);
     float left = cx - (demo_w + gap + hint_w) * 0.5f;   /* both words centred as one line */

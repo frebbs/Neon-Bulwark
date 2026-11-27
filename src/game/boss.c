@@ -1,40 +1,33 @@
 /* =============================================================================
- * game/boss.c: the bosses' rules: movement, phases, weapons, hits (see boss.h)
- *
- * Drawing is in boss_draw.c. This file is split into:
- *  1. the data tables (types and variants),
- *  2. weapon helpers that add shots/drones/mines/missiles to the to-do list
- *     (sprays, arcs and sprinklers, only ever fire DOWNWARDS, from the hull's
- *     lower edge, so no shot starts inside the boss or flies off the top),
- *  3. one ATTACK SCRIPT per boss type (attack_warden, attack_hive...),
- *  4. the shared rules: spawning, movement, phases, the beams, hits, death.
+ * game/boss.c: the bosses (see boss.h)
+
+ * One boss per boss wave. This file holds what makes each type and
+ * variant different (the tables), spawning, the movement and phase state
+ * machine, the Warden's laser and the Prism's beam, and where shots hit
+ * it (silhouette, core, parts, the Bastion's shield). The attack scripts
+ * are in boss_attack.c (M14), the drawing in boss_draw.c. The boss never
+ * touches the World: it fills a BossActions list that world_boss.c acts on.
  * ============================================================================= */
 
 #include "game/boss.h"
-
-#include <stdlib.h>   /* abs */
 #include <string.h>
 #include "core/config.h"
+#include "game/boss_internal.h"
 
 #define ENTER_SPEED       330.0f   /* flying in: in place before the 1.8 s wave intro ends (the
                                       lowest, the Stinger at 385, takes 1.6 s from y -150) */
 #define PATROL_SPEED      150.0f   /* side to side, x1 / x1.3 / x1.6 by phase */
 #define TRACK_SPEED       420.0f   /* Warden phase 3: sliding over the player before a laser */
 #define TURRET_TURN_SPEED   1.6f   /* radians per second the Warden's barrels can swing */
-#define TURRET_BARREL      34.0f   /* barrel tip, from the turret's centre (x the type's scale) */
 #define SIDE_MARGIN       230.0f   /* how close the hull's centre comes to the screen edges (at least) */
 #define TRACK_TIME_MIN      0.5f   /* tracks at least this long...                */
 #define TRACK_TIME_MAX      2.0f   /* ...and at most this long, stopping early once over the ship */
 #define WARNING_TIME        0.9f   /* the warning line: long enough to get out of the way */
 #define FIRING_TIME         0.6f
 #define LASER_COOLDOWN      4.5f
-#define BEAM_WARNING_TIME   1.1f   /* Prism: warning line before the sweep */
 #define BEAM_SWEEP_TIME     2.4f   /* Prism: the sweep itself */
-#define BEAM_SWEEP_ANGLE    0.95f  /* Prism: it sweeps from -this to +this radians (about 55 degrees) */
-#define BEAM_COOLDOWN       6.0f
 #define DEATH_TIME          2.2f
 #define DEATH_BLAST_GAP     0.12f
-
 /* ---------------------------------------------------------------------------
  * 1. Data
  * --------------------------------------------------------------------------- */
@@ -106,11 +99,21 @@ static const BossTypeInfo TYPES[BOSS_TYPE_COUNT] = {
         .hull_color = { 1.0f, 0.8f, 0.2f, 1.0f }, .part_color = { 0.3f, 1.0f, 0.9f, 1.0f },
     },
 };
-
 /* How fast each type patrols, x PATROL_SPEED (a fortress is slow). */
 static const float PATROL_SCALE[BOSS_TYPE_COUNT] = {
     [BOSS_WARDEN] = 1.0f, [BOSS_HIVE] = 0.8f, [BOSS_PRISM] = 1.2f,
     [BOSS_HELIX] = 0.7f, [BOSS_STINGER] = 1.3f, [BOSS_BASTION] = 0.5f,
+};
+/* One row per BossVariant. Designated initialisers ([BOSS_VARIANT_...] =)
+ * keep each row next to its name, so the table can't get out of step with
+ * the enum. */
+static const BossVariantInfo VARIANTS[BOSS_VARIANT_COUNT] = {
+    /*                         name        core  solo  parts attack extra split special cd  */
+    [BOSS_VARIANT_STANDARD]  = { "",          1.0f,  1.0f, 1.0f, 1.0f,  0, 0.0f, 3, 1.0f },
+    [BOSS_VARIANT_FORTIFIED] = { "FORTIFIED", 0.85f, 1.3f, 2.0f, 1.0f,  0, 0.0f, 3, 1.0f },
+    [BOSS_VARIANT_BROOD]     = { "BROOD",     0.9f,  0.9f, 1.0f, 1.1f,  0, 4.5f, 3, 1.0f },
+    [BOSS_VARIANT_LANCER]    = { "LANCER",    1.0f,  1.0f, 1.0f, 1.15f, 0, 0.0f, 2, 0.75f },
+    [BOSS_VARIANT_GUNSHIP]   = { "GUNSHIP",   0.85f, 0.85f, 1.0f, 0.8f, 2, 0.0f, 3, 1.0f },
 };
 
 /* Every size and offset of 'in' multiplied by its scale (hover height and
@@ -174,18 +177,6 @@ BossType boss_type_from_key(const char *key)
     return BOSS_TYPE_COUNT;
 }
 
-/* One row per BossVariant. Designated initialisers ([BOSS_VARIANT_...] =)
- * keep each row next to its name, so the table can't get out of step with
- * the enum. */
-static const BossVariantInfo VARIANTS[BOSS_VARIANT_COUNT] = {
-    /*                         name        core  solo  parts attack extra split special cd  */
-    [BOSS_VARIANT_STANDARD]  = { "",          1.0f,  1.0f, 1.0f, 1.0f,  0, 0.0f, 3, 1.0f },
-    [BOSS_VARIANT_FORTIFIED] = { "FORTIFIED", 0.85f, 1.3f, 2.0f, 1.0f,  0, 0.0f, 3, 1.0f },
-    [BOSS_VARIANT_BROOD]     = { "BROOD",     0.9f,  0.9f, 1.0f, 1.1f,  0, 4.5f, 3, 1.0f },
-    [BOSS_VARIANT_LANCER]    = { "LANCER",    1.0f,  1.0f, 1.0f, 1.15f, 0, 0.0f, 2, 0.75f },
-    [BOSS_VARIANT_GUNSHIP]   = { "GUNSHIP",   0.85f, 0.85f, 1.0f, 0.8f, 2, 0.0f, 3, 1.0f },
-};
-
 const BossVariantInfo *boss_variant_info(BossVariant v)
 {
     if (v < 0 || v >= BOSS_VARIANT_COUNT) v = BOSS_VARIANT_STANDARD;
@@ -204,357 +195,32 @@ bool boss_shield_solid(int i)
  * Small helpers
  * --------------------------------------------------------------------------- */
 
-static const BossTypeInfo    *info(const Boss *b)    { return boss_type_info(b->type); }
-static const BossVariantInfo *variant(const Boss *b) { return boss_variant_info(b->variant); }
+const BossTypeInfo    *boss_info(const Boss *b)    { return boss_type_info(b->type); }
+
+const BossVariantInfo *boss_variant(const Boss *b) { return boss_variant_info(b->variant); }
 
 bool  boss_active(const Boss *b)       { return b->state != BOSS_NONE; }
+
 bool  boss_laser_deadly(const Boss *b) { return b->state == BOSS_FIGHTING && b->type == BOSS_WARDEN && b->laser == LASER_FIRING; }
+
 bool  boss_beam_deadly(const Boss *b)  { return b->state == BOSS_FIGHTING && b->type == BOSS_PRISM && b->laser == LASER_FIRING; }
-float boss_bottom(const Boss *b)       { return b->pos.y + info(b)->bottom; }
-Vec2  boss_core_pos(const Boss *b)     { return vec2_add(b->pos, info(b)->core_offset); }
-int   boss_part_count(const Boss *b)   { return info(b)->part_count; }
+
+float boss_bottom(const Boss *b)       { return b->pos.y + boss_info(b)->bottom; }
+
+Vec2  boss_core_pos(const Boss *b)     { return vec2_add(b->pos, boss_info(b)->core_offset); }
+
+int   boss_part_count(const Boss *b)   { return boss_info(b)->part_count; }
+
 Vec2  boss_beam_origin(const Boss *b)  { return vec2(b->pos.x, boss_bottom(b)); }
 
 Vec2 boss_turret_pos(const Boss *b, int i)
 {
-    return vec2_add(b->pos, info(b)->part_offset[SDL_clamp(i, 0, BOSS_PARTS - 1)]);
-}
-
-/* The unit vector for an angle measured from straight down (+y), positive
- * towards +x: (sin a, cos a). */
-static Vec2 aim_dir(float angle_from_down)
-{
-    return vec2(SDL_sinf(angle_from_down), SDL_cosf(angle_from_down));
+    return vec2_add(b->pos, boss_info(b)->part_offset[SDL_clamp(i, 0, BOSS_PARTS - 1)]);
 }
 
 Vec2 boss_beam_dir(const Boss *b)
 {
-    return aim_dir(b->beam_angle);
-}
-
-/* A unit vector turned by 'angle' radians (the standard 2D rotation). */
-static Vec2 rotate(Vec2 v, float angle)
-{
-    float c = SDL_cosf(angle), s = SDL_sinf(angle);
-    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
-}
-
-/* The angle from 'from' to 'target', measured from straight down, clamped
- * to +/- max_angle. atan2(x, y) (note: x first) gives exactly that. Shared
- * by the shots and the Warden's barrels, so a barrel always points where
- * its shots can go. */
-static float aim_angle(Vec2 from, Vec2 target, float max_angle)
-{
-    Vec2 to = vec2_sub(target, from);
-    float angle_from_down = SDL_atan2f(to.x, SDL_max(to.y, 1.0f));
-    return SDL_clamp(angle_from_down, -max_angle, max_angle);
-}
-
-/* How each boss aims its fans, by tier: the first boss of a game is an
- * introduction, later ones bring the full pattern. max_angle limits how far
- * from straight down a fan may aim: a narrow limit means a ship can hide
- * behind a wall, a wide one lets the boss shoot sideways round it. */
-typedef struct FireStyle {
-    int   fan[4];           /* shots per volley, by phase (index 0 unused) */
-    float spread;           /* radians between the shots of a fan */
-    float max_angle;        /* radians: the aim is clamped to +/- this from straight down */
-    float interval_scale;   /* x the volley interval (bigger = slower) */
-} FireStyle;
-
-static const FireStyle FIRE_STYLES[] = {
-    { { 0, 1, 3, 3 }, 0.12f, 0.44f, 1.3f },   /* tier 1: about 25 degrees */
-    { { 0, 3, 5, 5 }, 0.18f, 0.75f, 1.1f },   /* tier 2: about 43 degrees */
-    { { 0, 3, 5, 5 }, 0.22f, 1.20f, 1.0f },   /* tier 3+: about 69 degrees */
-};
-enum { FIRE_STYLE_COUNT = sizeof FIRE_STYLES / sizeof FIRE_STYLES[0] };
-
-static const FireStyle *fire_style(const Boss *b)
-{
-    return &FIRE_STYLES[SDL_clamp(b->tier - 1, 0, FIRE_STYLE_COUNT - 1)];
-}
-
-/* ---------------------------------------------------------------------------
- * 2. Weapons: each adds to the to-do list (and stops quietly when it's full)
- * --------------------------------------------------------------------------- */
-
-static void add_shot(BossActions *out, Vec2 from, Vec2 dir, float speed)
-{
-    if (out->shot_count >= BOSS_MAX_SHOTS) return;
-    out->shot_pos[out->shot_count]   = from;
-    out->shot_dir[out->shot_count]   = dir;
-    out->shot_speed[out->shot_count] = speed;
-    out->shot_count++;
-}
-
-/* A fan of 'count' shots from 'from', centred on the direction to 'target'
- * (never more than the tier's aim limit from straight down), 'spread'
- * radians apart. */
-static void add_fan(const Boss *b, BossActions *out, Vec2 from, Vec2 target, int count, float spread)
-{
-    Vec2 aim = aim_dir(aim_angle(from, target, fire_style(b)->max_angle));
-    for (int i = 0; i < count; i++) {
-        float angle = ((float)i - (float)(count - 1) * 0.5f) * spread;
-        add_shot(out, from, rotate(aim, angle), 1.0f);
-    }
-    out->volley_sound = true;
-}
-
-/* Sprays (rings and spirals) only ever fire into this ARC: +-70 degrees
- * either side of straight down. (They used to fill a full circle: half the
- * shots flew off the top and sides, and the boss flew through its own
- * bullets when it moved.) */
-#define SPRAY_HALF_ARC 1.22f
-
-/* An ARC BURST: 'count' shots spread evenly across the downward arc, except
- * a GAP of 'gap' neighbouring shots around 'gap_angle' (from straight
- * down): the way through. */
-static void add_arc(BossActions *out, Vec2 from, int count, int gap, float gap_angle, float speed)
-{
-    float step = 2.0f * SPRAY_HALF_ARC / (float)(count - 1);
-    /* The shot nearest the gap's angle, then skip it and its neighbours. */
-    int centre = (int)SDL_roundf((gap_angle + SPRAY_HALF_ARC) / step);
-    for (int i = 0; i < count; i++) {
-        if (abs(i - centre) <= gap / 2) continue;
-        add_shot(out, from, aim_dir(-SPRAY_HALF_ARC + (float)i * step), speed);
-    }
-    out->volley_sound = true;
-}
-
-/* Where to leave the gap in an arc burst: beside the ship (20-50 degrees
- * off where it is, seen from the boss), so the player has to MOVE to it,
- * and always inside the arc. */
-static float arc_gap_angle(Rng *rng, Vec2 from, Vec2 player)
-{
-    float at_player = aim_angle(from, player, SPRAY_HALF_ARC);
-    float offset = rng_float_range(rng, 0.35f, 0.9f) * (rng_float01(rng) < 0.5f ? -1.0f : 1.0f);
-    if (SDL_fabsf(at_player + offset) > SPRAY_HALF_ARC - 0.15f) offset = -offset;   /* bounce back inside */
-    return SDL_clamp(at_player + offset, -SPRAY_HALF_ARC + 0.15f, SPRAY_HALF_ARC - 0.15f);
-}
-
-/* Where sprays leave the boss: just below the middle of its lower edge, so
- * a shot never starts inside the hull. */
-static Vec2 spray_muzzle(const Boss *b)
-{
-    return vec2(b->pos.x + info(b)->core_offset.x, boss_bottom(b) - 6.0f);
-}
-
-static void add_drone(BossActions *out, Vec2 at)
-{
-    if (out->drone_count < BOSS_MAX_SPAWNS) out->drone_pos[out->drone_count++] = at;
-}
-
-static void add_mine(BossActions *out, Vec2 at)
-{
-    if (out->mine_count < BOSS_MAX_SPAWNS) out->mine_pos[out->mine_count++] = at;
-}
-
-static void add_missile(BossActions *out, Vec2 at, Vec2 dir)
-{
-    if (out->missile_count < BOSS_MAX_SPAWNS) {
-        out->missile_pos[out->missile_count] = at;
-        out->missile_dir[out->missile_count] = dir;
-        out->missile_count++;
-    }
-}
-
-static bool part_alive(const Boss *b, int i) { return i < info(b)->part_count && b->turret_hp[i] > 0; }
-
-static int parts_alive(const Boss *b)
-{
-    int n = 0;
-    for (int i = 0; i < info(b)->part_count; i++) n += part_alive(b, i) ? 1 : 0;
-    return n;
-}
-
-/* Counts a timer down; true (and the timer restarts at 'interval') when it
- * runs out. 'interval' is already scaled for difficulty and variant. */
-static bool tick_timer(float *timer, float dt, float interval)
-{
-    *timer -= dt;
-    if (*timer > 0.0f) return false;
-    *timer = interval;
-    return true;
-}
-
-/* The special weapon is unlocked in this phase (variant LANCER: one earlier). */
-static bool special_ready(const Boss *b)
-{
-    return b->phase >= variant(b)->special_phase;
-}
-
-/* ---------------------------------------------------------------------------
- * 3. Attack scripts, one per type. 'rate' turns a base interval into this
- * boss's: x the variant's attack scale, / the difficulty's fire rate.
- * --------------------------------------------------------------------------- */
-
-typedef struct AttackCtx {
-    float dt;
-    Vec2  player;
-    float rate;      /* multiply base intervals by this */
-    int   extra;     /* the variant's extra shots */
-    Rng  *rng;
-} AttackCtx;
-
-static void attack_warden(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    /* Volleys (not while the laser is warming up or firing: one threat at a time). */
-    if (b->laser == LASER_IDLE || b->laser == LASER_TRACKING) {
-        static const float INTERVAL[4] = { 0.0f, 1.5f, 1.2f, 1.0f };   /* by phase */
-        const FireStyle *style = fire_style(b);
-        if (tick_timer(&b->fire_timer, c->dt, INTERVAL[b->phase] * style->interval_scale * c->rate)) {
-            int fan = style->fan[b->phase] + c->extra;
-            for (int i = 0; i < BOSS_PARTS; i++) {
-                if (!part_alive(b, i)) continue;
-                /* From the barrel's tip: turret centre + barrel length along its aim. */
-                Vec2 muzzle = vec2_add(boss_turret_pos(b, i), vec2_scale(aim_dir(b->turret_aim[i]), TURRET_BARREL * info(b)->scale));
-                add_fan(b, out, muzzle, c->player, fan, style->spread);
-            }
-            if (parts_alive(b) == 0) {   /* both turrets gone: the core shoots instead */
-                add_fan(b, out, vec2_add(boss_core_pos(b), vec2(0.0f, 40.0f * WORLD_SCALE)), c->player, SDL_min(fan, 3), style->spread);
-            }
-        }
-    }
-    if (b->phase >= 2 && tick_timer(&b->bomb_timer, c->dt, 2.5f)) {
-        if (SDL_fabsf(c->player.x - b->pos.x) < 140.0f && b->laser == LASER_IDLE) out->drop_bomb = true;
-        else b->bomb_timer = 0.2f;   /* not over the ship: look again soon */
-    }
-    /* The special: the tracking laser (started here, run by update_beams). */
-    if (special_ready(b) && b->laser == LASER_IDLE && tick_timer(&b->laser_cooldown, c->dt, 1000.0f)) {
-        b->laser = LASER_TRACKING;
-        b->laser_timer = 0.0f;
-    }
-}
-
-static void attack_hive(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    static const float SHOT_INTERVAL[4]  = { 0.0f, 2.0f, 1.7f, 1.4f };
-    static const float DRONE_INTERVAL[4] = { 0.0f, 4.5f, 3.8f, 3.2f };
-    Vec2 core = boss_core_pos(b);
-    if (tick_timer(&b->fire_timer, c->dt, SHOT_INTERVAL[b->phase] * c->rate)) {
-        add_fan(b, out, spray_muzzle(b), c->player, 2 + c->extra, 0.2f);
-    }
-    /* Each bay still standing launches a drone. */
-    if (tick_timer(&b->alt_timer, c->dt, DRONE_INTERVAL[b->phase] * c->rate)) {
-        for (int i = 0; i < BOSS_PARTS; i++) {
-            if (part_alive(b, i)) add_drone(out, vec2_add(boss_turret_pos(b, i), vec2(0.0f, 30.0f * WORLD_SCALE)));
-        }
-    }
-    if (b->phase >= 2 && tick_timer(&b->bomb_timer, c->dt, 3.5f * c->rate)) {
-        add_mine(out, vec2_add(core, vec2(rng_float_range(c->rng, -60.0f, 60.0f), 70.0f)));
-    }
-    /* The special: a swarm of four drones from the core. */
-    if (special_ready(b) && tick_timer(&b->laser_cooldown, c->dt, 9.0f * variant(b)->special_cooldown * c->rate)) {
-        for (int k = 0; k < 4; k++) add_drone(out, vec2_add(core, vec2(-90.0f + 60.0f * (float)k, 60.0f)));
-    }
-}
-
-static void attack_prism(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    if (b->laser != LASER_IDLE) return;   /* the sweep is the only threat while it runs */
-    static const float RING_INTERVAL[4] = { 0.0f, 2.4f, 2.0f, 1.8f };
-    if (tick_timer(&b->fire_timer, c->dt, RING_INTERVAL[b->phase] * c->rate)) {
-        Vec2 tip = spray_muzzle(b);
-        add_arc(out, tip, 11 + 2 * c->extra, 2, arc_gap_angle(c->rng, tip, c->player), 0.55f);
-    }
-    if (b->phase >= 2 && tick_timer(&b->alt_timer, c->dt, 1.6f * c->rate)) {
-        add_fan(b, out, vec2(b->pos.x, boss_bottom(b)), c->player, 3 + c->extra, 0.15f);
-    }
-    /* The special: the sweeping beam. It starts on the far side from the
-     * player and sweeps across, so it always has to be dodged or hidden from. */
-    if (special_ready(b) && tick_timer(&b->laser_cooldown, c->dt, BEAM_COOLDOWN * variant(b)->special_cooldown * c->rate)) {
-        float side = (c->player.x < b->pos.x) ? 1.0f : -1.0f;
-        b->beam_from  = side * BEAM_SWEEP_ANGLE;
-        b->beam_to    = -side * BEAM_SWEEP_ANGLE;
-        b->beam_angle = b->beam_from;
-        b->laser = LASER_WARNING;
-        b->laser_timer = BEAM_WARNING_TIME;
-        out->laser_warning = true;
-    }
-}
-
-static void attack_helix(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    /* The spiral runs in bursts: 2.6 s on, 1.2 s off (fire_timer counts the
-     * cycle). Arms: 2 in phase 1, 3 later, one fewer per destroyed pod. */
-    b->fire_timer -= c->dt;
-    if (b->fire_timer <= -1.2f) b->fire_timer = 2.6f;
-    bool spiral_on = b->fire_timer > 0.0f;
-    /* A SPRINKLER: each arm's angle swings back and forth across the
-     * downward arc (a sine of the turning phase), the arms spread out in
-     * phase, so the stream sweeps like a lawn sprinkler instead of spinning
-     * round (which sent half the shots upwards). */
-    Vec2 muzzle = spray_muzzle(b);
-    float turn = (b->phase == 1) ? 1.5f : 1.9f;
-    b->spiral_angle += turn * c->dt;
-    if (spiral_on && tick_timer(&b->spiral_timer, c->dt, 0.24f * c->rate)) {
-        int arms = SDL_max((b->phase == 1 ? 2 : 3) - (info(b)->part_count - parts_alive(b)), 1) + c->extra / 2;
-        for (int k = 0; k < arms; k++) {
-            float phase = b->spiral_angle + (float)k * 2.0f * SDL_PI_F / (float)arms;
-            add_shot(out, muzzle, aim_dir(SPRAY_HALF_ARC * SDL_sinf(phase)), 0.55f);
-        }
-        /* The special: a second sprinkler sweeping the other way. */
-        if (special_ready(b)) {
-            add_shot(out, muzzle, aim_dir(-SPRAY_HALF_ARC * SDL_sinf(b->spiral_angle * 1.3f)), 0.55f);
-        }
-        if (((int)(b->time * 7.0f)) % 3 == 0) out->volley_sound = true;   /* not a sound per shot */
-    }
-    /* Phase 2+: each pod still standing fires a ring. */
-    if (b->phase >= 2 && tick_timer(&b->alt_timer, c->dt, 3.0f * c->rate)) {
-        for (int i = 0; i < BOSS_PARTS; i++) {
-            if (!part_alive(b, i)) continue;
-            Vec2 pod = vec2_add(boss_turret_pos(b, i), vec2(0.0f, info(b)->part_size.y * 0.5f));
-            add_arc(out, pod, 7 + 2 * c->extra, 2, arc_gap_angle(c->rng, pod, c->player), 0.6f);
-        }
-    }
-}
-
-static void attack_stinger(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    static const float FAN_INTERVAL[4]     = { 0.0f, 1.6f, 1.3f, 1.1f };
-    static const float MISSILE_INTERVAL[4] = { 0.0f, 4.5f, 4.0f, 4.0f };
-    static const int   FAN[4]              = { 0, 3, 3, 5 };
-    Vec2 nose = vec2(b->pos.x, boss_bottom(b) - 20.0f);
-    if (tick_timer(&b->fire_timer, c->dt, FAN_INTERVAL[b->phase] * c->rate)) {
-        add_fan(b, out, nose, c->player, FAN[b->phase] + c->extra, 0.16f);
-    }
-    /* Missiles from the pods still standing: in phase 1 one pod at a time
-     * (taking turns), from phase 2 both. */
-    if (tick_timer(&b->alt_timer, c->dt, MISSILE_INTERVAL[b->phase] * c->rate)) {
-        int turn = ((int)(b->time / 4.0f)) % 2;
-        for (int i = 0; i < BOSS_PARTS; i++) {
-            if (!part_alive(b, i) || (b->phase == 1 && i != turn && part_alive(b, turn))) continue;
-            float side = (i == 0) ? -1.0f : 1.0f;
-            add_missile(out, boss_turret_pos(b, i), vec2(side * 0.6f, 0.8f));
-            if (c->extra > 0) add_missile(out, boss_turret_pos(b, i), vec2(side * 0.2f, 1.0f));
-        }
-    }
-    if (b->phase >= 2 && tick_timer(&b->bomb_timer, c->dt, 4.0f * c->rate)) {
-        add_mine(out, vec2(b->pos.x + rng_float_range(c->rng, -100.0f, 100.0f), boss_bottom(b)));
-    }
-    /* The special: a salvo of three missiles, fanned out. */
-    if (special_ready(b) && tick_timer(&b->laser_cooldown, c->dt, 9.0f * variant(b)->special_cooldown * c->rate)) {
-        for (int k = 0; k < 3; k++) {
-            float a = -0.8f + 0.8f * (float)k;
-            add_missile(out, nose, aim_dir(a));
-        }
-    }
-}
-
-static void attack_bastion(Boss *b, const AttackCtx *c, BossActions *out)
-{
-    static const float RING_INTERVAL[4] = { 0.0f, 2.6f, 2.2f, 1.9f };
-    if (tick_timer(&b->fire_timer, c->dt, RING_INTERVAL[b->phase] * c->rate)) {
-        Vec2 wall = spray_muzzle(b);
-        add_arc(out, wall, 13 + 2 * c->extra, 3, arc_gap_angle(c->rng, wall, c->player), 0.5f);
-    }
-    if (b->phase >= 2 && tick_timer(&b->alt_timer, c->dt, 5.0f * c->rate)) {
-        add_drone(out, vec2(b->pos.x - 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
-        add_drone(out, vec2(b->pos.x + 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
-    }
-    if (special_ready(b) && tick_timer(&b->laser_cooldown, c->dt, 4.5f * variant(b)->special_cooldown * c->rate)) {
-        add_missile(out, vec2(b->pos.x - 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(-0.5f, 0.85f));
-        add_missile(out, vec2(b->pos.x + 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(0.5f, 0.85f));
-    }
+    return boss_aim_dir(b->beam_angle);
 }
 
 /* ---------------------------------------------------------------------------
@@ -573,7 +239,7 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
     b->dir     = 1.0f;
     b->hp      = b->max_hp = SDL_max(core_hp, 1);
     b->turret_max_hp = SDL_max(turret_hp, 1);
-    for (int i = 0; i < info(b)->part_count; i++) {
+    for (int i = 0; i < boss_info(b)->part_count; i++) {
         b->turret_hp[i] = b->turret_max_hp;
     }
     b->phase          = 1;
@@ -588,7 +254,7 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
  * more for a boss whose art is wider, so its wings never leave the screen. */
 static float side_margin(const Boss *b)
 {
-    return SDL_max(SIDE_MARGIN, info(b)->sprite_width * 0.5f + 10.0f);
+    return SDL_max(SIDE_MARGIN, boss_info(b)->sprite_width * 0.5f + 10.0f);
 }
 
 static int phase_for(const Boss *b)
@@ -603,7 +269,7 @@ static int phase_for(const Boss *b)
  * Prism's sweep). Returns true while the boss must stay put. */
 static bool update_beams(Boss *b, float dt, Vec2 player, BossActions *out)
 {
-    float special_cd = variant(b)->special_cooldown;
+    float special_cd = boss_variant(b)->special_cooldown;
     switch (b->laser) {
     case LASER_TRACKING: {   /* Warden only */
         float dx = player.x - b->pos.x;
@@ -647,7 +313,7 @@ static bool update_beams(Boss *b, float dt, Vec2 player, BossActions *out)
 
 static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float fire_rate, Rng *rng, BossActions *out)
 {
-    const BossVariantInfo *v = variant(b);
+    const BossVariantInfo *v = boss_variant(b);
     int phase = phase_for(b);
     if (phase > b->phase) {
         b->phase = phase;
@@ -671,11 +337,11 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
         if (b->pos.x < margin)                     { b->pos.x = margin;                     b->dir =  1.0f; }
     }
     b->pos.x = SDL_clamp(b->pos.x, side_margin(b), (float)GAME_WIDTH - side_margin(b));
-    b->pos.y = info(b)->hover_y + BOSS_BOB * SDL_sinf(b->time * 1.7f);   /* a slow hover bob */
+    b->pos.y = boss_info(b)->hover_y + BOSS_BOB * SDL_sinf(b->time * 1.7f);   /* a slow hover bob */
 
     /* The Bastion's shield turns, faster with its special. */
     if (b->type == BOSS_BASTION) {
-        float spin = special_ready(b) ? 1.6f : (b->phase >= 2 ? 1.1f : 0.8f);
+        float spin = boss_special_ready(b) ? 1.6f : (b->phase >= 2 ? 1.1f : 0.8f);
         b->shield_angle += spin * dt;
     }
 
@@ -684,7 +350,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
      * no player to aim at they swing back to straight down. */
     if (b->type == BOSS_WARDEN) {
         for (int i = 0; i < BOSS_PARTS; i++) {
-            float want = attack ? aim_angle(boss_turret_pos(b, i), player, fire_style(b)->max_angle) : 0.0f;
+            float want = attack ? boss_aim_angle(boss_turret_pos(b, i), player, boss_fire_style(b)->max_angle) : 0.0f;
             float step = TURRET_TURN_SPEED * dt;
             b->turret_aim[i] += SDL_clamp(want - b->turret_aim[i], -step, step);
         }
@@ -697,12 +363,12 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
         .rate = v->attack_scale / SDL_max(fire_rate, 0.1f),
     };
     switch (b->type) {
-    case BOSS_WARDEN:  attack_warden(b, &c, out);  break;
-    case BOSS_HIVE:    attack_hive(b, &c, out);    break;
-    case BOSS_PRISM:   attack_prism(b, &c, out);   break;
-    case BOSS_HELIX:   attack_helix(b, &c, out);   break;
-    case BOSS_STINGER: attack_stinger(b, &c, out); break;
-    case BOSS_BASTION: attack_bastion(b, &c, out); break;
+    case BOSS_WARDEN:  boss_attack_warden(b, &c, out);  break;
+    case BOSS_HIVE:    boss_attack_hive(b, &c, out);    break;
+    case BOSS_PRISM:   boss_attack_prism(b, &c, out);   break;
+    case BOSS_HELIX:   boss_attack_helix(b, &c, out);   break;
+    case BOSS_STINGER: boss_attack_stinger(b, &c, out); break;
+    case BOSS_BASTION: boss_attack_bastion(b, &c, out); break;
     case BOSS_TYPE_COUNT: break;
     }
 
@@ -710,7 +376,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
      * BROOD variant from phase 1, more often. */
     float split = v->splitling_interval;
     if (split <= 0.0f && b->type == BOSS_WARDEN && b->phase >= 2) split = 7.0f;
-    if (split > 0.0f && tick_timer(&b->spawn_timer, dt, split)) {
+    if (split > 0.0f && boss_tick_timer(&b->spawn_timer, dt, split)) {
         out->spawn_splitlings = true;
     }
 }
@@ -731,8 +397,8 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
     switch (b->state) {
     case BOSS_ENTERING:
         b->pos.y += ENTER_SPEED * dt;
-        if (b->pos.y >= info(b)->hover_y) {
-            b->pos.y = info(b)->hover_y;
+        if (b->pos.y >= boss_info(b)->hover_y) {
+            b->pos.y = boss_info(b)->hover_y;
             b->state = BOSS_FIGHTING;
         }
         break;
@@ -744,7 +410,7 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
         if (b->death_timer >= b->next_explosion) {
             b->next_explosion += DEATH_BLAST_GAP;
             out->explosion = true;
-            Vec2 half = vec2_scale(info(b)->hull_size, 0.35f);
+            Vec2 half = vec2_scale(boss_info(b)->hull_size, 0.35f);
             out->explosion_pos = vec2(b->pos.x + rng_float_range(rng, -half.x, half.x),
                                       b->pos.y + rng_float_range(rng, -half.y, half.y));
         }
@@ -761,7 +427,7 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
 /* Which silhouette column screen x falls in, or -1 outside the sprite. */
 static int profile_column(const Boss *b, float x)
 {
-    float u = (x - b->pos.x) / info(b)->sprite_width + 0.5f;   /* 0..1 across the sprite */
+    float u = (x - b->pos.x) / boss_info(b)->sprite_width + 0.5f;   /* 0..1 across the sprite */
     if (u < 0.0f || u >= 1.0f) return -1;
     return (int)(u * (float)BOSS_PROFILE_COLUMNS);
 }
@@ -772,7 +438,7 @@ float boss_hull_bottom_at(const Boss *b, float x)
     if (col < 0) return -1e9f;
     const BossProfile *p = &BOSS_PROFILES[b->type];
     if (p->top[col] > p->bottom[col]) return -1e9f;   /* an empty column */
-    return b->pos.y + p->bottom[col] * info(b)->sprite_width;
+    return b->pos.y + p->bottom[col] * boss_info(b)->sprite_width;
 }
 
 /* Does a shot (box: centre + size) touch the hull's drawing? It looks up the
@@ -784,7 +450,7 @@ static bool hits_hull(const Boss *b, Vec2 center, Vec2 size)
     if (col < 0) return false;
     const BossProfile *p = &BOSS_PROFILES[b->type];
     if (p->top[col] > p->bottom[col]) return false;
-    float w = info(b)->sprite_width;
+    float w = boss_info(b)->sprite_width;
     float top = b->pos.y + p->top[col] * w, bottom = b->pos.y + p->bottom[col] * w;
     return center.y - size.y * 0.5f <= bottom && center.y + size.y * 0.5f >= top;
 }
@@ -809,7 +475,7 @@ static bool reaches(const Boss *b, Vec2 c, Vec2 size, Vec2 box_center, Vec2 box_
 static bool shield_blocks(const Boss *b, Vec2 p)
 {
     Vec2 d = vec2_sub(p, boss_core_pos(b));
-    float k = info(b)->scale;
+    float k = boss_info(b)->scale;
     float nx = d.x / (BOSS_SHIELD_RX * k), ny = d.y / (BOSS_SHIELD_RY * k);
     float dist = SDL_sqrtf(nx * nx + ny * ny);
     if (dist < 0.75f || dist > 1.25f) return false;
@@ -840,7 +506,7 @@ static void damage_core(Boss *b, int damage, bool *destroyed)
  * damage drop off quickly away from the middle. */
 static int hull_damage(const Boss *b, float x)
 {
-    float off = SDL_fabsf(x - (b->pos.x + info(b)->core_offset.x)) / (info(b)->hull_size.x * 0.5f);
+    float off = SDL_fabsf(x - (b->pos.x + boss_info(b)->core_offset.x)) / (boss_info(b)->hull_size.x * 0.5f);
     float near = 1.0f - SDL_clamp(off, 0.0f, 1.0f);
     return 1 + (int)SDL_roundf((float)(BOSS_CORE_DAMAGE - 2) * near * near);
 }
@@ -861,7 +527,7 @@ BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed, int *damage)
     if (b->state != BOSS_FIGHTING) {
         return BOSS_PART_NONE;   /* flying in or blowing up: shots pass */
     }
-    const BossTypeInfo *t = info(b);
+    const BossTypeInfo *t = boss_info(b);
     for (int i = 0; i < t->part_count; i++) {
         if (b->turret_hp[i] > 0 && reaches(b, center, size, boss_turret_pos(b, i), t->part_size, true)) {
             b->turret_hp[i]--;

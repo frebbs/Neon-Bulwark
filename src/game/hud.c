@@ -28,7 +28,6 @@ static const Color MODIFIER = { 1.0f, 0.45f, 0.15f, 1.0f };   /* hot orange: "th
  * for scale 1 to where it goes at scale 's'. */
 #define HUD_LARGE_SCALE 1.25f
 #define HUD_EDGE        40.0f     /* margin from the left and right edges */
-#define HUD_BOTTOM_MID  1054.0f   /* middle of the strip under the ground line */
 
 static float hud_scale(const Renderer *r)
 {
@@ -374,15 +373,15 @@ static void draw_walls_upgraded(const struct World *w, Renderer *r, float s, flo
     }
 }
 
-void hud_draw(const struct World *w, Renderer *r, const Art *art)
+/* The strip along the top: score, combo and medal chain, hi-score, wave,
+ * lives and modifiers, and the DEV / ASSISTED warnings. */
+static void draw_top_bar(const struct World *w, Renderer *r, const Art *art, float s)
 {
     /* Text buffer on the stack. snprintf formats numbers into it and never
      * writes past 'sizeof text' bytes. */
-    char text[96];   /* room for "WAVE 99   CORE WARDEN: FORTIFIED APPROACHING" */
+    char text[96];
     const float center_x = (float)GAME_WIDTH * 0.5f;
-    const float s = hud_scale(r);   /* 1, or bigger with HUD SIZE: LARGE */
     const float right = (float)GAME_WIDTH - HUD_EDGE;
-
     /* Score (left). "%07d" pads with zeros to 7 digits: 0001230. */
     font_draw_text(r, "SCORE", vec2(HUD_EDGE, 24.0f * s), 20.0f * s, FONT_ALIGN_LEFT, LABEL);
     snprintf(text, sizeof text, "%07d", w->score);
@@ -399,7 +398,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         renderer_rect(r, vec2(cx + 70.0f * s * left, 57.0f * s), 140.0f * s * left, 4.0f * s, BANNER);
     }
     if (w->medal_chain > 0) {
-        snprintf(text, sizeof text, "MEDAL %d", 100 * SDL_min(w->medal_chain + 1, 20));   /* the NEXT medal's value */
+        snprintf(text, sizeof text, "MEDAL %d", world_next_medal_value(w));   /* the NEXT medal's value */
         font_draw_text(r, text, vec2(from_left(300.0f, s), 66.0f * s), 20.0f * s, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
     }
 
@@ -433,26 +432,21 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         else                        snprintf(text, sizeof text, "ASSISTED  NO HI SCORE");
         font_draw_text(r, text, vec2(center_x, (w->cheated ? 124.0f : 100.0f) * s), 18.0f * s, FONT_ALIGN_CENTER, ASSIST);
     }
+}
 
-    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS) {
-        draw_weapon(&w->player, r);
-        draw_active(w, r);
-    }
-    draw_owned_upgrades(&w->upgrades, r);
-    if (w->phase != PHASE_GAME_OVER) {
-        draw_storage(&w->storage, r, w->tick, art);   /* stored specials survive a death: keep showing them */
-    }
-
-    /* The boss's health bar, across the top under the scores. */
-    if (boss_active(&w->boss)) {
-        draw_boss_bar(&w->boss, r);
-    }
-
-    /* Centre-screen banners, depending on the phase. */
+/* Centre-screen banners, depending on the phase: the wave intro (or the
+ * boss warning), the upgrade pick, the bonus stage, the wave event's
+ * warning and GAME OVER. */
+static void draw_banners(const struct World *w, Renderer *r, float s)
+{
+    char text[96];   /* room for "WAVE 99   CORE WARDEN: FORTIFIED APPROACHING" */
+    const float center_x = (float)GAME_WIDTH * 0.5f;
+    char mods[96];
+    modifier_text(w->wave_def.modifiers, "  ", mods, sizeof mods);
     if (w->phase == PHASE_WAVE_INTRO && boss_active(&w->boss)) {
         /* A boss wave: a blinking warning instead of the wave number. */
         float t = w->phase_time;
-        if ((t - (float)(int)t) < 0.7f) {
+        if (r->style.reduce_flashing || (t - (float)(int)t) < 0.7f) {   /* reduce flashing: steady */
             font_draw_text(r, "WARNING", vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, BOSS_RED);
         }
         char title[48];
@@ -484,9 +478,29 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         font_draw_text(r, text, vec2(center_x, 550.0f), 34.0f * s, FONT_ALIGN_CENTER, VALUE);
         /* Blink the prompt: visible for the first half of each second. */
         float t = w->phase_time;
-        if (t > 1.2f && (t - (float)(int)t) < 0.6f) {
+        if (t > 1.2f && (r->style.reduce_flashing || (t - (float)(int)t) < 0.6f)) {
             font_draw_text(r, "FIRE: PLAY AGAIN   ESC: TITLE", vec2(center_x, 640.0f), 28.0f * s,
                            FONT_ALIGN_CENTER, LABEL);
         }
     }
+}
+
+void hud_draw(const struct World *w, Renderer *r, const Art *art)
+{
+    const float s = hud_scale(r);   /* 1, or bigger with HUD SIZE: LARGE */
+    draw_top_bar(w, r, art, s);
+    if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS) {
+        draw_weapon(&w->player, r);
+        draw_active(w, r);
+    }
+    draw_owned_upgrades(&w->upgrades, r);
+    if (w->phase != PHASE_GAME_OVER) {
+        draw_storage(&w->storage, r, w->tick, art);   /* stored specials survive a death: keep showing them */
+    }
+
+    /* The boss's health bar, across the top under the scores. */
+    if (boss_active(&w->boss)) {
+        draw_boss_bar(&w->boss, r);
+    }
+    draw_banners(w, r, s);
 }

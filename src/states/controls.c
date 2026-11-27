@@ -9,8 +9,9 @@
  * gamepad page it listens for a pad button instead (the triggers count): B
  * cancels and BACK empties the slot.
  *
- * The menu keys themselves (arrows, Enter, Esc, Backspace) can't be bound,
- * so the menus always work, whatever the player does here; neither can the
+ * The menu keys themselves (Enter, Esc, Backspace) can't be bound at all,
+ * and the menu's arrows, W, S and the d-pad only to MOVE LEFT / RIGHT, so
+ * the menus always work, whatever the player does here; neither can the
  * pad's B, Start or Guide.
  *
  * Changes go straight into app->input (so they work at once) and are copied
@@ -62,8 +63,10 @@ static void controls_enter(App *app)
     app->screens.controls.pad       = false;
 }
 
-/* Copies the bindings into the settings and writes the save file. */
-static void leave(App *app)
+/* Copies the bindings into the settings. Done after every change (M14
+ * review: a window closed while on this screen used to save the old
+ * bindings), and app_save writes them when leaving the screen. */
+static void store_bindings(App *app)
 {
     for (int a = 0; a < ACTION_COUNT; a++) {
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
@@ -71,9 +74,12 @@ static void leave(App *app)
             app->save.settings.pads[a][b] = app->input.pads[a][b];
         }
     }
+}
+
+static void leave(App *app)
+{
+    store_bindings(app);
     app_save(app);
-    app_ui_sound(app, SFX_MENU_SELECT);
-    state_pop(app);
 }
 
 /* Listening on the gamepad page: the next fresh pad press decides (the
@@ -88,11 +94,13 @@ static void update_listening_pad(App *app)
         app_ui_sound(app, SFX_MENU_MOVE);
     } else if (key == SDL_SCANCODE_BACKSPACE || button == SDL_GAMEPAD_BUTTON_BACK) { /* empty */
         input_bind_button(&app->input, action, app->screens.controls.slot, INPUT_PAD_NONE);
+        store_bindings(app);
         app->screens.controls.listening = false;
         app_ui_sound(app, SFX_MENU_SELECT);
     } else if (button == INPUT_PAD_NONE) {
         return;                                                                    /* nothing yet */
     } else if (input_bind_button(&app->input, action, app->screens.controls.slot, button)) {
+        store_bindings(app);
         app->screens.controls.listening = false;
         app_ui_sound(app, SFX_MENU_SELECT);
     } else {
@@ -115,9 +123,11 @@ static void update_listening(App *app)
         app_ui_sound(app, SFX_MENU_MOVE);
     } else if (key == SDL_SCANCODE_BACKSPACE) {             /* empty this slot */
         input_bind_key(&app->input, action, app->screens.controls.slot, SDL_SCANCODE_UNKNOWN);
+        store_bindings(app);
         app->screens.controls.listening = false;
         app_ui_sound(app, SFX_MENU_SELECT);
     } else if (input_bind_key(&app->input, action, app->screens.controls.slot, key)) {
+        store_bindings(app);
         app->screens.controls.listening = false;
         app_ui_sound(app, SFX_MENU_SELECT);
     } else {
@@ -158,6 +168,7 @@ static void controls_update(App *app, float dt)
         } else if (m->selected == ITEM_RESET) {
             if (app->screens.controls.pad) input_reset_buttons(&app->input);   /* only this page's device */
             else                   input_reset_keys(&app->input);
+            store_bindings(app);
             app_ui_sound(app, SFX_MENU_SELECT);
         } else {
             leave(app);

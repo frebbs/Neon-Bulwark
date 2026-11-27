@@ -365,77 +365,96 @@ static void note_broken(Barriers *b, const BarrierSegment *s)
     if (b->broken_count < BARRIER_BROKEN_MAX) b->broken[b->broken_count++] = s->pos;
 }
 
-BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage, bool from_below)
+/* A function that looks at one living cell (M14: the three loops below used
+ * to repeat the band test, the per-wall cell range and the row/column walk;
+ * now they share for_each_cell and pass what to DO as a function pointer).
+ * 'ctx' carries whatever that function needs, as in the event bus. */
+typedef void (*CellVisitor)(Barriers *b, BarrierSegment *s, void *ctx);
+
+/* Calls 'visit' for every LIVING cell whose grid square could touch the
+ * box (x0, y0)-(x1, y1). The visitor still tests each one exactly. */
+static void for_each_cell(Barriers *b, float x0, float y0, float x1, float y1, CellVisitor visit, void *ctx)
 {
-    if (outside_band(b, center, size.y)) return NULL;
-    const Vec2 seg_size = vec2(BARRIER_SEG_W, BARRIER_SEG_H);
-    const float hx = size.x * 0.5f, hy = size.y * 0.5f;
-    BarrierSegment *best = NULL;
     for (int w = 0; w < b->wall_count; w++) {
         int c0, c1, r0, r1;
-        if (!cell_range(b, w, center.x - hx, center.y - hy, center.x + hx, center.y + hy, &c0, &c1, &r0, &r1)) continue;
+        if (!cell_range(b, w, x0, y0, x1, y1, &c0, &c1, &r0, &r1)) continue;
         for (int row = r0; row <= r1; row++) {
             for (int col = c0; col <= c1; col++) {
                 BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
-                if (s->hp <= 0 || !aabb_overlap(center, size, s->pos, seg_size)) continue;
-                /* Keep the lowest cell for a shot coming from below, the
-                 * highest for anything coming down. */
-                if (best == NULL || (from_below ? s->pos.y > best->pos.y : s->pos.y < best->pos.y)) best = s;
+                if (s->hp > 0) visit(b, s, ctx);
             }
         }
     }
-    if (best != NULL && damage > 0) {
-        best->hp    = SDL_max(best->hp - damage, 0);
-        best->flash = FLASH_TIME;
-        if (best->hp == 0) note_broken(b, best);
+}
+
+/* What barriers_hit_box looks for: the touched cell nearest the side the
+ * thing comes from. */
+typedef struct HitSearch {
+    Vec2 center, size;
+    bool from_below;
+    BarrierSegment *best;
+} HitSearch;
+
+static void visit_hit(Barriers *b, BarrierSegment *s, void *ctx)
+{
+    (void)b;
+    HitSearch *h = ctx;
+    if (!aabb_overlap(h->center, h->size, s->pos, vec2(BARRIER_SEG_W, BARRIER_SEG_H))) return;
+    /* Keep the lowest cell for a shot coming from below, the highest for
+     * anything coming down. */
+    if (h->best == NULL || (h->from_below ? s->pos.y > h->best->pos.y : s->pos.y < h->best->pos.y)) h->best = s;
+}
+
+BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage, bool from_below)
+{
+    if (outside_band(b, center, size.y)) return NULL;
+    HitSearch h = { .center = center, .size = size, .from_below = from_below, .best = NULL };
+    for_each_cell(b, center.x - size.x * 0.5f, center.y - size.y * 0.5f,
+                  center.x + size.x * 0.5f, center.y + size.y * 0.5f, visit_hit, &h);
+    if (h.best != NULL && damage > 0) {
+        h.best->hp    = SDL_max(h.best->hp - damage, 0);
+        h.best->flash = FLASH_TIME;
+        if (h.best->hp == 0) note_broken(b, h.best);
     }
-    return best;
+    return h.best;
+}
+
+/* What the two erase functions remove: every cell inside a box, or every
+ * cell whose centre is within a radius. */
+typedef struct EraseArea {
+    Vec2  center, size;   /* the box (erase_box)             */
+    float radius;         /* > 0: a circle instead (erase_circle) */
+    int   removed;
+} EraseArea;
+
+static void visit_erase(Barriers *b, BarrierSegment *s, void *ctx)
+{
+    EraseArea *e = ctx;
+    bool inside = (e->radius > 0.0f) ? vec2_length(vec2_sub(s->pos, e->center)) <= e->radius
+                                     : aabb_overlap(e->center, e->size, s->pos, vec2(BARRIER_SEG_W, BARRIER_SEG_H));
+    if (!inside) return;
+    s->hp = 0;
+    note_broken(b, s);
+    e->removed++;
 }
 
 int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size)
 {
     if (outside_band(b, center, size.y)) return 0;
-    const Vec2 seg_size = vec2(BARRIER_SEG_W, BARRIER_SEG_H);
-    const float hx = size.x * 0.5f, hy = size.y * 0.5f;
-    int removed = 0;
-    for (int w = 0; w < b->wall_count; w++) {
-        int c0, c1, r0, r1;
-        if (!cell_range(b, w, center.x - hx, center.y - hy, center.x + hx, center.y + hy, &c0, &c1, &r0, &r1)) continue;
-        for (int row = r0; row <= r1; row++) {
-            for (int col = c0; col <= c1; col++) {
-                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
-                if (s->hp > 0 && aabb_overlap(center, size, s->pos, seg_size)) {
-                    s->hp = 0;
-                    note_broken(b, s);
-                    removed++;
-                }
-            }
-        }
-    }
-    return removed;
+    EraseArea e = { .center = center, .size = size };
+    for_each_cell(b, center.x - size.x * 0.5f, center.y - size.y * 0.5f,
+                  center.x + size.x * 0.5f, center.y + size.y * 0.5f, visit_erase, &e);
+    return e.removed;
 }
 
 int barriers_erase_circle(Barriers *b, Vec2 center, float radius)
 {
     radius *= b->blast_scale;   /* tier x layout (0 for "no walls": outside_band says no) */
     if (outside_band(b, center, radius * 2.0f)) return 0;
-    int removed = 0;
-    for (int w = 0; w < b->wall_count; w++) {
-        int c0, c1, r0, r1;
-        if (!cell_range(b, w, center.x - radius, center.y - radius, center.x + radius, center.y + radius,
-                        &c0, &c1, &r0, &r1)) continue;
-        for (int row = r0; row <= r1; row++) {
-            for (int col = c0; col <= c1; col++) {
-                BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
-                if (s->hp > 0 && vec2_length(vec2_sub(s->pos, center)) <= radius) {
-                    s->hp = 0;
-                    note_broken(b, s);
-                    removed++;
-                }
-            }
-        }
-    }
-    return removed;
+    if (radius <= 0.0f) return 0;   /* nothing to blow out (and keeps visit_erase in circle mode) */
+    EraseArea e = { .center = center, .radius = radius };
+    for_each_cell(b, center.x - radius, center.y - radius, center.x + radius, center.y + radius, visit_erase, &e);
+    return e.removed;
 }
 
 float barriers_top_at(const Barriers *b, float x, float half, float none)

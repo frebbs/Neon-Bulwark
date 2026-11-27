@@ -72,6 +72,7 @@ typedef struct App {
     char           stats_path[1024];          /* stats.cfg; empty = not saved */
     Scores         scores;                    /* M13: the top-10 tables (scores.cfg) */
     char           scores_path[1024];         /* empty = not saved */
+    Uint64         progress_retry_ns;         /* M14: after a failed write, don't try again before this (SDL_GetTicksNS) */
 
     /* Screens. The stack of what's showing, and each screen's own data
      * (states/screens.h, M13: was loose fields here, TD-019). The data lives

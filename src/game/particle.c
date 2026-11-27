@@ -91,6 +91,82 @@ void particles_update(ParticleSystem *ps, float dt)
  * Drawing
  * --------------------------------------------------------------------------- */
 
+/* One particle, already positioned and faded: 't' runs 0 (born) to 1
+ * (gone), 'c' is its colour after the fade, 'i' its slot (an ember's
+ * flicker rhythm). */
+static void draw_particle(Renderer *r, const Particle *p, int i, Vec2 pos, Color c, float t, float fade, const Texture *dot)
+{
+    switch (p->kind) {
+    case PARTICLE_SPARK: {
+        /* The tail points back along the velocity, 30 ms worth of travel,
+         * so the streak shrinks as drag slows the spark down. */
+        Vec2 tail = vec2_sub(pos, vec2_scale(p->vel, 0.03f));
+        renderer_line(r, tail, pos, p->size, c);
+        break;
+    }
+    case PARTICLE_DOT: {
+        float s = p->size * (1.0f - 0.6f * t);
+        renderer_rect(r, pos, s, s, c);
+        break;
+    }
+    case PARTICLE_SHARD: {
+        Vec2 half = vec2(SDL_cosf(p->angle) * p->length * 0.5f, SDL_sinf(p->angle) * p->length * 0.5f);
+        renderer_line(r, vec2_sub(pos, half), vec2_add(pos, half), p->size, c);
+        break;
+    }
+    case PARTICLE_EMBER: {
+        /* A hot dot that flickers (two sines per ember, from its slot)
+         * and shrinks as it cools. */
+        float flick = 0.75f + 0.25f * SDL_sinf(p->age * 37.0f + (float)i);
+        float s = p->size * (1.0f - 0.5f * t);
+        Color e = color_scale(c, flick);
+        if (dot != NULL) renderer_sprite(r, dot, pos, s, s, 0.0f, e);
+        else             renderer_rect(r, pos, s * 0.4f, s * 0.4f, e);
+        break;
+    }
+    case PARTICLE_SMOKE: {
+        /* A soft puff growing to twice its size, thinning as it goes;
+         * its alpha rises quickly first (it billows out) then fades. */
+        if (dot == NULL) break;
+        float s = p->size * (1.0f + 1.2f * t);
+        Color sm = p->color;
+        sm.a *= SDL_min(t * 6.0f, 1.0f) * fade;
+        renderer_sprite(r, dot, pos, s, s, p->angle, sm);
+        break;
+    }
+    case PARTICLE_FLASH: {
+        /* A round glow that swells a little as it fades. It used to be a
+         * square DOT, which showed as a hard white box, worst during the
+         * hit-stop freeze when it stayed full size for 8 ticks. */
+        float radius = p->size * 0.5f * (1.0f + 0.5f * t);
+        if (r->style.reduce_flashing) {
+            /* Accessibility: a dimmer, smaller glow instead of a
+             * white-hot burst (the sparks and rings still show the hit). */
+            radius *= 0.7f;
+            c = color_scale(c, 0.3f);
+        }
+        if (dot != NULL) renderer_sprite(r, dot, pos, radius * 2.6f, radius * 2.6f, 0.0f, c);   /* M12: softer, and 6 vertices instead of 72 */
+        else             renderer_glow(r, pos, radius, c);
+        break;
+    }
+    case PARTICLE_RING: {
+        enum { SIDES = 20 };
+        Vec2 pts[SIDES];   /* a small array on the stack, gone when this block ends */
+        /* "Ease out": 1 - (1-t)^2 grows fast first, then slows, like a
+         * real shock wave losing energy. */
+        float ease   = 1.0f - fade * fade;
+        float radius = lerpf(p->radius_start, p->radius_end, ease);
+        for (int k = 0; k < SIDES; k++) {
+            float a = (float)k * (SDL_PI_F * 2.0f / (float)SIDES);
+            pts[k] = vec2(SDL_cosf(a) * radius, SDL_sinf(a) * radius);
+        }
+        /* neon_poly brightens again, so undo part of that for rings. */
+        neon_poly(r, pts, SIDES, pos, p->size * (0.4f + 0.6f * fade), color_scale(c, 0.6f));
+        break;
+    }
+    }
+}
+
 void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha, const Texture *dot)
 {
     /* Two passes (M12): first everything drawn with the soft dot (embers,
@@ -114,75 +190,7 @@ void particles_draw(const ParticleSystem *ps, Renderer *r, float alpha, const Te
         Color c = color_scale(p->color, 0.35f + 0.65f * fade);
         c.a *= fade;
 
-        switch (p->kind) {
-        case PARTICLE_SPARK: {
-            /* The tail points back along the velocity, 30 ms worth of travel,
-             * so the streak shrinks as drag slows the spark down. */
-            Vec2 tail = vec2_sub(pos, vec2_scale(p->vel, 0.03f));
-            renderer_line(r, tail, pos, p->size, c);
-            break;
-        }
-        case PARTICLE_DOT: {
-            float s = p->size * (1.0f - 0.6f * t);
-            renderer_rect(r, pos, s, s, c);
-            break;
-        }
-        case PARTICLE_SHARD: {
-            Vec2 half = vec2(SDL_cosf(p->angle) * p->length * 0.5f, SDL_sinf(p->angle) * p->length * 0.5f);
-            renderer_line(r, vec2_sub(pos, half), vec2_add(pos, half), p->size, c);
-            break;
-        }
-        case PARTICLE_EMBER: {
-            /* A hot dot that flickers (two sines per ember, from its slot)
-             * and shrinks as it cools. */
-            float flick = 0.75f + 0.25f * SDL_sinf(p->age * 37.0f + (float)i);
-            float s = p->size * (1.0f - 0.5f * t);
-            Color e = color_scale(c, flick);
-            if (dot != NULL) renderer_sprite(r, dot, pos, s, s, 0.0f, e);
-            else             renderer_rect(r, pos, s * 0.4f, s * 0.4f, e);
-            break;
-        }
-        case PARTICLE_SMOKE: {
-            /* A soft puff growing to twice its size, thinning as it goes;
-             * its alpha rises quickly first (it billows out) then fades. */
-            if (dot == NULL) break;
-            float s = p->size * (1.0f + 1.2f * t);
-            Color sm = p->color;
-            sm.a *= SDL_min(t * 6.0f, 1.0f) * fade;
-            renderer_sprite(r, dot, pos, s, s, p->angle, sm);
-            break;
-        }
-        case PARTICLE_FLASH: {
-            /* A round glow that swells a little as it fades. It used to be a
-             * square DOT, which showed as a hard white box, worst during the
-             * hit-stop freeze when it stayed full size for 8 ticks. */
-            float radius = p->size * 0.5f * (1.0f + 0.5f * t);
-            if (r->style.reduce_flashing) {
-                /* Accessibility: a dimmer, smaller glow instead of a
-                 * white-hot burst (the sparks and rings still show the hit). */
-                radius *= 0.7f;
-                c = color_scale(c, 0.3f);
-            }
-            if (dot != NULL) renderer_sprite(r, dot, pos, radius * 2.6f, radius * 2.6f, 0.0f, c);   /* M12: softer, and 6 vertices instead of 72 */
-            else             renderer_glow(r, pos, radius, c);
-            break;
-        }
-        case PARTICLE_RING: {
-            enum { SIDES = 20 };
-            Vec2 pts[SIDES];   /* a small array on the stack, gone when this block ends */
-            /* "Ease out": 1 - (1-t)^2 grows fast first, then slows, like a
-             * real shock wave losing energy. */
-            float ease   = 1.0f - fade * fade;
-            float radius = lerpf(p->radius_start, p->radius_end, ease);
-            for (int k = 0; k < SIDES; k++) {
-                float a = (float)k * (SDL_PI_F * 2.0f / (float)SIDES);
-                pts[k] = vec2(SDL_cosf(a) * radius, SDL_sinf(a) * radius);
-            }
-            /* neon_poly brightens again, so undo part of that for rings. */
-            neon_poly(r, pts, SIDES, pos, p->size * (0.4f + 0.6f * fade), color_scale(c, 0.6f));
-            break;
-        }
-        }
+        draw_particle(r, p, i, pos, c, t, fade, dot);
         renderer_reset_scale(r);
     }
 }

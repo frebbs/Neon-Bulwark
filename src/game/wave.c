@@ -71,7 +71,7 @@ void wave_center_rows(WaveDef *def)
      * sets the wave's width; every narrower row moves right by half the
      * difference, so it sits centred under the others instead of hanging
      * off to the left (short rows read as "enemies missing"). */
-    int first[FORMATION_ROWS], last[FORMATION_ROWS], widest = 0;
+    int first[FORMATION_ROWS], last[FORMATION_ROWS], target = -1, widest = -1;
     for (int r = 0; r < FORMATION_ROWS; r++) {
         first[r] = FORMATION_COLS;
         last[r]  = -1;
@@ -80,16 +80,20 @@ void wave_center_rows(WaveDef *def)
             if (c < first[r]) first[r] = c;
             last[r] = c;
         }
-        if (last[r] >= 0) widest = SDL_max(widest, last[r] + 1);   /* rows start at column 0 */
+        if (last[r] >= 0 && last[r] - first[r] > widest) {
+            widest = last[r] - first[r];
+            target = first[r] + last[r];   /* twice the widest row's middle */
+        }
     }
     for (int r = 0; r < FORMATION_ROWS; r++) {
         if (last[r] < 0) continue;
-        /* Move the row's middle, (first + last) / 2, to the wave's middle,
-         * (widest - 1) / 2. Both halves are kept doubled so the division
-         * comes last (whole numbers). A row that is already centred, gaps
+        /* Move the row's middle, (first + last) / 2, to the widest row's
+         * middle (M14: it was measured from column 0, so a widest row that
+         * starts with dots left the short rows a cell off-centre). Both
+         * halves are kept doubled so the division comes last. A row that is already centred, gaps
          * and all (".DDD......DDD."), stays put (M11 fix: those used to be
          * pushed right as if they started at column 0). */
-        int shift = ((widest - 1) - (first[r] + last[r])) / 2;
+        int shift = (target - (first[r] + last[r])) / 2;
         if (shift <= 0) continue;
         for (int c = FORMATION_COLS - 1; c >= 0; c--) {   /* right to left, so nothing is overwritten */
             def->cells[r][c] = (c - shift >= 0) ? def->cells[r][c - shift] : WAVE_EMPTY;
@@ -132,35 +136,73 @@ typedef struct ParseState {
 
 /* Called by kv_parse for every "key = value" line. 'section' is the text in
  * the last [brackets]: "wave 3", "loop"... */
+/* A section line was seen ('section' differs from the last one): a
+ * "[wave N]" section starts the next wave of the set. kv_parse doesn't
+ * report section lines themselves, so on_entry notices the name changing. */
+static void begin_section(ParseState *ps, const char *section)
+{
+    SDL_strlcpy(ps->section, section, sizeof ps->section);
+    ps->current   = NULL;
+    ps->rows_read = 0;
+    long number;
+    if (strncmp(section, "wave ", 5) == 0 && kv_parse_int(section + 5, &number)) {
+        if (number != ps->set->count + 1 || ps->set->count >= WAVE_SET_MAX) {
+            SDL_Log("waves: [%s] is out of order or too many (expected wave %d)", section, ps->set->count + 1);
+            ps->ok = false;
+            return;
+        }
+        ps->current = &ps->set->waves[ps->set->count++];
+        ps->current->kind = WAVE_FORMATION;
+        /* Start with every cell empty; "row" lines fill them in. */
+        for (int r = 0; r < FORMATION_ROWS; r++) {
+            for (int c = 0; c < FORMATION_COLS; c++) ps->current->cells[r][c] = WAVE_EMPTY;
+        }
+    }
+}
+
+/* One "row = RRRR..RRRR <" line: the next row of the current wave. */
+static void parse_row(ParseState *ps, const char *section, const char *value)
+{
+    if (ps->rows_read >= FORMATION_ROWS) {
+        SDL_Log("waves: [%s] has more than %d rows; extra rows ignored", section, FORMATION_ROWS);
+        return;
+    }
+    bool bad = false;
+    int  row = ps->rows_read;
+    /* The letters run up to the first space; after it an optional
+     * movement marker (M11): '<' or '>' = the row slides on its own,
+     * starting left or right ('<<' / '>>' = fast), '~' = it weaves.
+     * strcspn counts the characters before the first space or tab. */
+    size_t len = strcspn(value, " \t");
+    for (int c = 0; c < FORMATION_COLS && (size_t)c < len; c++) {
+        ps->current->cells[row][c] = cell_from_letter(value[c], &bad);
+    }
+    if (len > FORMATION_COLS) SDL_Log("waves: [%s] row %d is longer than %d; the rest is ignored", section, row + 1, FORMATION_COLS);
+    if (bad) SDL_Log("waves: [%s] row %d has an unknown letter (used '.')", section, row + 1);
+    const char *mark = value + len;
+    while (*mark == ' ' || *mark == '\t') mark++;   /* skip the spaces: a pointer walking along the string */
+    if (*mark == '<' || *mark == '>') {
+        bool fast = mark[1] == mark[0];
+        ps->current->row_move[row]  = ROW_SLIDE;
+        ps->current->row_speed[row] = (fast ? 1.5f : 1.0f) * (*mark == '<' ? -1.0f : 1.0f);
+    } else if (*mark == '~') {
+        ps->current->row_move[row] = ROW_WEAVE;
+    } else if (*mark != '\0') {
+        SDL_Log("waves: [%s] row %d: unknown marker '%s' (use < > << >> ~)", section, row + 1, mark);
+    }
+    ps->rows_read++;
+}
+
 static void on_entry(void *ctx, const char *section, const char *key, const char *value)
 {
     ParseState *ps = ctx;   /* void * converts to any object pointer without a cast */
-
-    /* A new section starts a new wave. kv_parse doesn't report section
-     * lines themselves, so we notice the name changing instead. */
-    if (strcmp(section, ps->section) != 0) {
-        SDL_strlcpy(ps->section, section, sizeof ps->section);
-        ps->current   = NULL;
-        ps->rows_read = 0;
-        long number;
-        if (strncmp(section, "wave ", 5) == 0 && kv_parse_int(section + 5, &number)) {
-            if (number != ps->set->count + 1 || ps->set->count >= WAVE_SET_MAX) {
-                SDL_Log("waves: [%s] is out of order or too many (expected wave %d)", section, ps->set->count + 1);
-                ps->ok = false;
-                return;
-            }
-            ps->current = &ps->set->waves[ps->set->count++];
-            ps->current->kind = WAVE_FORMATION;
-            /* Start with every cell empty; "row" lines fill them in. */
-            for (int r = 0; r < FORMATION_ROWS; r++) {
-                for (int c = 0; c < FORMATION_COLS; c++) ps->current->cells[r][c] = WAVE_EMPTY;
-            }
-        }
-    }
+    if (strcmp(section, ps->section) != 0) begin_section(ps, section);
 
     if (strcmp(section, "loop") == 0 && strcmp(key, "from") == 0) {
         long from;
-        if (kv_parse_int(value, &from)) ps->set->loop_from = (int)from;
+        /* Range-checked before the cast (M14: "4294967297" became 1). */
+        if (kv_parse_int(value, &from) && from >= 1 && from <= WAVE_SET_MAX) ps->set->loop_from = (int)from;
+        else SDL_Log("waves: [loop] from = %s is not a wave number", value);
         return;
     }
     if (ps->current == NULL) {
@@ -183,6 +225,7 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
     } else if (strcmp(key, "spread") == 0) {
         /* A decimal number: SDL_atof reads "1.25" (0 if it isn't one). */
         float s = (float)SDL_atof(value);
+        if (!(s >= 1.0f)) s = 1.0f;   /* M14: also catches "nan" (every comparison with NaN is false), which clamp lets through */
         ps->current->spread = SDL_clamp(s, 1.0f, WAVE_SPREAD_MAX);
     } else if (strcmp(key, "event") == 0) {
         WaveEventType type = wave_event_from_key(value);
@@ -220,34 +263,7 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
             if (strstr(value, MODS[m].key) != NULL) ps->current->modifiers |= 1u << m;
         }
     } else if (strcmp(key, "row") == 0) {
-        if (ps->rows_read >= FORMATION_ROWS) {
-            SDL_Log("waves: [%s] has more than %d rows; extra rows ignored", section, FORMATION_ROWS);
-            return;
-        }
-        bool bad = false;
-        int  row = ps->rows_read;
-        /* The letters run up to the first space; after it an optional
-         * movement marker (M11): '<' or '>' = the row slides on its own,
-         * starting left or right ('<<' / '>>' = fast), '~' = it weaves.
-         * strcspn counts the characters before the first space or tab. */
-        size_t len = strcspn(value, " \t");
-        for (int c = 0; c < FORMATION_COLS && (size_t)c < len; c++) {
-            ps->current->cells[row][c] = cell_from_letter(value[c], &bad);
-        }
-        if (len > FORMATION_COLS) SDL_Log("waves: [%s] row %d is longer than %d; the rest is ignored", section, row + 1, FORMATION_COLS);
-        if (bad) SDL_Log("waves: [%s] row %d has an unknown letter (used '.')", section, row + 1);
-        const char *mark = value + len;
-        while (*mark == ' ' || *mark == '\t') mark++;   /* skip the spaces: a pointer walking along the string */
-        if (*mark == '<' || *mark == '>') {
-            bool fast = mark[1] == mark[0];
-            ps->current->row_move[row]  = ROW_SLIDE;
-            ps->current->row_speed[row] = (fast ? 1.5f : 1.0f) * (*mark == '<' ? -1.0f : 1.0f);
-        } else if (*mark == '~') {
-            ps->current->row_move[row] = ROW_WEAVE;
-        } else if (*mark != '\0') {
-            SDL_Log("waves: [%s] row %d: unknown marker '%s' (use < > << >> ~)", section, row + 1, mark);
-        }
-        ps->rows_read++;
+        parse_row(ps, section, value);
     }
 }
 
