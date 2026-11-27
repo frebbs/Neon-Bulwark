@@ -111,6 +111,8 @@ typedef struct World {
     float      laser_floor;      /* walls/feature: where the Warden's laser ends (an Aegis wall or the ground) */
     WallTier   wall_tier_best;   /* the best wall tier built this game (WALL_AUTO before the first wave) */
     WallTier   walls_upgraded;   /* this wave brought a better tier (the intro banner names it); WALL_AUTO = no */
+    WallLayout wall_layout_last; /* walls stage 2: the layout of the last walls built */
+    bool       walls_new_layout; /* walls stage 2: this wave's layout differs from the last (the intro names it) */
     Pickups    pickups;          /* falling power-up capsules (M9) */
     Rng        rng;              /* gameplay randomness */
     Rng        drop_rng;         /* power-up drops only: a SEPARATE stream, so drops never

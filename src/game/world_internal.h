@@ -66,6 +66,7 @@ void powerups_apply_upgrades(World *w);
 /* Hit points of a fresh wall segment: the difficulty's, + TOUGHER WALLS. */
 int  powerups_wall_hp(const World *w);
 WallTier world_wall_tier(const World *w);   /* walls/feature: this wave's wall tier (world.c) */
+void world_build_walls(World *w);           /* walls stage 2: this wave's walls, fresh (world.c) */
 /* After a boss: fills w->offer. False if there's nothing left to offer. */
 bool powerups_offer_upgrades(World *w);
 /* PHASE_UPGRADE: left/right choose, FIRE takes it. True once taken. */

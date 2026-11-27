@@ -2847,6 +2847,127 @@ static void test_wall_tiers(void)
     CHECK(set.waves[0].walls == WALL_AEGIS && set.waves[1].walls == WALL_AUTO);
 }
 
+/* Walls stage 2: layouts (count, size and a twist each), regrowing
+ * CITADEL walls, sliding walls (SHIFTING COVER) and the intro naming a new
+ * layout. */
+static void test_wall_layouts(void)
+{
+    CHECK(wall_layout_from_key("citadel") == WALL_LAYOUT_CITADEL && wall_layout_from_key("bogus") == WALL_LAYOUT_COUNT);
+
+    /* Every tier x layout: inside the screen with gaps to hide in, and about
+     * as much wall as the tier's standard set-up (no layout is a giveaway
+     * or a fortress). */
+    static Barriers b;
+    for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
+        barriers_reset(&b, WORLD_BARRIER_Y, 2, (WallTier)t);
+        const int standard = barriers_alive_count(&b);
+        for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
+            const WallLayoutInfo *lay = wall_layout_info((WallLayout)l);
+            barriers_build(&b, WORLD_BARRIER_Y, 2, (WallTier)t, (WallLayout)l, false);
+            CHECK(b.layout == (WallLayout)l && b.tier == (WallTier)t);
+            CHECK(b.wall_count == (lay->walls > 0 ? lay->walls : wall_tier_info((WallTier)t)->walls));
+            CHECK(b.max_hp == 2 + wall_tier_info((WallTier)t)->hp_bonus + lay->hp_bonus);
+            int cells = barriers_alive_count(&b);
+            CHECK(cells * 4 >= standard * 3 && cells * 2 <= standard * 3);   /* 0.75x .. 1.5x */
+            for (int w = 0; w < b.wall_count; w++) {
+                float left = b.origin_x[w], right = b.origin_x[w] + (float)(b.cols[w] - 1) * BARRIER_STEP_X;
+                CHECK(b.cols[w] > 0 && b.cols[w] <= BARRIER_MAX_COLS);
+                CHECK(left > 0.0f && right < (float)GAME_WIDTH);
+                if (w > 0) CHECK(left > b.origin_x[w - 1] + (float)(b.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);
+            }
+        }
+    }
+
+    /* BULWARK: the same blast takes fewer cells out than the tier's
+     * standard wall (row 2, column 6 is solid in both). */
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, false);
+    int standard_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 20.0f);
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_BULWARK, false);
+    int bulwark_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 20.0f);
+    CHECK(standard_hole > 0 && bulwark_hole > 0 && bulwark_hole < standard_hole);
+
+    /* CITADEL: a hole grows back one cell per wall every regen_time, only
+     * where the shape had a cell, and never on other layouts. */
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_CITADEL, false);
+    const int full = barriers_alive_count(&b);
+    int hole = barriers_erase_circle(&b, b.segments[1][2 * BARRIER_MAX_COLS + 10].pos, 30.0f);
+    CHECK(hole > 3);
+    for (int t = 0; t < (int)(b.regen_time * (float)GAME_TICK_RATE) + 1; t++) barriers_update(&b, GAME_TICK_DT);
+    CHECK(barriers_alive_count(&b) == full - hole + 1);   /* one cell, in the only wall with a hole */
+    for (int t = 0; t < GAME_TICK_RATE * 120; t++) barriers_update(&b, GAME_TICK_DT);
+    CHECK(barriers_alive_count(&b) == full);              /* healed, and nothing grew outside the shape */
+    for (int w = 0; w < b.wall_count; w++) {
+        for (int i = 0; i < BARRIER_CELLS; i++) CHECK((b.segments[w][i].hp > 0) == b.solid[w][i]);
+    }
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_OUTPOSTS, false);
+    hole = barriers_erase_circle(&b, b.segments[1][2 * BARRIER_MAX_COLS + 4].pos, 20.0f);
+    const int holed = barriers_alive_count(&b);
+    for (int t = 0; t < GAME_TICK_RATE * 20; t++) barriers_update(&b, GAME_TICK_DT);
+    CHECK(hole > 0 && barriers_alive_count(&b) == holed);   /* OUTPOSTS never heal */
+
+    /* Sliding walls: the whole row moves together (cells, origins and the
+     * hit tests with it), stays on screen through a whole swing, and a
+     * standing wall never moves. */
+    for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
+        barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_AEGIS, (WallLayout)l, true);
+        CHECK(b.moving && b.shift_amp > 50.0f && b.shift_amp <= BARRIER_SHIFT_AMP);
+        const Vec2 start = b.segments[0][2 * BARRIER_MAX_COLS + 4].pos;
+        const float gap = b.origin_x[b.wall_count - 1] - b.origin_x[0];
+        float lo = 0.0f, hi = 0.0f;
+        for (int t = 0; t < (int)(BARRIER_SHIFT_PERIOD * (float)GAME_TICK_RATE); t++) {
+            barriers_update(&b, GAME_TICK_DT);
+            const int last = b.wall_count - 1;
+            CHECK(b.origin_x[0] - BARRIER_SEG_W * 0.5f >= BARRIER_SHIFT_MARGIN - 0.5f);
+            CHECK(b.origin_x[last] + (float)(b.cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f <= (float)GAME_WIDTH - BARRIER_SHIFT_MARGIN + 0.5f);
+            CHECK(SDL_fabsf((b.origin_x[last] - b.origin_x[0]) - gap) < 0.01f);   /* together: the gaps keep their size */
+            CHECK(SDL_fabsf(b.shift - b.shift_prev) < 2.0f);                     /* a glide, never a jump */
+            lo = SDL_min(lo, b.shift);
+            hi = SDL_max(hi, b.shift);
+        }
+        CHECK(hi > b.shift_amp * 0.98f && lo < -b.shift_amp * 0.98f);
+        CHECK(SDL_fabsf(b.segments[0][2 * BARRIER_MAX_COLS + 4].pos.x - (start.x + b.shift)) < 0.01f);   /* the cells moved too */
+    }
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, true);
+    for (int t = 0; t < (int)(BARRIER_SHIFT_PERIOD * 0.25f * (float)GAME_TICK_RATE); t++) barriers_update(&b, GAME_TICK_DT);
+    const BarrierSegment *moved = &b.segments[0][2 * BARRIER_MAX_COLS + 6];
+    CHECK(b.shift > b.shift_amp * 0.95f);
+    CHECK(barriers_hit_box(&b, moved->pos, vec2(4.0f, 4.0f), 0, true) == moved);   /* found where it is now */
+    CHECK(barriers_cover_x(&b, moved->pos.x) && !barriers_cover_x(&b, moved->pos.x - b.shift - 13.0f * BARRIER_STEP_X));
+    /* REPAIR puts rebuilt walls back where they were in the swing. */
+    float swing = b.move_time, where = b.origin_x[0];
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, true);
+    barriers_set_move_time(&b, swing);
+    CHECK(SDL_fabsf(b.origin_x[0] - where) < 0.01f && b.shift == b.shift_prev);
+    barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, false);
+    where = b.origin_x[0];
+    for (int t = 0; t < GAME_TICK_RATE * 3; t++) barriers_update(&b, GAME_TICK_DT);
+    CHECK(!b.moving && b.origin_x[0] == where);
+
+    /* In play: Classic's wave keys reach the walls, and the intro names a
+     * new layout (not on the first walls of a game). */
+    static WaveSet set;
+    CHECK(wave_set_parse(&set, "[wave 1]\nrow = RRRR\n[wave 2]\nrow = HHHH\nlayout = citadel\nmodifiers = shifting\n"
+                               "[wave 3]\nrow = HHHH\nlayout = citadel\n"));
+    CHECK(set.waves[1].layout == WALL_LAYOUT_CITADEL && (set.waves[1].modifiers & WAVE_MOD_SHIFT));
+    CHECK(set.waves[0].layout == WALL_LAYOUT_STANDARD && set.waves[0].modifiers == 0);
+    static World w;
+    GameSetup setup = { .mode = MODE_CLASSIC, .difficulty = DIFFICULTY_NORMAL, .seed = 5, .classic = &set };
+    world_start(&w, &setup);
+    CHECK(w.barriers.layout == WALL_LAYOUT_STANDARD && !w.barriers.moving && !w.walls_new_layout);
+    world_cheat_skip_wave(&w);
+    CHECK(w.wave == 2 && w.barriers.layout == WALL_LAYOUT_CITADEL && w.barriers.moving && w.walls_new_layout);
+    world_cheat_skip_wave(&w);
+    CHECK(w.wave == 3 && w.barriers.layout == WALL_LAYOUT_CITADEL && !w.barriers.moving && !w.walls_new_layout);
+
+    /* The shipped Classic waves use them on a few late waves. */
+    int shifting = 0, layouts = 0;
+    for (int i = 0; i < g_classic.count; i++) {
+        shifting += (g_classic.waves[i].modifiers & WAVE_MOD_SHIFT) ? 1 : 0;
+        layouts  += (g_classic.waves[i].layout != WALL_LAYOUT_STANDARD) ? 1 : 0;
+    }
+    CHECK(shifting >= 2 && layouts >= 3);
+}
+
 int main(void)
 {
     printf("test_world\n");
@@ -2879,6 +3000,7 @@ int main(void)
     test_hazards();
     test_barriers();
     test_wall_tiers();
+    test_wall_layouts();
     test_boss();
     test_progression();
     test_walls_on_restart();

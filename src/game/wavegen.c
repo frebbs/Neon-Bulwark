@@ -208,6 +208,22 @@ static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS], const int row_cel
     }
 }
 
+WallLayout wavegen_wall_layout(Uint64 seed, int wave)
+{
+    const int sector = (SDL_max(wave, 1) - 1) / 2;
+    /* Walk the sectors from the first: each pick is "anything but the
+     * last one" (the last + 1 + 0..COUNT-2, wrapped round), so two sectors
+     * in a row never look the same. A few hundred steps at most. */
+    WallLayout layout = WALL_LAYOUT_STANDARD;
+    for (int s = 1; s <= sector; s++) {
+        Rng rng;
+        rng_seed(&rng, seed, 0x3A11u + (Uint64)s);
+        int step = 1 + rng_range(&rng, 0, WALL_LAYOUT_COUNT - 1);
+        layout = (WallLayout)(((int)layout + step) % WALL_LAYOUT_COUNT);
+    }
+    return layout;
+}
+
 void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
 {
     if (wave < 1) wave = 1;
@@ -225,6 +241,8 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
      * whether or not you watched waves 1-6 being built. */
     Rng rng;
     rng_seed(&rng, seed, (Uint64)wave);
+
+    out->layout = wavegen_wall_layout(seed, wave);   /* boss waves have walls too */
 
     if (wave % BOSS_WAVE_EVERY == 0) {
         out->kind = WAVE_BOSS;
@@ -373,11 +391,20 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
         int wanted = 0;
         if (rng_float01(&rng) < chance) wanted++;
         if (wanted > 0 && f >= 6 && rng_float01(&rng) < 0.3f * budget_scale) wanted++;
+        /* Walls stage 2: from WAVEGEN_SHIFT_ALWAYS the walls always slide.
+         * It counts as one of the (at most two) modifiers. */
+        if (wave >= WAVEGEN_SHIFT_ALWAYS) {
+            out->modifiers |= WAVE_MOD_SHIFT;
+            wanted = SDL_max(wanted, 1);
+        }
         /* Random picks; a pick that's already taken, or DIVE STORM in a wave
          * without Divers, is skipped. Bounded tries, so it always ends. */
         for (int tries = 0; tries < 20 && wave_mod_count(out->modifiers) < wanted; tries++) {
             unsigned flag = 1u << rng_range(&rng, 0, WAVE_MOD_COUNT);
             if (flag == WAVE_MOD_DIVE_STORM && !has_divers) continue;
+            /* Sliding walls need walls: never with NO COVER, either way round. */
+            if (flag == WAVE_MOD_SHIFT && (wave < WAVEGEN_SHIFT_FROM || (out->modifiers & WAVE_MOD_NO_COVER))) continue;
+            if (flag == WAVE_MOD_NO_COVER && (out->modifiers & WAVE_MOD_SHIFT)) continue;
             out->modifiers |= flag;
         }
     }

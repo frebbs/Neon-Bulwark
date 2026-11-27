@@ -220,10 +220,18 @@ WallTier world_wall_tier(const World *w)
     return (w->wave_def.walls != WALL_AUTO) ? w->wave_def.walls : wall_tier_for_wave(w->wave);
 }
 
+/* Walls stage 2: builds this wave's walls: its tier, layout and whether
+ * they slide (SHIFTING COVER). Shared with the REPAIR special. */
+void world_build_walls(World *w)
+{
+    barriers_build(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w), world_wall_tier(w),   /* + TOUGHER WALLS */
+                   w->wave_def.layout, (w->wave_def.modifiers & WAVE_MOD_SHIFT) != 0);
+}
+
 /* Fresh walls for the current wave (none on a NO COVER wave). */
 static void reset_walls(World *w)
 {
-    barriers_reset(&w->barriers, WORLD_BARRIER_Y, powerups_wall_hp(w), world_wall_tier(w));   /* + TOUGHER WALLS */
+    world_build_walls(w);
     if (w->wave_def.modifiers & WAVE_MOD_NO_COVER) {
         memset(&w->barriers, 0, sizeof w->barriers);   /* all-zero Barriers = no walls at all */
     }
@@ -246,12 +254,16 @@ static void start_wave(World *w)
     /* A better tier than any before in this game: say so (banner + sound).
      * Not for the first walls of a game, and not on a NO COVER wave (no
      * walls to show); the tier is then announced on the next wave. */
-    w->walls_upgraded = WALL_AUTO;
+    w->walls_upgraded   = WALL_AUTO;
+    w->walls_new_layout = false;
     if (w->barriers.wall_count > 0) {
         if (w->wall_tier_best != WALL_AUTO && w->barriers.tier > w->wall_tier_best) {
             w->walls_upgraded = w->barriers.tier;
             emit(w, EVT_WALLS_UPGRADED, (int)w->barriers.tier, CENTER_X);
         }
+        /* Stage 2: a new layout is named too (not the first walls). */
+        w->walls_new_layout = (w->wall_tier_best != WALL_AUTO && w->barriers.layout != w->wall_layout_last);
+        w->wall_layout_last = w->barriers.layout;
         if (w->barriers.tier > w->wall_tier_best) w->wall_tier_best = w->barriers.tier;
     }
     setup_wave_event(w);

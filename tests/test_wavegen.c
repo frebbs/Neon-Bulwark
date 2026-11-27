@@ -617,6 +617,45 @@ static void test_generator_events(void)
     for (int t = WEVENT_METEORS; t < WEVENT_COUNT; t++) CHECK(seen[t]);
 }
 
+/* Walls stage 2: one layout per sector (two waves), STANDARD first, never
+ * the same twice in a row, every layout turns up; SHIFTING COVER never
+ * before WAVEGEN_SHIFT_FROM, never with NO COVER, always from
+ * WAVEGEN_SHIFT_ALWAYS on formation waves; boss waves stay still. */
+static void test_wall_layouts_and_shift(void)
+{
+    int seen[WALL_LAYOUT_COUNT] = { 0 };
+    int shifted_early = 0;
+    for (Uint64 seed = 1; seed <= 60; seed++) {
+        const Uint64 s = seed * 7919u;
+        for (int wave = 1; wave <= 60; wave++) {
+            WaveDef def;
+            wavegen_build(&def, s, wave, DIFFICULTY_NORMAL);
+            CHECK(def.layout == wavegen_wall_layout(s, wave));
+            CHECK(def.layout >= 0 && def.layout < WALL_LAYOUT_COUNT);
+            if (wave <= 2) CHECK(def.layout == WALL_LAYOUT_STANDARD);
+            if (wave % 2 == 0) CHECK(def.layout == wavegen_wall_layout(s, wave - 1));   /* a sector = 2 waves */
+            if (wave % 2 == 1 && wave > 1) CHECK(def.layout != wavegen_wall_layout(s, wave - 1));
+            seen[def.layout]++;
+            CHECK(wave_mod_count(def.modifiers) <= 2);
+            if (def.kind == WAVE_BOSS) {
+                CHECK(def.modifiers == 0);
+                continue;
+            }
+            const bool shift = (def.modifiers & WAVE_MOD_SHIFT) != 0;
+            if (wave < WAVEGEN_SHIFT_FROM) CHECK(!shift);
+            if (wave >= WAVEGEN_SHIFT_ALWAYS) CHECK(shift);
+            if (shift) CHECK(!(def.modifiers & WAVE_MOD_NO_COVER));
+            if (shift && wave < WAVEGEN_SHIFT_ALWAYS) shifted_early++;
+        }
+        /* The same seed always gives the same layouts (the Daily is fair). */
+        CHECK(wavegen_wall_layout(s, 37) == wavegen_wall_layout(s, 37));
+    }
+    for (int l = 0; l < WALL_LAYOUT_COUNT; l++) CHECK(seen[l] > 100);
+    CHECK(shifted_early > 0);   /* the modifier does roll before the late waves */
+    printf("  wall layouts: %d / %d / %d / %d; early SHIFTING COVER %d\n",
+           seen[0], seen[1], seen[2], seen[3], shifted_early);
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -632,6 +671,7 @@ int main(void)
     test_boss_variants();
     test_generator_entries();
     test_generator_events();
+    test_wall_layouts_and_shift();
     if (g_failures == 0) {
         printf("All tests passed.\n");
         return 0;

@@ -10,7 +10,10 @@
 #   M11: W Escort (wingman), T Teleporter, K Kamikaze, E Elite (a mini-boss)
 #   boss = hive    the boss: warden, hive, prism, helix, stinger or bastion
 #   variant = ...  optional twist: fortified, brood, lancer, gunship
-#   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low
+#   modifiers = .. optional twists for a formation wave: fast, barrage, nocover, divestorm, low,
+#                  shifting (the walls slide side to side)
+#   walls = aegis  optional: the wall tier (grid, reinforced, phase, aegis); without it, by wave number
+#   layout = ...   optional: how the walls stand: standard, outposts, bulwark, citadel
 #   spread = 1.2   M11, optional: wider spacing for the later, bigger waves (1 .. 1.35)
 #   entry = sides  M11, optional: how the enemies fly in: sides, top, loop, cross (none: already there)
 #   event = emp    M11, optional: something happens mid-wave: meteors, emp or flare
@@ -86,6 +89,7 @@ row = RRRRRRRRRR <
 boss = hive
 
 [wave 9]
+layout = outposts
 entry = cross
 spread = 1.1
 # Teleporters
@@ -133,6 +137,7 @@ row = ..HHH....HHH..
 row = ...RRRRRRRR...
 
 [wave 14]
+layout = bulwark
 entry = loop
 event = emp
 spread = 1.2
@@ -158,6 +163,7 @@ row = HHHHHHHHHHHHHH
 boss = helix
 
 [wave 17]
+layout = citadel
 entry = sides
 spread = 1.25
 row = .....E..E.....
@@ -180,6 +186,8 @@ row = DD..DD..DD..DD
 row = RR..RR..RR..RR
 
 [wave 19]
+layout = outposts
+modifiers = shifting
 entry = cross
 spread = 1.25
 row = OOOOOOOOOOOOOO
@@ -193,6 +201,8 @@ row = SSSSSSSSSSSSSS
 boss = stinger
 
 [wave 21]
+layout = bulwark
+modifiers = shifting
 entry = top
 event = flare
 spread = 1.3
@@ -216,6 +226,8 @@ row = .H.H.H.H.H.H.H ~
 row = R.R.R.R.R.R.R.
 
 [wave 23]
+layout = citadel
+modifiers = shifting
 entry = loop
 spread = 1.3
 row = OOOOOOOOOOOOOO

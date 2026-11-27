@@ -44,6 +44,17 @@ int wavegen_unlock_wave(EnemyType type);
  * this wave on (Classic introduces them on waves 13-15). */
 #define WAVEGEN_EVENT_FROM 13
 
+/* Walls stage 2: SHIFTING COVER can be rolled as a modifier from this wave,
+ * and every formation wave from WAVEGEN_SHIFT_ALWAYS has it. */
+#define WAVEGEN_SHIFT_FROM   12
+#define WAVEGEN_SHIFT_ALWAYS 24
+
+/* Walls stage 2: the wall layout for a wave. One per sector (two waves,
+ * the same as the planets): sector 0 (waves 1-2) is STANDARD, after that
+ * each sector draws a layout different from the one before. Its own
+ * random stream per sector, so it never changes anything else. */
+WallLayout wavegen_wall_layout(Uint64 seed, int wave);
+
 /* What an enemy type costs from the wave budget. */
 int wavegen_cost(EnemyType type);
 

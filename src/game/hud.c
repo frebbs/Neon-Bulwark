@@ -350,15 +350,28 @@ static void draw_bonus(const struct World *w, Renderer *r, float s, float center
 }
 
 /* Walls/feature: "WALLS UPGRADED: PHASE" under the wave banner, in the
- * new tier's colour, on the wave that brings a better tier. */
+ * new tier's colour, on the wave that brings a better tier. Stage 2: a new
+ * layout is named below it ("COVER: BULWARK") with its twist in small
+ * letters. */
 static void draw_walls_upgraded(const struct World *w, Renderer *r, float s, float center_x, float y)
 {
-    if (w->walls_upgraded == WALL_AUTO) return;
-    const WallTierInfo *info = wall_tier_info(w->walls_upgraded);
-    char text[48];
-    snprintf(text, sizeof text, "WALLS UPGRADED: %s", info->name);
+    const WallTierInfo *tier = barriers_info(&w->barriers);
     float pulse = 1.0f + 0.25f * SDL_sinf(w->phase_time * 8.0f);
-    font_draw_text(r, text, vec2(center_x, y + 20.0f * (s - 1.0f)), 28.0f * s, FONT_ALIGN_CENTER, color_scale(info->color, 1.3f * pulse));
+    char text[48];
+    y += 20.0f * (s - 1.0f);
+    if (w->walls_upgraded != WALL_AUTO) {
+        snprintf(text, sizeof text, "WALLS UPGRADED: %s", wall_tier_info(w->walls_upgraded)->name);
+        font_draw_text(r, text, vec2(center_x, y), 28.0f * s, FONT_ALIGN_CENTER, color_scale(tier->color, 1.3f * pulse));
+        y += 50.0f * s;
+    }
+    if (w->walls_new_layout) {
+        const WallLayoutInfo *lay = wall_layout_info(w->barriers.layout);
+        snprintf(text, sizeof text, "COVER: %s", lay->name);
+        font_draw_text(r, text, vec2(center_x, y), 26.0f * s, FONT_ALIGN_CENTER, color_scale(tier->color, 1.15f));
+        if (lay->twist[0] != '\0') {
+            font_draw_text(r, lay->twist, vec2(center_x, y + 36.0f * s), 18.0f * s, FONT_ALIGN_CENTER, color_scale(tier->color, 0.9f));
+        }
+    }
 }
 
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
@@ -448,7 +461,7 @@ void hud_draw(const struct World *w, Renderer *r, const Art *art)
         font_draw_text(r, text, vec2(center_x, 540.0f), 32.0f * s, FONT_ALIGN_CENTER, VALUE);
         draw_walls_upgraded(w, r, s, center_x, 640.0f);
     } else if (w->phase == PHASE_WAVE_INTRO) {
-        draw_walls_upgraded(w, r, s, center_x, mods[0] != '\0' ? 680.0f : 640.0f);
+        draw_walls_upgraded(w, r, s, center_x, mods[0] != '\0' ? 662.0f : 640.0f);
         snprintf(text, sizeof text, "WAVE %d", w->wave);
         font_draw_text(r, text, vec2(center_x, 420.0f), 90.0f * s, FONT_ALIGN_CENTER, BANNER);
         if (mods[0] != '\0') {

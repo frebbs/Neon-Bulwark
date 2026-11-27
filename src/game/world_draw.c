@@ -274,7 +274,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, float alpha)
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
     neon_line(r, vec2(0.0f, WORLD_GROUND_Y), vec2((float)GAME_WIDTH, WORLD_GROUND_Y), 3.0f, ground);
 
-    barriers_draw(&w->barriers, r, w->tick);
+    barriers_draw(&w->barriers, r, w->tick, alpha);
     draw_danger_marks(w, r);
     draw_missile_marks(w, r);
     draw_kamikaze_marks(w, r);
