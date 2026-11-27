@@ -4,7 +4,8 @@
 
 #include "systems/scores.h"
 
-#include <stdio.h>    /* snprintf, sscanf */
+#include <stdio.h>    /* snprintf */
+#include <stdlib.h>   /* strtoll */
 #include <string.h>
 #include "systems/kvfile.h"
 
@@ -137,6 +138,41 @@ static bool parse_table_key(const char *key, int *mode, int *diff)
     return false;
 }
 
+/* The next whitespace-separated number in '*text', moved past it. False
+ * if there isn't one. strtoll (unlike sscanf's %d) is defined for any
+ * input: too big a number comes back clamped, never undefined behaviour. */
+static bool next_number(const char **text, long long *out)
+{
+    char *end = NULL;
+    long long v = strtoll(*text, &end, 10);
+    if (end == *text) return false;
+    *out  = v;
+    *text = end;
+    return true;
+}
+
+/* "12345 7 ABC 2": score, wave, initials, ship (the last two optional).
+ * Values are clamped to sensible ranges; false if it isn't an entry. */
+static bool parse_entry(const char *value, ScoreEntry *e)
+{
+    long long score, wave, ship = 0;
+    if (!next_number(&value, &score) || !next_number(&value, &wave) || score <= 0) return false;
+    while (*value == ' ' || *value == '\t') value++;
+    char initials[SCORES_INITIALS + 1] = "";
+    size_t n = 0;
+    while (*value != '\0' && *value != ' ' && *value != '\t') {
+        if (n < SCORES_INITIALS) initials[n++] = *value;
+        value++;
+    }
+    next_number(&value, &ship);   /* optional: stays 0 */
+    e->score = (int)(score < 999999999LL ? score : 999999999LL);
+    e->wave  = (int)(wave < 0 ? 0 : wave > 9999 ? 9999 : wave);
+    e->ship  = (int)(ship < 0 ? 0 : ship > 99 ? 99 : ship);   /* the App checks the upper end against SHIP_COUNT when drawing */
+    memcpy(e->initials, initials, sizeof initials);
+    scores_clean_initials(e->initials);
+    return true;
+}
+
 static void on_entry(void *ctx, const char *section, const char *key, const char *value)
 {
     (void)section;
@@ -153,19 +189,11 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
     }
     int mode, diff;
     if (!parse_table_key(key, &mode, &diff)) return;   /* unknown key: ignored */
-    ScoreTable *t = &s->tables[mode][diff];
-    if (t->count >= SCORES_TOP) return;
     ScoreEntry e = { 0 };
-    char initials[16] = "";
-    /* "%15s" reads at most 15 chars, so it can't overflow initials[16]. */
-    if (sscanf(value, "%d %d %15s %d", &e.score, &e.wave, initials, &e.ship) < 2 || e.score <= 0) return;
-    if (e.wave < 0) e.wave = 0;
-    if (e.wave > 9999) e.wave = 9999;
-    if (e.ship < 0) e.ship = 0;   /* the App checks the upper end against SHIP_COUNT when drawing */
-    memcpy(e.initials, initials, SCORES_INITIALS);
-    e.initials[SCORES_INITIALS] = '\0';
-    scores_clean_initials(e.initials);
-    t->entries[t->count++] = e;
+    if (!parse_entry(value, &e)) return;
+    /* Inserted, not appended (M14 review): a hand-edited file with more
+     * than 10 lines keeps the BEST 10, whatever order they're in. */
+    scores_insert(s, (GameMode)mode, (Difficulty)diff, &e);
 }
 
 void scores_parse(Scores *s, const char *text)
@@ -179,19 +207,15 @@ void scores_parse(Scores *s, const char *text)
 size_t scores_format(const Scores *s, char *buffer, size_t size)
 {
     size_t used = 0;
-    int n = snprintf(buffer, size, "# Neon Bulwark high scores: score wave initials ship\ndaily_date = %d\ninitials = %s\n",
-                     s->daily_date, s->last_initials);
-    if (n < 0 || (size_t)n >= size) return 0;
-    used = (size_t)n;
+    if (!kv_appendf(buffer, size, &used, "# Neon Bulwark high scores: score wave initials ship\ndaily_date = %d\ninitials = %s\n",
+                    s->daily_date, s->last_initials)) return 0;
     for (int m = 0; m < MODE_COUNT; m++) {
         for (int d = 0; d < DIFFICULTY_COUNT; d++) {
             const ScoreTable *t = &s->tables[m][d];
             for (int i = 0; i < t->count; i++) {
                 const ScoreEntry *e = &t->entries[i];
-                n = snprintf(buffer + used, size - used, "%s_%s_%d = %d %d %s %d\n", MODE_KEYS[m], DIFF_KEYS[d],
-                             i + 1, e->score, e->wave, e->initials, e->ship);
-                if (n < 0 || (size_t)n >= size - used) return 0;   /* didn't fit */
-                used += (size_t)n;
+                if (!kv_appendf(buffer, size, &used, "%s_%s_%d = %d %d %s %d\n", MODE_KEYS[m], DIFF_KEYS[d],
+                                i + 1, e->score, e->wave, e->initials, e->ship)) return 0;   /* didn't fit */
             }
         }
     }

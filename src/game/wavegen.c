@@ -224,6 +224,215 @@ WallLayout wavegen_wall_layout(Uint64 seed, int wave)
     return layout;
 }
 
+/* Everything wavegen_build works out on the way, shared by its steps
+ * (M14: one function per step instead of one 220-line function). The
+ * steps draw from 'rng' in a fixed order, so the same seed and wave always
+ * give the same wave: never reorder the step calls. */
+typedef struct GenState {
+    WaveDef   *out;
+    Rng        rng;
+    int        wave, f;            /* wave number, and which formation wave it is */
+    Difficulty difficulty;
+    int        grid_w, grid_h, cells;
+    bool       in_shape[FORMATION_ROWS][FORMATION_COLS];
+    int        row_cells[FORMATION_ROWS];   /* enemies in each row */
+    EnemyType  types[FORMATION_ROWS];       /* each row's type...          */
+    EnemyType  second[FORMATION_ROWS];      /* ...and every other enemy's  */
+    bool       locked[FORMATION_ROWS];      /* a new type's row: not repainted */
+    int        budget, spent;
+    bool       has_divers;
+} GenState;
+
+/* 1. The size and the shape (M11). The grid grows with the waves: 10 x 5
+ * at first, a column wider every second formation wave and a row taller
+ * every fourth, up to the full 14 x 7. Wave 1 is always a full grid (an
+ * easy start); later waves pick any shape. */
+static void gen_shape(GenState *g)
+{
+    g->grid_w = SDL_min(10 + g->f / 2, FORMATION_COLS);
+    g->grid_h = SDL_min(5 + g->f / 4, FORMATION_ROWS);
+    /* The shapes unlocked by now are a prefix of the table (it's in order
+     * of 'from'), so pick from the first 'open' entries. */
+    int open = 0;
+    while (open < SHAPE_COUNT && SHAPES[open].from <= g->f) open++;
+    const Shape *shape = &SHAPES[(g->wave == 1) ? 0 : rng_range(&g->rng, 0, open)];
+    /* Later waves spread out: from the 5th formation wave the spacing
+     * grows by 3.5% a wave, up to 1.3x (M11). */
+    g->out->spread = 1.0f + SDL_min(0.3f, 0.035f * (float)SDL_max(0, g->f - 3));
+    for (int r = 0; r < g->grid_h; r++) {
+        for (int c = 0; c < g->grid_w; c++) {
+            g->in_shape[r][c] = shape->has(r, c, g->grid_w, g->grid_h);   /* call through the function pointer */
+            if (g->in_shape[r][c]) g->row_cells[r]++;
+        }
+        g->cells += g->row_cells[r];
+    }
+}
+
+/* 2. The budget, as an average cost per enemy: 1.3 on the first wave (a
+ * few Hexes and Shards among the Rays), +0.3 per formation wave, up to 3.8
+ * (mostly tough types, with some cheap ones left for variety), times the
+ * difficulty. Shapes with fewer enemies get a little more per enemy, so
+ * they aren't simply easier. */
+static void gen_budget(GenState *g)
+{
+    float avg = SDL_min(1.3f + 0.3f * (float)g->f, 3.8f);
+    avg *= difficulty_profile(g->difficulty)->wavegen_budget;
+    avg += 0.8f * (1.0f - (float)g->cells / (float)(g->grid_w * g->grid_h));
+    g->budget = (int)(avg * (float)g->cells + 0.5f);
+}
+
+/* 3. Everyone starts as a Ray; then buy upgrades. */
+static void gen_buy_types(GenState *g)
+{
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        g->types[r] = ENEMY_RAY;
+        g->spent += g->row_cells[r];
+    }
+    /* A type that is NEW on this wave always appears, in a random row that
+     * is then LOCKED, so a later upgrade can't paint over it. */
+    for (int i = 0; i < BUYABLE_COUNT; i++) {
+        EnemyType t = BUYABLE[i];
+        if (t != ENEMY_RAY && wavegen_unlock_wave(t) == g->wave) {
+            int r;
+            do { r = rng_range(&g->rng, 0, FORMATION_ROWS); } while (g->row_cells[r] == 0 || g->locked[r]);
+            g->spent += (wavegen_cost(t) - wavegen_cost(g->types[r])) * g->row_cells[r];
+            g->types[r]  = t;
+            g->locked[r] = true;
+        }
+    }
+    /* Random upgrades while the budget lasts. A fixed number of tries
+     * (rather than "until the budget is spent") guarantees the loop ends. */
+    for (int attempt = 0; attempt < 60; attempt++) {
+        int r = rng_range(&g->rng, 0, FORMATION_ROWS);
+        EnemyType t = BUYABLE[rng_range(&g->rng, 1, BUYABLE_COUNT)];   /* never "buy" a Ray */
+        if (g->row_cells[r] == 0 || g->locked[r] || wavegen_unlock_wave(t) > g->wave) continue;
+        int extra = (wavegen_cost(t) - wavegen_cost(g->types[r])) * g->row_cells[r];
+        if (extra <= 0 || g->spent + extra > g->budget) continue;   /* only upgrades that fit */
+        g->types[r] = t;
+        g->spent += extra;
+    }
+}
+
+/* 4. Toughest rows on top. Rows can hold different numbers of enemies (a
+ * diamond's middle row is longest), so sorting moves the types, not the
+ * shape: the shape stays as drawn.
+ * 4b. Mixed rows (M11), from the 4th formation wave: some rows get a
+ * second type in every other enemy of the row, bought from what's left of
+ * the budget (a cheaper type is a refund). Then the cells are filled in. */
+static void gen_fill_rows(GenState *g)
+{
+    sort_rows_by_cost(g->types, g->row_cells);
+    for (int r = 0; r < FORMATION_ROWS; r++) g->second[r] = g->types[r];
+    if (g->f >= 3) {
+        for (int r = 0; r < g->grid_h; r++) {
+            if (g->row_cells[r] < 4 || rng_float01(&g->rng) >= 0.3f) continue;
+            EnemyType t = BUYABLE[rng_range(&g->rng, 0, BUYABLE_COUNT)];
+            if (t == g->types[r] || wavegen_unlock_wave(t) > g->wave) continue;
+            int extra = (wavegen_cost(t) - wavegen_cost(g->types[r])) * (g->row_cells[r] / 2);
+            if (g->spent + extra > g->budget) continue;
+            g->second[r] = t;
+            g->spent += extra;
+        }
+    }
+    for (int r = 0; r < FORMATION_ROWS; r++) {
+        int k = 0;   /* counts the enemies along this row: the 1st, 3rd, 5th... keep the row's own type */
+        for (int c = 0; c < FORMATION_COLS; c++) {
+            if (!g->in_shape[r][c]) continue;
+            EnemyType t = (k++ % 2 == 1) ? g->second[r] : g->types[r];
+            g->out->cells[r][c] = t;
+            if (enemy_dives(t)) g->has_divers = true;   /* Escorts and Kamikazes dive too */
+        }
+    }
+}
+
+/* 4c. Row movement (M11), from wave 3, more likely as the game goes on:
+ *   COUNTER  every row slides, neighbours in opposite directions
+ *   SPLIT    the top two rows slide against each other, the rest march
+ *   WEAVE    one or two rows ripple up and down
+ *   MIXED    one fast sliding row and one weaving row
+ * Its own random draws come after the cells, so they never change them. */
+static void gen_row_moves(GenState *g)
+{
+    WaveDef *out = g->out;
+    if (g->wave < 3 || rng_float01(&g->rng) >= SDL_min(0.25f + 0.06f * (float)(g->f - 2), 0.7f)) return;
+    int pattern = rng_range(&g->rng, 0, 4);
+    int first = rng_range(&g->rng, 0, 2) == 0 ? -1 : 1;   /* which way the top row starts */
+    for (int r = 0; r < g->grid_h; r++) {
+        float dir = (r % 2 == 0) ? (float)first : (float)-first;
+        if (pattern == 0 || (pattern == 1 && r < 2)) {
+            out->row_move[r]  = ROW_SLIDE;
+            out->row_speed[r] = dir;
+        }
+    }
+    if (pattern == 2) {
+        int a = rng_range(&g->rng, 0, g->grid_h), b = rng_range(&g->rng, 0, g->grid_h);
+        out->row_move[a] = ROW_WEAVE;
+        out->row_move[b] = ROW_WEAVE;
+    } else if (pattern == 3) {
+        int a = rng_range(&g->rng, 0, g->grid_h), b = (a + 1 + rng_range(&g->rng, 0, g->grid_h - 1)) % g->grid_h;
+        out->row_move[a]  = ROW_SLIDE;
+        out->row_speed[a] = 1.5f * (float)first;
+        out->row_move[b]  = ROW_WEAVE;
+    }
+}
+
+/* 5. Modifiers, from wave 3: one with a chance that grows from 30% to 60%
+ * over the waves (more on harder difficulties), and from the 6th
+ * formation wave sometimes a second one. */
+static void gen_modifiers(GenState *g)
+{
+    WaveDef *out = g->out;
+    if (g->wave < 3) return;
+    float budget_scale = difficulty_profile(g->difficulty)->wavegen_budget;
+    float chance = SDL_min(0.3f + 0.04f * (float)(g->f - 2), 0.6f) * budget_scale;
+    int wanted = 0;
+    if (rng_float01(&g->rng) < chance) wanted++;
+    if (wanted > 0 && g->f >= 6 && rng_float01(&g->rng) < 0.3f * budget_scale) wanted++;
+    /* Walls stage 2: from WAVEGEN_SHIFT_ALWAYS the walls always slide.
+     * It counts as one of the (at most two) modifiers. */
+    if (g->wave >= WAVEGEN_SHIFT_ALWAYS) {
+        out->modifiers |= WAVE_MOD_SHIFT;
+        wanted = SDL_max(wanted, 1);
+    }
+    /* Random picks; a pick that's already taken, or DIVE STORM in a wave
+     * without Divers, is skipped. Bounded tries, so it always ends. */
+    for (int tries = 0; tries < 20 && wave_mod_count(out->modifiers) < wanted; tries++) {
+        unsigned flag = 1u << rng_range(&g->rng, 0, WAVE_MOD_COUNT);
+        if (flag == WAVE_MOD_DIVE_STORM && !g->has_divers) continue;
+        /* Sliding walls need walls: never with NO COVER, either way round. */
+        if (flag == WAVE_MOD_SHIFT && (g->wave < WAVEGEN_SHIFT_FROM || (out->modifiers & WAVE_MOD_NO_COVER))) continue;
+        if (flag == WAVE_MOD_NO_COVER && (out->modifiers & WAVE_MOD_SHIFT)) continue;
+        out->modifiers |= flag;
+    }
+}
+
+/* 7. Elites (M11 stage 4): always one on the wave they're introduced,
+ * after that one on some waves (more often later) and two on some later
+ * ones, in the top row, spaced out along it. */
+static void gen_elites(GenState *g)
+{
+    int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
+    if (g->wave < elite_from) return;
+    int elites = 0;
+    if (g->wave == elite_from || rng_float01(&g->rng) < SDL_min(0.3f + 0.03f * (float)(g->wave - elite_from), 0.6f)) elites = 1;
+    if (elites == 1 && g->f >= 12 && rng_float01(&g->rng) < 0.35f) elites = 2;
+    int top = 0;
+    while (top < FORMATION_ROWS && g->row_cells[top] == 0) top++;
+    if (top >= FORMATION_ROWS || elites == 0) return;
+    /* The columns of the top row, then the 1/2 (one Elite) or the 1/4 and
+     * 3/4 (two) points along them. */
+    int cols[FORMATION_COLS], n = 0;
+    for (int c = 0; c < FORMATION_COLS; c++) {
+        if (g->in_shape[top][c]) cols[n++] = c;
+    }
+    if (elites == 1 || n < 4) {
+        g->out->cells[top][cols[n / 2]] = ENEMY_ELITE;
+    } else {
+        g->out->cells[top][cols[n / 4]] = ENEMY_ELITE;
+        g->out->cells[top][cols[n - 1 - n / 4]] = ENEMY_ELITE;
+    }
+}
+
 void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
 {
     if (wave < 1) wave = 1;
@@ -236,12 +445,6 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     for (int r = 0; r < FORMATION_ROWS; r++) {
         for (int c = 0; c < FORMATION_COLS; c++) out->cells[r][c] = WAVE_EMPTY;
     }
-    /* Our own generator, on the run's seed with the wave number as the
-     * STREAM: every wave gets an independent sequence, so wave 7 is the same
-     * whether or not you watched waves 1-6 being built. */
-    Rng rng;
-    rng_seed(&rng, seed, (Uint64)wave);
-
     out->layout = wavegen_wall_layout(seed, wave);   /* boss waves have walls too */
 
     if (wave % BOSS_WAVE_EVERY == 0) {
@@ -250,201 +453,30 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
         return;
     }
 
-    /* 1. The size and the shape (M11). The grid grows with the waves:
-     * 10 x 5 at first, a column wider every second formation wave and a row
-     * taller every fourth, up to the full 14 x 7. Wave 1 is always a full
-     * grid (an easy start); later waves pick any shape. */
-    int   f      = formation_index(wave);
-    int   grid_w = SDL_min(10 + f / 2, FORMATION_COLS);
-    int   grid_h = SDL_min(5 + f / 4, FORMATION_ROWS);
-    /* The shapes unlocked by now are a prefix of the table (it's in order
-     * of 'from'), so pick from the first 'open' entries. */
-    int open = 0;
-    while (open < SHAPE_COUNT && SHAPES[open].from <= f) open++;
-    const Shape *shape = &SHAPES[(wave == 1) ? 0 : rng_range(&rng, 0, open)];
-    /* Later waves spread out: from the 5th formation wave the spacing
-     * grows by 3.5% a wave, up to 1.3x (M11). */
-    out->spread = 1.0f + SDL_min(0.3f, 0.035f * (float)SDL_max(0, f - 3));
-    bool  in_shape[FORMATION_ROWS][FORMATION_COLS] = { { false } };
-    int   row_cells[FORMATION_ROWS] = { 0 };   /* enemies in each row */
-    int   cells = 0;
-    for (int r = 0; r < grid_h; r++) {
-        for (int c = 0; c < grid_w; c++) {
-            in_shape[r][c] = shape->has(r, c, grid_w, grid_h);   /* call through the function pointer */
-            if (in_shape[r][c]) row_cells[r]++;
-        }
-        cells += row_cells[r];
-    }
+    /* Our own generator, on the run's seed with the wave number as the
+     * STREAM: every wave gets an independent sequence, so wave 7 is the same
+     * whether or not you watched waves 1-6 being built. GenState is about
+     * 400 bytes: fine on the stack. The {0} zeroes every field. */
+    GenState g = { 0 };
+    g.out = out;
+    g.wave = wave;
+    g.f = formation_index(wave);
+    g.difficulty = difficulty;
+    rng_seed(&g.rng, seed, (Uint64)wave);
 
-    /* 2. The budget, as an average cost per enemy: 1.3 on the first wave
-     * (a few Hexes and Shards among the Rays), +0.3 per formation wave, up
-     * to 3.8 (mostly tough types, with some cheap ones left for variety),
-     * times the difficulty. Shapes
-     * with fewer enemies get a little more per enemy, so they aren't
-     * simply easier. */
-    float avg = SDL_min(1.3f + 0.3f * (float)f, 3.8f);
-    avg *= difficulty_profile(difficulty)->wavegen_budget;
-    avg += 0.8f * (1.0f - (float)cells / (float)(grid_w * grid_h));
-    int budget = (int)(avg * (float)cells + 0.5f);
-
-    /* 3. Everyone starts as a Ray; then buy upgrades. */
-    EnemyType types[FORMATION_ROWS];
-    int spent = 0;
-    for (int r = 0; r < FORMATION_ROWS; r++) {
-        types[r] = ENEMY_RAY;
-        spent += row_cells[r];
-    }
-
-    /* A type that is NEW on this wave always appears, in a random row that
-     * is then LOCKED, so a later upgrade can't paint over it. */
-    bool locked[FORMATION_ROWS] = { false };
-    for (int i = 0; i < BUYABLE_COUNT; i++) {
-        EnemyType t = BUYABLE[i];
-        if (t != ENEMY_RAY && wavegen_unlock_wave(t) == wave) {
-            int r;
-            do { r = rng_range(&rng, 0, FORMATION_ROWS); } while (row_cells[r] == 0 || locked[r]);
-            spent += (wavegen_cost(t) - wavegen_cost(types[r])) * row_cells[r];
-            types[r]  = t;
-            locked[r] = true;
-        }
-    }
-
-    /* Random upgrades while the budget lasts. A fixed number of tries
-     * (rather than "until the budget is spent") guarantees the loop ends. */
-    for (int attempt = 0; attempt < 60; attempt++) {
-        int r = rng_range(&rng, 0, FORMATION_ROWS);
-        EnemyType t = BUYABLE[rng_range(&rng, 1, BUYABLE_COUNT)];   /* never "buy" a Ray */
-        if (row_cells[r] == 0 || locked[r] || wavegen_unlock_wave(t) > wave) continue;
-        int extra = (wavegen_cost(t) - wavegen_cost(types[r])) * row_cells[r];
-        if (extra <= 0 || spent + extra > budget) continue;   /* only upgrades that fit */
-        types[r] = t;
-        spent += extra;
-    }
-
-    /* 4. Toughest rows on top. Rows can hold different numbers of enemies
-     * (a diamond's middle row is longest), so sorting moves the types, not
-     * the shape: the shape stays as drawn. */
-    sort_rows_by_cost(types, row_cells);
-
-    /* 4b. Mixed rows (M11), from the 4th formation wave: some rows get a
-     * second type in every other enemy of the row, bought from what's left of the
-     * budget (a cheaper type is a refund). */
-    EnemyType second[FORMATION_ROWS];
-    for (int r = 0; r < FORMATION_ROWS; r++) second[r] = types[r];
-    if (f >= 3) {
-        for (int r = 0; r < grid_h; r++) {
-            if (row_cells[r] < 4 || rng_float01(&rng) >= 0.3f) continue;
-            EnemyType t = BUYABLE[rng_range(&rng, 0, BUYABLE_COUNT)];
-            if (t == types[r] || wavegen_unlock_wave(t) > wave) continue;
-            int extra = (wavegen_cost(t) - wavegen_cost(types[r])) * (row_cells[r] / 2);
-            if (spent + extra > budget) continue;
-            second[r] = t;
-            spent += extra;
-        }
-    }
-
-    bool has_divers = false;
-    for (int r = 0; r < FORMATION_ROWS; r++) {
-        int k = 0;   /* counts the enemies along this row: the 1st, 3rd, 5th... keep the row's own type */
-        for (int c = 0; c < FORMATION_COLS; c++) {
-            if (!in_shape[r][c]) continue;
-            EnemyType t = (k++ % 2 == 1) ? second[r] : types[r];
-            out->cells[r][c] = t;
-            if (enemy_dives(t)) has_divers = true;   /* Escorts and Kamikazes dive too */
-        }
-    }
-
-    /* 4c. Row movement (M11), from wave 3, more likely as the game goes on:
-     *   COUNTER  every row slides, neighbours in opposite directions
-     *   SPLIT    the top two rows slide against each other, the rest march
-     *   WEAVE    one or two rows ripple up and down
-     *   MIXED    one fast sliding row and one weaving row
-     * Its own random draws come last, so they never change the cells above. */
-    if (wave >= 3 && rng_float01(&rng) < SDL_min(0.25f + 0.06f * (float)(f - 2), 0.7f)) {
-        int pattern = rng_range(&rng, 0, 4);
-        int first = rng_range(&rng, 0, 2) == 0 ? -1 : 1;   /* which way the top row starts */
-        for (int r = 0; r < grid_h; r++) {
-            float dir = (r % 2 == 0) ? (float)first : (float)-first;
-            if (pattern == 0 || (pattern == 1 && r < 2)) {
-                out->row_move[r]  = ROW_SLIDE;
-                out->row_speed[r] = dir;
-            }
-        }
-        if (pattern == 2) {
-            int a = rng_range(&rng, 0, grid_h), b = rng_range(&rng, 0, grid_h);
-            out->row_move[a] = ROW_WEAVE;
-            out->row_move[b] = ROW_WEAVE;
-        } else if (pattern == 3) {
-            int a = rng_range(&rng, 0, grid_h), b = (a + 1 + rng_range(&rng, 0, grid_h - 1)) % grid_h;
-            out->row_move[a]  = ROW_SLIDE;
-            out->row_speed[a] = 1.5f * (float)first;
-            out->row_move[b]  = ROW_WEAVE;
-        }
-    }
-
-    /* 5. Modifiers, from wave 3: one with a chance that grows from 30% to
-     * 60% over the waves (more on harder difficulties), and from the 6th
-     * formation wave sometimes a second one. */
-    if (wave >= 3) {
-        float budget_scale = difficulty_profile(difficulty)->wavegen_budget;
-        float chance = SDL_min(0.3f + 0.04f * (float)(f - 2), 0.6f) * budget_scale;
-        int wanted = 0;
-        if (rng_float01(&rng) < chance) wanted++;
-        if (wanted > 0 && f >= 6 && rng_float01(&rng) < 0.3f * budget_scale) wanted++;
-        /* Walls stage 2: from WAVEGEN_SHIFT_ALWAYS the walls always slide.
-         * It counts as one of the (at most two) modifiers. */
-        if (wave >= WAVEGEN_SHIFT_ALWAYS) {
-            out->modifiers |= WAVE_MOD_SHIFT;
-            wanted = SDL_max(wanted, 1);
-        }
-        /* Random picks; a pick that's already taken, or DIVE STORM in a wave
-         * without Divers, is skipped. Bounded tries, so it always ends. */
-        for (int tries = 0; tries < 20 && wave_mod_count(out->modifiers) < wanted; tries++) {
-            unsigned flag = 1u << rng_range(&rng, 0, WAVE_MOD_COUNT);
-            if (flag == WAVE_MOD_DIVE_STORM && !has_divers) continue;
-            /* Sliding walls need walls: never with NO COVER, either way round. */
-            if (flag == WAVE_MOD_SHIFT && (wave < WAVEGEN_SHIFT_FROM || (out->modifiers & WAVE_MOD_NO_COVER))) continue;
-            if (flag == WAVE_MOD_NO_COVER && (out->modifiers & WAVE_MOD_SHIFT)) continue;
-            out->modifiers |= flag;
-        }
-    }
-
+    gen_shape(&g);       /* 1 */
+    gen_budget(&g);      /* 2 */
+    gen_buy_types(&g);   /* 3 */
+    gen_fill_rows(&g);   /* 4, 4b */
+    gen_row_moves(&g);   /* 4c */
+    gen_modifiers(&g);   /* 5 */
     /* 6. How the wave flies in (M11): always from above on wave 1, any
-     * style after that. Drawn last, so it never changes anything above. */
-    out->entry = (wave == 1) ? ENTRY_TOP : (EntryStyle)rng_range(&rng, ENTRY_SIDES, ENTRY_STYLE_COUNT);
-
-    /* 7. Elites (M11 stage 4): always one on the wave they're introduced,
-     * after that one on some waves (more often later) and two on some
-     * later ones, in the top row, spaced out along it. Drawn after
-     * everything else, so they never change the steps above. */
-    int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
-    /* (Step 8, the wave event, is drawn below after the Elites.) */
-    if (wave >= elite_from) {
-        int elites = 0;
-        if (wave == elite_from || rng_float01(&rng) < SDL_min(0.3f + 0.03f * (float)(wave - elite_from), 0.6f)) elites = 1;
-        if (elites == 1 && f >= 12 && rng_float01(&rng) < 0.35f) elites = 2;
-        int top = 0;
-        while (top < FORMATION_ROWS && row_cells[top] == 0) top++;
-        if (top < FORMATION_ROWS && elites > 0) {
-            /* The columns of the top row, then the 1/2 (one Elite) or the
-             * 1/4 and 3/4 (two) points along them. */
-            int cols[FORMATION_COLS], n = 0;
-            for (int c = 0; c < FORMATION_COLS; c++) {
-                if (in_shape[top][c]) cols[n++] = c;
-            }
-            if (elites == 1 || n < 4) {
-                out->cells[top][cols[n / 2]] = ENEMY_ELITE;
-            } else {
-                out->cells[top][cols[n / 4]] = ENEMY_ELITE;
-                out->cells[top][cols[n - 1 - n / 4]] = ENEMY_ELITE;
-            }
-        }
-    }
-
-    /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance
-     * that grows from 25% to 50% of a meteor shower, an EMP or a solar
-     * flare. Drawn last of all. */
-    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&rng) < SDL_min(0.25f + 0.02f * (float)(wave - WAVEGEN_EVENT_FROM), 0.5f)) {
-        out->event = (WaveEventType)rng_range(&rng, WEVENT_METEORS, WEVENT_COUNT);
+     * style after that. */
+    out->entry = (wave == 1) ? ENTRY_TOP : (EntryStyle)rng_range(&g.rng, ENTRY_SIDES, ENTRY_STYLE_COUNT);
+    gen_elites(&g);      /* 7 */
+    /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance that
+     * grows from 25% to 50% of a meteor shower, an EMP or a solar flare. */
+    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&g.rng) < SDL_min(0.25f + 0.02f * (float)(wave - WAVEGEN_EVENT_FROM), 0.5f)) {
+        out->event = (WaveEventType)rng_range(&g.rng, WEVENT_METEORS, WEVENT_COUNT);
     }
 }

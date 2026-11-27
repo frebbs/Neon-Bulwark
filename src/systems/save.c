@@ -212,21 +212,13 @@ void save_parse(SaveData *data, const char *text)
 size_t save_format(const SaveData *data, char *buffer, size_t size)
 {
     size_t used = 0;
-    /* SDL_snprintf returns how many chars it WANTED to write. If that
-     * doesn't fit in what's left, the buffer is too small. */
-#define APPEND(...)                                                          \
-    do {                                                                     \
-        int n = SDL_snprintf(buffer + used, size - used, __VA_ARGS__);       \
-        if (n < 0 || (size_t)n >= size - used) return 0;                     \
-        used += (size_t)n;                                                   \
-    } while (0)
 
-    APPEND("# Neon Bulwark save file. Safe to edit; bad values are clamped.\n");
+    if (!kv_appendf(buffer, size, &used, "# Neon Bulwark save file. Safe to edit; bad values are clamped.\n")) return 0;
     for (int i = 0; i < KEY_COUNT; i++) {
         const KeyDef *k = &KEYS[i];
         const char *field = (const char *)&data->settings + k->offset;
         int value = (k->type == KEY_INT) ? *(const int *)field : (*(const bool *)field ? 1 : 0);
-        APPEND("%s = %d\n", k->name, value);
+        if (!kv_appendf(buffer, size, &used, "%s = %d\n", k->name, value)) return 0;
     }
     /* M13: hi-scores are no longer written here (systems/scores.c keeps
      * the top-10 tables); old ones are still READ, once, for moving over. */
@@ -235,15 +227,14 @@ size_t save_format(const SaveData *data, char *buffer, size_t size)
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
             char name[48];
             bind_key_name((Action)a, b, name, sizeof name);
-            APPEND("%s = %d\n", name, data->settings.keys[a][b]);
+            if (!kv_appendf(buffer, size, &used, "%s = %d\n", name, data->settings.keys[a][b])) return 0;
         }
         for (int b = 0; b < INPUT_KEYS_PER_ACTION; b++) {
             char name[48];
             bind_pad_name((Action)a, b, name, sizeof name);
-            APPEND("%s = %d\n", name, data->settings.pads[a][b]);
+            if (!kv_appendf(buffer, size, &used, "%s = %d\n", name, data->settings.pads[a][b])) return 0;
         }
     }
-#undef APPEND
     return used;
 }
 

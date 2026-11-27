@@ -88,24 +88,11 @@ static SDL_DisplayID pick_display(void)
     return chosen;
 }
 
-bool app_init(App *app, const char *title)
+/* Opens the window (on the chosen monitor) and the GPU device, and joins
+ * them. False (logged) if any step fails; the caller then shuts down,
+ * which is safe on whatever was created so far. */
+static bool open_window_and_gpu(App *app, const char *title)
 {
-    /* Start from a known state. 'memset' writes zero into every byte of the
-     * struct: pointers become NULL, bools become false, numbers become 0.
-     *
-     * 'sizeof *app' is the size of the thing 'app' POINTS TO (the App
-     * struct), not the size of the pointer itself. This is a classic place to
-     * slip up: 'sizeof app' would be just 8 (the size of a pointer). */
-    memset(app, 0, sizeof *app);
-    const Uint64 init_start = SDL_GetTicksNS();   /* for the "started in" log line */
-
-    /* Bring up only the SDL subsystems we need. SDL functions return true on
-     * success and false on failure, with details in SDL_GetError(). */
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
-        SDL_Log("SDL_Init failed: %s", SDL_GetError());
-        return false;
-    }
-
     /* Open a window at half the logical size, so it fits on any desktop.
      * HIGH_PIXEL_DENSITY asks for full-resolution pixels on HiDPI screens.
      * The window is created from a property set (SDL's "named arguments") so
@@ -125,7 +112,6 @@ bool app_init(App *app, const char *title)
     SDL_DestroyProperties(props);   /* the window copied what it needed */
     if (app->window == NULL) {
         SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
-        app_shutdown(app);   /* safe: shutdown checks each pointer for NULL */
         return false;
     }
 
@@ -141,7 +127,6 @@ bool app_init(App *app, const char *title)
     app->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, gpu_debug, NULL);
     if (app->gpu == NULL) {
         SDL_Log("SDL_CreateGPUDevice failed: %s", SDL_GetError());
-        app_shutdown(app);
         return false;
     }
     SDL_Log("GPU driver: %s", SDL_GetGPUDeviceDriver(app->gpu));
@@ -149,17 +134,16 @@ bool app_init(App *app, const char *title)
     /* Connect the window to the GPU device, so we can draw into the window. */
     if (!SDL_ClaimWindowForGPUDevice(app->gpu, app->window)) {
         SDL_Log("SDL_ClaimWindowForGPUDevice failed: %s", SDL_GetError());
-        app_shutdown(app);
         return false;
     }
+    return true;
+}
 
-    /* '&app->renderer' is the ADDRESS of the renderer that lives inside app.
-     * renderer_init fills it in place. */
-    if (!renderer_init(&app->renderer, app->gpu, app->window)) {
-        app_shutdown(app);
-        return false;
-    }
-
+/* The player's files: settings (save.cfg), achievements and stats, and the
+ * top-10 tables. Every one is optional: a missing or damaged file just
+ * means defaults. */
+static void load_progress(App *app)
+{
     /* Settings and hi-scores. A missing or damaged file just means defaults. */
     if (save_default_path(app->save_path, sizeof app->save_path)) {
         save_read_file(&app->save, app->save_path);
@@ -200,6 +184,9 @@ bool app_init(App *app, const char *title)
         scores_clear(&app->scores);
     }
     for (int m = 0; m < MODE_COUNT; m++) {
+        /* Not the Daily: an old Daily best was set on an older day's run,
+         * and today's Daily table must only hold today's (M14 review). */
+        if (m == MODE_DAILY) continue;
         for (int d = 0; d < DIFFICULTY_COUNT; d++) {
             int old = app->save.legacy_hi_scores[m][d];
             if (old > 0 && scores_table(&app->scores, (GameMode)m, (Difficulty)d)->count == 0) {
@@ -209,19 +196,11 @@ bool app_init(App *app, const char *title)
         }
     }
     scores_set_today(&app->scores, app_today());
+}
 
-    /* Who hears about game events. The 'ctx' pointers are the addresses of
-     * structs INSIDE app, so they stay valid until app_shutdown. Order
-     * matters a little: sounds first, then achievements. */
-    event_bus_init(&app->bus);
-    event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
-    event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
-    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
-
-    /* Images are optional too: any that fail to load are drawn as vectors. */
-    art_load(&app->art, app->gpu);
-
-    /* Sound is optional: without a device the game just stays silent. */
+/* Sound is optional: without a device the game just stays silent. */
+static void load_audio(App *app)
+{
     if (audio_init(&app->audio)) {
         /* Any music that fails to load is skipped (silence instead). */
         for (int i = 0; i < MUSIC_COUNT; i++) {
@@ -235,7 +214,46 @@ bool app_init(App *app, const char *title)
          * assets/sfx/<dir>/ and call audio_load_sfx_set(&app->audio, 1, "<dir>")
          * here and call audio_set_sfx_set(&app->audio, 1). */
     }
+}
 
+bool app_init(App *app, const char *title)
+{
+    /* Start from a known state. 'memset' writes zero into every byte of the
+     * struct: pointers become NULL, bools become false, numbers become 0.
+     *
+     * 'sizeof *app' is the size of the thing 'app' POINTS TO (the App
+     * struct), not the size of the pointer itself. This is a classic place to
+     * slip up: 'sizeof app' would be just 8 (the size of a pointer). */
+    memset(app, 0, sizeof *app);
+    const Uint64 init_start = SDL_GetTicksNS();   /* for the "started in" log line */
+
+    /* Bring up only the SDL subsystems we need. SDL functions return true on
+     * success and false on failure, with details in SDL_GetError(). */
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
+        SDL_Log("SDL_Init failed: %s", SDL_GetError());
+        return false;
+    }
+    /* '&app->renderer' is the ADDRESS of the renderer that lives inside app.
+     * renderer_init fills it in place. On any failure, app_shutdown is safe:
+     * it checks each pointer for NULL. */
+    if (!open_window_and_gpu(app, title) || !renderer_init(&app->renderer, app->gpu, app->window)) {
+        app_shutdown(app);
+        return false;
+    }
+
+    load_progress(app);
+
+    /* Who hears about game events. The 'ctx' pointers are the addresses of
+     * structs INSIDE app, so they stay valid until app_shutdown. Order
+     * matters a little: sounds first, then achievements. */
+    event_bus_init(&app->bus);
+    event_bus_subscribe(&app->bus, sound_events_listener, &app->audio);
+    event_bus_subscribe(&app->bus, achievements_listener, &app->achievements);
+    event_bus_subscribe(&app->bus, stats_listener, &app->stats);
+
+    /* Images are optional too: any that fail to load are drawn as vectors. */
+    art_load(&app->art, app->gpu);
+    load_audio(app);
     /* The Classic waves are data. If the file is missing or broken, the
      * set stays empty and Classic plays generated waves instead (logged). */
     char waves_path[1024];
@@ -658,6 +676,11 @@ int app_submit_score(App *app, const char *initials)
 
 void app_record_progress(App *app)
 {
+    /* M14 review: a failed write (read-only folder, full disk) leaves the
+     * data dirty, and the game-over screen calls this every tick: retry at
+     * most every few seconds instead of 60 times a second. */
+    const Uint64 now = SDL_GetTicksNS();
+    if (now < app->progress_retry_ns) return;
     if (app->scores.dirty && app->scores_path[0] != '\0') {
         scores_write_file(&app->scores, app->scores_path);
     }
@@ -667,6 +690,9 @@ void app_record_progress(App *app)
     if (app->stats.dirty && app->stats_path[0] != '\0') {
         stats_write_file(&app->stats, app->stats_path);
     }
+    bool still_dirty = (app->scores.dirty && app->scores_path[0] != '\0') || (app->achievements.dirty && app->achievements_path[0] != '\0') ||
+                       (app->stats.dirty && app->stats_path[0] != '\0');
+    if (still_dirty) app->progress_retry_ns = now + 5000000000ull;   /* 5 s */
 }
 
 void app_dispatch_events(App *app)

@@ -29,8 +29,11 @@ static void play_update(App *app, float dt)
 
     if (app->world.phase != PHASE_GAME_OVER) {
         app->screens.play.score_checked = false;   /* a new game (also FIRE's "play again" inside the World) */
-    } else if (!app->screens.play.score_checked && app->world.phase_time >= 1.0f) {
-        /* (After a second: "GAME OVER" shows first, and a FIRE still held from
+    } else if (!app->screens.play.score_checked && (app->world.phase_time >= GAME_OVER_SCORE_DELAY || menu)) {
+        /* M14 review: Esc/Back in that first second used to skip this check
+         * and go straight to the title, losing a top-10 score. Now the
+         * check comes first; a press that leads to name entry is used up. */
+        /* (After GAME_OVER_SCORE_DELAY: "GAME OVER" shows first, and a FIRE still held from
          * the last fight can't type a letter. The World ignores FIRE on this
          * screen for 1.2 s, so a replay can't slip in before this.) */
         /* M13: the game has just ended. A score that makes its top-10

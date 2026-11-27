@@ -14,7 +14,6 @@
 #define DRONE_FIRE_INTERVAL    0.55f   /* seconds between two drone volleys */
 #define DRONE_SHOT_SPEED    1400.0f
 #define DRONE_MAX_SHOTS        6       /* drone shots on screen at once */
-#define PLAYER_SPEED          900.0f   /* units per second                     */
 #define PLAYER_HALF_WIDTH      (44.0f * WORLD_SCALE)   /* keeps the ship fully on screen */
 #define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
 #define TWIN_GAP              (14.0f * WORLD_SCALE)   /* M11 Juggernaut: half the gap between its twin shots */

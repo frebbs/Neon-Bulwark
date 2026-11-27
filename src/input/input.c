@@ -337,12 +337,46 @@ bool input_key_bindable(SDL_Scancode key)
     }
 }
 
+/* Moving may share keys and buttons with the fixed menu actions (the arrows
+ * move the ship AND the menu cursor), but nothing else may: FIRE on the Up
+ * arrow would confirm in every menu instead of moving (M14 review). */
+static bool shares_menu_key(Action action)
+{
+    return action != ACTION_MOVE_LEFT && action != ACTION_MOVE_RIGHT;
+}
+
+/* The menu's direction actions: their keys and buttons must keep moving
+ * the cursor. (FIRE sharing CONFIRM's button is fine and on purpose.) */
+static const Action MENU_DIRECTIONS[] = { ACTION_UP, ACTION_DOWN, ACTION_MENU_LEFT, ACTION_MENU_RIGHT };
+enum { MENU_DIRECTION_COUNT = sizeof MENU_DIRECTIONS / sizeof MENU_DIRECTIONS[0] };
+
+/* True if a menu direction uses this key / pad button. */
+static bool fixed_key(const Input *input, SDL_Scancode key)
+{
+    for (int i = 0; i < MENU_DIRECTION_COUNT; i++) {
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            if (input->keys[MENU_DIRECTIONS[i]][b] == key) return true;
+        }
+    }
+    return false;
+}
+
+static bool fixed_button(const Input *input, int button)
+{
+    for (int i = 0; i < MENU_DIRECTION_COUNT; i++) {
+        for (int b = 0; b < BINDINGS_PER_ACTION; b++) {
+            if (input->pads[MENU_DIRECTIONS[i]][b] == button) return true;
+        }
+    }
+    return false;
+}
+
 bool input_bind_key(Input *input, Action action, int slot, SDL_Scancode key)
 {
     if (!input_action_rebindable(action) || slot < 0 || slot >= BINDINGS_PER_ACTION) {
         return false;
     }
-    if (key != SDL_SCANCODE_UNKNOWN && !input_key_bindable(key)) {
+    if (key != SDL_SCANCODE_UNKNOWN && (!input_key_bindable(key) || (shares_menu_key(action) && fixed_key(input, key)))) {
         return false;
     }
     /* A key does one thing: take it away from every other rebindable slot. */
@@ -417,7 +451,7 @@ bool input_bind_button(Input *input, Action action, int slot, int button)
     if (!input_action_rebindable(action) || slot < 0 || slot >= BINDINGS_PER_ACTION) {
         return false;
     }
-    if (button != INPUT_PAD_NONE && !input_button_bindable(button)) {
+    if (button != INPUT_PAD_NONE && (!input_button_bindable(button) || (shares_menu_key(action) && fixed_button(input, button)))) {
         return false;
     }
     if (button != INPUT_PAD_NONE) {

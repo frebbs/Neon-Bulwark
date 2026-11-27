@@ -137,6 +137,44 @@ const Texture *art_dot(const Art *art)
     return &art->textures[ART_DOT];
 }
 
+/* Step 1 of art_stream (called with the lock held): the worker finished a
+ * decode. Upload it if it's still wanted at the size we want now (asked
+ * for 4K but only the 1080p file exists: that's fine; a 4K image after
+ * switching down to 1080p is not: too much memory). */
+static void take_finished_decode(Art *art, SDL_GPUDevice *gpu, const bool *wanted, bool hires)
+{
+    ArtStream *s = &art->stream;
+    if (s->done < 0) return;
+    int id = s->done;
+    bool right_size = (s->done_requested == hires) && (s->done_hires == hires || hires);
+    if (!s->done_ok) {
+        /* Neither file decodes: stop asking for it. (Only if it was
+         * asked for at the size we want now: a failure at the old size
+         * says nothing about the new one.) */
+        if (s->done_requested == hires) art->failed[id] = true;
+    } else if (wanted[id] && right_size) {
+        /* Upload into a NEW texture first, and only then swap it in: if
+         * the upload fails (out of GPU memory, too big for the GPU) the
+         * old image stays on screen, and 'failed' stops the worker from
+         * decoding it again and again (M14 review). */
+        Texture fresh;
+        if (texture_upload(&fresh, gpu, &s->done_pixels)) {
+            bool had = art->textures[id].gpu_texture != NULL;
+            texture_release(&art->textures[id], gpu);   /* the old size, if any (released only now) */
+            art->textures[id] = fresh;                 /* a struct copy: the Texture now owns the GPU object */
+            art->loaded_hires[id] = hires;   /* counts as "the right size" even if it fell back */
+            if (!had) art->loaded_at[id] = SDL_GetTicksNS();   /* a swap in place doesn't fade in again */
+            SDL_Log("Background %s streamed in (%dx%d)", ART_PATHS[id], art->textures[id].width, art->textures[id].height);
+        } else {
+            art->failed[id] = true;
+            SDL_Log("Background %s could not be uploaded to the GPU; keeping what's there", ART_PATHS[id]);
+        }
+    }
+    texture_pixels_free(&s->done_pixels);
+    s->done = -1;
+    SDL_SignalCondition(s->wake);   /* it may be waiting to hand over the next */
+}
+
 /* The worker thread. It waits for a job, decodes it WITHOUT the lock held
  * (decoding is the slow part; the main thread must never wait for it), then
  * hands the pixels over. 'data' is the Art (passed through SDL_CreateThread). */
@@ -254,27 +292,7 @@ void art_stream(Art *art, SDL_GPUDevice *gpu, const ArtId *want, int count, bool
     }
 
     SDL_LockMutex(s->lock);
-    /* 1. A finished decode: upload it if it's still wanted at the size we
-     * want now (asked for 4K but only the 1080p file exists: that's fine;
-     * a 4K image after switching down to 1080p is not: too much memory). */
-    if (s->done >= 0) {
-        int id = s->done;
-        bool right_size = (s->done_requested == hires) && (s->done_hires == hires || hires);
-        if (!s->done_ok) {
-            art->failed[id] = true;   /* neither file decodes: stop asking for it */
-        } else if (wanted[id] && right_size) {
-            bool had = art->textures[id].gpu_texture != NULL;
-            texture_release(&art->textures[id], gpu);   /* the old size, if any (released only now) */
-            if (texture_upload(&art->textures[id], gpu, &s->done_pixels)) {
-                art->loaded_hires[id] = hires;   /* counts as "the right size" even if it fell back */
-                if (!had) art->loaded_at[id] = SDL_GetTicksNS();   /* a swap in place doesn't fade in again */
-                SDL_Log("Background %s streamed in (%dx%d)", ART_PATHS[id], art->textures[id].width, art->textures[id].height);
-            }
-        }
-        texture_pixels_free(&s->done_pixels);
-        s->done = -1;
-        SDL_SignalCondition(s->wake);   /* it may be waiting to hand over the next */
-    }
+    take_finished_decode(art, gpu, wanted, hires);   /* 1 */
     /* 2. Nothing in progress: ask for the first wanted one that's missing
      * (in the caller's order, so the most urgent comes first). */
     if (s->job < 0 && !s->busy && s->done < 0) {

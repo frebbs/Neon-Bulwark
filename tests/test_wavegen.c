@@ -14,16 +14,9 @@
 #include "game/world.h"
 #include "game/wave.h"
 #include "game/wavegen.h"
+#include "test_common.h"
 
-static int g_failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            g_failures++;                                                  \
-        }                                                                  \
-    } while (0)
 
 /* Average budget cost per enemy of a formation wave. */
 static float average_cost(const WaveDef *def)
@@ -207,14 +200,6 @@ static void test_wave_file(void)
     CHECK(wave_set_get(&set, 3) == wave_set_get(&set, 1));
 }
 
-/* Fakes one tick of input (as in test_world.c). */
-static void fake_input(Input *in, bool fire, float move_x)
-{
-    for (int a = 0; a < ACTION_COUNT; a++) in->was_down[a] = in->down[a];
-    in->down[ACTION_FIRE] = fire;
-    for (int a = 0; a < ACTION_COUNT; a++) in->pressed[a] = in->down[a] && !in->was_down[a];
-    in->move_x = move_x;
-}
 
 static void test_world_modes(void)
 {
@@ -417,13 +402,6 @@ static void start_custom(World *w, const char *waves, Uint64 seed)
     world_start(w, &setup);
 }
 
-static void skip_intro(World *w, Input *in)
-{
-    for (int t = 0; t < GAME_TICK_RATE * 2 && w->phase == PHASE_WAVE_INTRO; t++) {
-        fake_input(in, false, 0.0f);
-        world_update(w, in, GAME_TICK_DT);
-    }
-}
 
 /* Counts events of 'type' over 'seconds' of play, the ship invulnerable. */
 static int count_events(World *w, Input *in, EventType type, int seconds)
@@ -656,6 +634,27 @@ static void test_wall_layouts_and_shift(void)
            seen[0], seen[1], seen[2], seen[3], shifted_early);
 }
 
+/* M14 review: wave-file edge cases. "spread = nan" falls back to 1, an
+ * out-of-range loop point is refused, and rows are centred under the
+ * widest row even when that row starts with dots. */
+static void test_wave_file_edges(void)
+{
+    static WaveSet set;
+    /* 4294967298 is 2 once squeezed into 32 bits: it must be refused, not
+     * read as "loop from wave 2" (the default, wave 1, stays). */
+    CHECK(wave_set_parse(&set, "[wave 1]\nspread = nan\nrow = RRRR\n[wave 2]\nrow = RR\n[loop]\nfrom = 4294967298\n"));
+    CHECK(set.waves[0].spread == 1.0f);
+    CHECK(set.loop_from == 1);
+    CHECK(wave_set_parse(&set, "[wave 1]\nrow = ..RRRRRRRRRR\nrow = HHHH\n"));
+    int first = -1, last = -1;
+    for (int c = 0; c < FORMATION_COLS; c++) {
+        if (set.waves[0].cells[1][c] == WAVE_EMPTY) continue;
+        if (first < 0) first = c;
+        last = c;
+    }
+    CHECK(first + last == 2 + 11);   /* the same middle as columns 2..11 */
+}
+
 int main(void)
 {
     printf("test_wavegen\n");
@@ -672,10 +671,6 @@ int main(void)
     test_generator_entries();
     test_generator_events();
     test_wall_layouts_and_shift();
-    if (g_failures == 0) {
-        printf("All tests passed.\n");
-        return 0;
-    }
-    printf("%d check(s) FAILED.\n", g_failures);
-    return 1;
+    test_wave_file_edges();
+    return test_finish();
 }

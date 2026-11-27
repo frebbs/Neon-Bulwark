@@ -218,10 +218,10 @@ static void draw_ring(Renderer *r, Vec2 c, float radius, float width, Color colo
     }
 }
 
-void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
+/* Bombs: a small diamond that blinks hot white / pink, so they read
+ * as "danger" and not as an enemy shot. */
+static void draw_bombs(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
 {
-    /* Bombs: a small diamond that blinks hot white / pink, so they read
-     * as "danger" and not as an enemy shot. */
     bool blink = (tick / 6) % 2 == 0;
     Color bomb = blink ? (Color){ 1.6f, 1.4f, 1.6f, 1.0f } : (Color){ 1.6f, 0.3f, 1.1f, 1.0f };
     if (r->style.reduce_flashing) {
@@ -245,8 +245,11 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         }
         renderer_reset_scale(r);
     }
+}
 
-    /* Mines: a spiky ring that blinks slowly, and fast once lit. */
+/* Mines: a spiky ring that blinks slowly, and fast once lit. */
+static void draw_mines(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
+{
     for (int i = 0; i < MINE_MAX; i++) {
         const Mine *m = &h->mines[i];
         if (!m->alive) continue;
@@ -267,8 +270,11 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
         renderer_rect(r, p, 6.0f, 6.0f, c);
         renderer_reset_scale(r);
     }
+}
 
-    /* Missiles: a small dart along its direction, with a flickering flame. */
+/* Missiles: a small dart along its direction, with a flickering flame. */
+static void draw_missiles(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
+{
     for (int i = 0; i < MISSILE_MAX; i++) {
         const Missile *m = &h->missiles[i];
         if (!m->alive) continue;
@@ -291,9 +297,12 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
                       (Color){ 2.0f, 1.2f, 0.3f, 0.9f });
         renderer_reset_scale(r);
     }
+}
 
-    /* Blasts: a growing dome with a bright flash at the start, then the
-     * ring fades out where it stopped. */
+/* Blasts: a growing dome with a bright flash at the start, then the
+ * ring fades out where it stopped. */
+static void draw_blasts(const Hazards *h, Renderer *r)
+{
     for (int i = 0; i < BLAST_MAX; i++) {
         const Blast *b = &h->blasts[i];
         if (!b->alive) continue;
@@ -331,4 +340,12 @@ void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
             }
         }
     }
+}
+
+void hazards_draw(const Hazards *h, Renderer *r, float alpha, Uint64 tick)
+{
+    draw_bombs(h, r, alpha, tick);
+    draw_mines(h, r, alpha, tick);
+    draw_missiles(h, r, alpha, tick);
+    draw_blasts(h, r);
 }

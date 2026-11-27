@@ -105,6 +105,29 @@ void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick, float alpha)
     draw_space(r, art, NULL, &view, alpha);
 }
 
+/* The danger colour for ground marks: the colour-aid yellow, or the usual. */
+static Color mark_color(const Renderer *r)
+{
+    return r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+}
+
+/* Where something flying in a straight line (pos, vel) will reach the
+ * ground: its line carried down to WORLD_GROUND_Y. Only for vel.y > 0. */
+static float landing_x(Vec2 pos, Vec2 vel)
+{
+    return pos.x + vel.x * (WORLD_GROUND_Y - pos.y) / vel.y;
+}
+
+/* A blast's width on the ground: a bar just below the ground line, with
+ * an upward tick at each end marking the edge of the blast. */
+static void blast_mark(Renderer *r, float x, float radius, Color c)
+{
+    const float y0 = WORLD_GROUND_Y + 10.0f;
+    neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
+    neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
+    neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+}
+
 /* A warning on the ground under every falling bomb and Splitling, as wide
  * as the blast it will make, brightening as it gets closer. What you see
  * is exactly the danger zone, which keeps the blasts fair. */
@@ -125,17 +148,14 @@ static void draw_danger_marks(const World *w, Renderer *r)
         }
         float closeness = 1.0f - (WORLD_GROUND_Y - y) / warn_height;   /* 0 far .. 1 landing */
         if (closeness <= 0.0f) continue;
-        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+        Color c = mark_color(r);
         c.a = 0.25f + 0.75f * clampf(closeness, 0.0f, 1.0f);
-        /* A bar just below the ground line, with an upward tick at each end
-         * marking the edge of the blast. */
+        blast_mark(r, x, radius, c);
         const float y0 = WORLD_GROUND_Y + 10.0f;
-        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
-        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
-        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
         if (r->style.colour_aid) {
             /* Hazard stripes under the bar: "danger zone" by pattern too. */
-            for (float sx = x - radius + 6.0f; sx < x + radius - 6.0f; sx += 16.0f) {
+            for (int k = 0; x - radius + 6.0f + 16.0f * (float)k < x + radius - 6.0f; k++) {
+                float sx = x - radius + 6.0f + 16.0f * (float)k;
                 neon_line(r, vec2(sx, y0 + 12.0f), vec2(sx + 8.0f, y0 + 3.0f), 2.0f, c);
             }
         }
@@ -150,14 +170,10 @@ static void draw_kamikaze_marks(const World *w, Renderer *r)
     for (int i = 0; i < FORMATION_MAX; i++) {
         const Enemy *e = &w->formation.enemies[i];
         if (!e->alive || e->type != ENEMY_KAMIKAZE || e->state != ENEMY_DIVING || e->vel.y <= 0.0f) continue;
-        float x = e->pos.x + e->vel.x * (WORLD_GROUND_Y - e->pos.y) / e->vel.y;   /* its line, carried down to the ground */
         float closeness = clampf(1.0f - (WORLD_GROUND_Y - e->pos.y) / 700.0f, 0.0f, 1.0f);
-        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+        Color c = mark_color(r);
         c.a = 0.3f + 0.7f * closeness;
-        const float y0 = WORLD_GROUND_Y + 10.0f;
-        neon_line(r, vec2(x - radius, y0), vec2(x + radius, y0), 3.0f, c);
-        neon_line(r, vec2(x - radius, y0), vec2(x - radius, y0 - 14.0f), 3.0f, c);
-        neon_line(r, vec2(x + radius, y0), vec2(x + radius, y0 - 14.0f), 3.0f, c);
+        blast_mark(r, landing_x(e->pos, e->vel), radius, c);
     }
 }
 
@@ -167,11 +183,11 @@ static void draw_kamikaze_marks(const World *w, Renderer *r)
 static void draw_wave_event_ground(const World *w, Renderer *r)
 {
     const WaveEvent *ev = &w->wevent;
-    Color mark = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+    Color mark = mark_color(r);
     for (int i = 0; i < METEOR_MAX; i++) {
         const Meteor *m = &ev->meteors[i];
         if (!m->alive || m->vel.y <= 0.0f) continue;
-        float x = m->pos.x + m->vel.x * (WORLD_GROUND_Y - m->pos.y) / m->vel.y;
+        float x = landing_x(m->pos, m->vel);
         float closeness = clampf(1.0f - (WORLD_GROUND_Y - m->pos.y) / 800.0f, 0.0f, 1.0f);
         Color c = mark;
         c.a = 0.3f + 0.7f * closeness;
@@ -242,9 +258,9 @@ static void draw_missile_marks(const World *w, Renderer *r)
     for (int i = 0; i < MISSILE_MAX; i++) {
         const Missile *m = &w->hazards.missiles[i];
         if (!m->alive || !m->committed || m->vel.y <= 0.0f) continue;
-        float x = m->pos.x + m->vel.x * (WORLD_GROUND_Y - m->pos.y) / m->vel.y;
+        float x = landing_x(m->pos, m->vel);
         const float y0 = WORLD_GROUND_Y + 10.0f, half = 22.0f;
-        Color c = r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
+        Color c = mark_color(r);
         c.a = 0.9f;
         neon_line(r, vec2(x - half, y0), vec2(x + half, y0), 3.0f, c);
         if (r->style.colour_aid) {

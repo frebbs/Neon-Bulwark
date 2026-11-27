@@ -12,6 +12,7 @@
 #include "game/art.h"
 #include "game/weapon.h"
 #include "game/ship.h"
+#define PLAYER_SPEED          900.0f   /* units per second                     */   /* M14: in the header so other modules use it, not a copy */
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */

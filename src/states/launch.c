@@ -36,6 +36,7 @@ static void launch_enter(App *app)
     /* Open on START: most of the time the last choices are what you want. */
     menu_init(&app->screens.launch.menu, ITEM_COUNT, ITEM_START);
     app->screens.launch.menu.row_height = 84.0f;
+    if (scores_set_today(&app->scores, app_today())) app_record_progress(app);   /* see title_enter */
 }
 
 /* Steps one of the settings by 'delta' (+1 or -1), wrapping round 'count'.

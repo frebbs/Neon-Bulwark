@@ -25,6 +25,8 @@ enum {
     AUDIO_SAMPLE_RATE = 48000,
     AUDIO_CHANNELS    = 2,      /* stereo: samples are stored L, R, L, R... */
     AUDIO_MAX_VOICES  = 24,     /* sounds that can play at once */
+    AUDIO_SAME_START  = 3,      /* M14: copies of one sound that may start together...   */
+    AUDIO_SAME_WINDOW = 2400,   /* ...within this many samples of each other (50 ms)      */
     AUDIO_MIX_FRAMES  = 1024,   /* frames mixed per chunk (1 frame = L + R) */
     AUDIO_MAX_MUSIC   = 4,      /* music tracks that can be loaded */
     AUDIO_MAX_SFX_SETS = 4,     /* sound sets: 0 = retro synth, 1.. = generated samples */
@@ -45,6 +47,7 @@ typedef struct Voice {
     Uint64       started; /* when it started (Audio.voice_counter): smaller = older */
     float        gain_l, gain_r;
     bool         active;
+    bool         important;   /* M14: not stolen for an ordinary sound (sfx_important) */
 } Voice;
 
 typedef struct Audio {

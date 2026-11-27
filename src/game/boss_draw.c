@@ -9,6 +9,7 @@
  * ============================================================================= */
 
 #include "game/boss.h"
+#include "game/boss_internal.h"   /* boss_aim_dir (M14: was a copy here) */
 
 #include "render/neon.h"
 
@@ -193,8 +194,6 @@ static void hull_bastion(Renderer *r, Vec2 p, float k, Color c, float t)
  * --------------------------------------------------------------------------- */
 
 /* The unit vector for an angle from straight down (positive towards +x). */
-static Vec2 aim_dir(float a) { return vec2(SDL_sinf(a), SDL_cosf(a)); }
-
 static void draw_part(Renderer *r, BossPartKind kind, Vec2 p, float k, float aim, Color c, bool alive, float t)
 {
     enum { N = 20 };
@@ -204,7 +203,7 @@ static void draw_part(Renderer *r, BossPartKind kind, Vec2 p, float k, float aim
         ellipse_points(pts, N, 18.0f, 18.0f, 0.0f);
         outline(r, pts, N, p, k, 3.0f, c);
         if (alive) {
-            Vec2 d = aim_dir(aim);
+            Vec2 d = boss_aim_dir(aim);
             renderer_rect(r, p, 8.0f, 8.0f, c);
             neon_line(r, vec2_add(p, vec2_scale(d, 18.0f * k)), vec2_add(p, vec2_scale(d, 34.0f * k)), 5.0f, c);
         }
@@ -301,17 +300,17 @@ static void draw_prism_beam(const Boss *b, Renderer *r, Vec2 origin, float reach
 {
     if (b->laser == LASER_WARNING) {
         /* Where the sweep will start, and an arrow-ish tick showing which way it goes. */
-        Vec2 d = aim_dir(b->beam_from);
+        Vec2 d = boss_aim_dir(b->beam_from);
         float len = (ground_y - origin.y) / SDL_max(d.y, 0.2f);
         bool on = r->style.reduce_flashing || ((int)(b->laser_timer * 16.0f) % 2) == 0;
         Color warn = { 0.4f, 1.0f, 1.2f, on ? 0.9f : 0.35f };
         if (r->style.colour_aid) warn = color_with_alpha(NEON_AID_DANGER, warn.a);
         neon_warning_line(r, origin, vec2_add(origin, vec2_scale(d, len)), 2.0f, warn);
-        Vec2 d2 = aim_dir(b->beam_from + (b->beam_to - b->beam_from) * 0.12f);
+        Vec2 d2 = boss_aim_dir(b->beam_from + (b->beam_to - b->beam_from) * 0.12f);
         neon_line(r, origin, vec2_add(origin, vec2_scale(d2, len * 0.5f)), 1.5f, faint(warn, 0.6f));
         return;
     }
-    Vec2 d   = aim_dir(b->beam_angle);
+    Vec2 d   = boss_aim_dir(b->beam_angle);
     Vec2 end = vec2_add(origin, vec2_scale(d, reach));
     Color fill = { 0.6f, 1.6f, 1.8f, 0.6f };
     Color core = { 2.0f, 2.5f, 2.5f, 1.0f };

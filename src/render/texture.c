@@ -169,6 +169,9 @@ bool texture_decode(TexturePixels *out, const char *path)
      * red is at [i*4 + 0], green [i*4 + 1], blue [i*4 + 2], alpha [i*4 + 3].
      * '+ 127) / 255' divides with rounding instead of always rounding down. */
     size_t count = (size_t)width * (size_t)height;
+    /* The analyzer can't see that stb_image allocated width x height x 4
+     * bytes, so it flags the writes below; they stay inside the buffer. */
+    /* NOLINTBEGIN(clang-analyzer-security.ArrayBound) */
     for (size_t i = 0; i < count; i++) {
         Uint8 *px = &pixels[i * 4];   /* points at this pixel's 4 bytes */
         unsigned a = px[3];
@@ -176,6 +179,7 @@ bool texture_decode(TexturePixels *out, const char *path)
         px[1] = (Uint8)((px[1] * a + 127) / 255);
         px[2] = (Uint8)((px[2] * a + 127) / 255);
     }
+    /* NOLINTEND(clang-analyzer-security.ArrayBound) */
     out->pixels = pixels;
     out->width  = width;
     out->height = height;

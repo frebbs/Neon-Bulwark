@@ -200,25 +200,42 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
      * callback, so it can never see a Voice we're half-way through writing. */
     SDL_LockAudioStream(a->stream);
 
+    /* M14 review: a smart bomb starts dozens of identical explosions in one
+     * tick. Copies of one waveform started together add up in phase (a
+     * clipped roar) and pushed the bomb's own boom out of the mixer. So at
+     * most AUDIO_SAME_START copies of a sound may start together (within
+     * the first AUDIO_SAME_WINDOW samples); more would only be louder. */
+    int same = 0;
+    for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
+        const Voice *voice = &a->voices[v];
+        if (voice->active && voice->sound == sound && voice->pos < AUDIO_SAME_WINDOW) same++;
+    }
+    if (same >= AUDIO_SAME_START) {
+        SDL_UnlockAudioStream(a->stream);
+        return;
+    }
+
     /* Find a free voice, remembering the one that STARTED earliest in case
      * all are busy ("voice stealing"). Comparing start numbers, not play
      * positions: a long sound started later can be further along than a
-     * short one started earlier. */
+     * short one started earlier. IMPORTANT sounds (sfx_important) are only
+     * stolen when every busy voice is important. */
     Voice *chosen = NULL;
-    Voice *oldest = &a->voices[0];
+    Voice *oldest = NULL;
     for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
         Voice *voice = &a->voices[v];
         if (!voice->active) {
             chosen = voice;
             break;
         }
-        if (voice->started < oldest->started) {
-            oldest = voice;
-        }
+        bool better = oldest == NULL || (oldest->important && !voice->important) ||
+                      (oldest->important == voice->important && voice->started < oldest->started);
+        if (better) oldest = voice;
     }
     if (chosen == NULL) {
         chosen = oldest;
     }
+    chosen->important = sfx_important(id);
     chosen->sound  = sound;
     chosen->pos    = 0;
     chosen->started = ++a->voice_counter;
@@ -288,6 +305,19 @@ int audio_load_sfx_set(Audio *a, int set, const char *dir)
         char path[256];
         SDL_snprintf(path, sizeof path, "assets/sfx/%s/%s.wav", dir, sfx_name((SfxId)i));
         Sound *s = &a->sound_sets[set][i];
+        /* Loading a set again: free the old version first (M14 review: it
+         * leaked), after stopping any voice still playing it. The lock keeps
+         * the audio thread out while the samples change. */
+        if (s->samples != NULL) {
+            SDL_LockAudioStream(a->stream);
+            for (int v = 0; v < AUDIO_MAX_VOICES; v++) {
+                if (a->voices[v].sound == s) a->voices[v].active = false;
+            }
+            SDL_free(s->samples);
+            s->samples = NULL;
+            s->count   = 0;
+            SDL_UnlockAudioStream(a->stream);
+        }
         if (wav_load(path, AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_GAIN, &s->samples, &s->count)) {
             loaded++;
         }

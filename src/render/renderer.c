@@ -16,18 +16,29 @@
  * Init / shutdown
  * --------------------------------------------------------------------------- */
 
-bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
+/* Tell the GPU how a Vertex is laid out in memory. 'offsetof(Vertex, r)'
+ * is the byte distance from the start of the struct to field 'r' (16 here,
+ * after the four 4-byte floats x, y, u and v). File-level 'static const':
+ * the values never change, so they're built once, at compile time. */
+static const SDL_GPUVertexBufferDescription VERTEX_BUFFER_DESC = {
+    .slot       = 0,
+    .pitch      = sizeof(Vertex),   /* bytes from one vertex to the next */
+    .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
+};
+static const SDL_GPUVertexAttribute VERTEX_ATTRIBUTES[3] = {
+    { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+      .offset = offsetof(Vertex, x) },
+    { .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+      .offset = offsetof(Vertex, u) },
+    { .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+      .offset = offsetof(Vertex, r) },
+};
+
+/* Steps 1-2 of renderer_init: the shaders and the two pipelines built
+ * from them (shapes and sprites; M12's flowing images). False (logged) if
+ * the main one can't be made. */
+static bool create_pipelines(Renderer *r, SDL_GPUDevice *gpu)
 {
-    memset(r, 0, sizeof *r);
-    r->gpu    = gpu;
-    r->window = window;
-
-    /* 0. Post-processing first: it decides the anti-aliasing sample count,
-     *    which the shape pipeline below must match. */
-    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
-        return false;
-    }
-
     /* 1. Shaders: small programs that run on the GPU. The vertex shader
      *    positions each vertex; the fragment shader colours each pixel. */
     SDL_GPUShader *vs = shader_load(gpu, "shape.vert.spv", SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
@@ -40,23 +51,6 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     /* 2. The pipeline: shaders plus every fixed setting needed to draw:
      *    vertex layout, blending, and the format of the image we draw into. */
-
-    /* Tell the GPU how a Vertex is laid out in memory. 'offsetof(Vertex, r)'
-     * is the byte distance from the start of the struct to field 'r'
-     * (16 here, after the four 4-byte floats x, y, u and v). */
-    SDL_GPUVertexBufferDescription vb_desc = {
-        .slot       = 0,
-        .pitch      = sizeof(Vertex),   /* bytes from one vertex to the next */
-        .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX,
-    };
-    SDL_GPUVertexAttribute attributes[3] = {
-        { .location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
-          .offset = offsetof(Vertex, x) },
-        { .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
-          .offset = offsetof(Vertex, u) },
-        { .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
-          .offset = offsetof(Vertex, r) },
-    };
 
     /* PREMULTIPLIED alpha blending: result = src + dst * (1 - src.a).
      * The fragment shader outputs colour already multiplied by its opacity
@@ -83,9 +77,9 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
         .vertex_shader   = vs,
         .fragment_shader = fs,
         .vertex_input_state = {
-            .vertex_buffer_descriptions = &vb_desc,
+            .vertex_buffer_descriptions = &VERTEX_BUFFER_DESC,
             .num_vertex_buffers         = 1,
-            .vertex_attributes          = attributes,   /* an array "decays" to a pointer to its first element */
+            .vertex_attributes          = VERTEX_ATTRIBUTES,   /* an array "decays" to a pointer to its first element */
             .num_vertex_attributes      = 3,
         },
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
@@ -116,10 +110,15 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     if (r->pipeline == NULL) {
         SDL_Log("SDL_CreateGPUGraphicsPipeline failed: %s", SDL_GetError());
-        renderer_shutdown(r);
         return false;
     }
+    return true;
+}
 
+/* Steps 3-5 of renderer_init: the vertex and transfer buffers, the
+ * texture sampler and the white texture. False (logged) on failure. */
+static bool create_buffers(Renderer *r, SDL_GPUDevice *gpu)
+{
     /* 3. Buffers. The GPU can't read our normal memory directly, so each
      *    frame we:
      *      write vertices into a TRANSFER buffer (memory both sides can see),
@@ -140,7 +139,6 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     if (r->vertex_buffer == NULL || r->transfer_buffer == NULL) {
         SDL_Log("Creating GPU buffers failed: %s", SDL_GetError());
-        renderer_shutdown(r);
         return false;
     }
 
@@ -164,6 +162,25 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
     static const Uint8 WHITE_PIXEL[4] = { 255, 255, 255, 255 };
     if (r->sampler == NULL || !texture_create_rgba(&r->white, gpu, 1, 1, WHITE_PIXEL)) {
         SDL_Log("Creating the sampler / white texture failed: %s", SDL_GetError());
+        return false;
+    }
+    return true;
+}
+
+bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
+{
+    memset(r, 0, sizeof *r);
+    r->gpu    = gpu;
+    r->window = window;
+
+    /* 0. Post-processing first: it decides the anti-aliasing sample count,
+     *    which the shape pipeline below must match. */
+    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
+        return false;
+    }
+    /* renderer_shutdown is safe on a half-made renderer (it checks each
+     * object for NULL), so one cleanup covers every failure below. */
+    if (!create_pipelines(r, gpu) || !create_buffers(r, gpu)) {
         renderer_shutdown(r);
         return false;
     }
@@ -240,14 +257,9 @@ static void make_projection(float out[16])
     out[15] =  1.0f;
 }
 
-void renderer_end_frame(Renderer *r)
+/* Copy pass: transfer buffer -> vertex buffer (only the bytes we used). */
+static void upload_vertices(Renderer *r)
 {
-    /* We're done writing vertices. Unmap, and forget the pointer: it's no
-     * longer valid, and using it now would be a bug ("dangling pointer"). */
-    SDL_UnmapGPUTransferBuffer(r->gpu, r->transfer_buffer);
-    r->vertices = NULL;
-
-    /* Copy pass: transfer buffer -> vertex buffer (only the bytes we used). */
     if (r->vertex_count > 0) {
         SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(r->cmd);
         SDL_GPUTransferBufferLocation src = { .transfer_buffer = r->transfer_buffer, .offset = 0 };
@@ -259,6 +271,75 @@ void renderer_end_frame(Renderer *r)
         SDL_UploadToGPUBuffer(copy, &src, &dst, true);
         SDL_EndGPUCopyPass(copy);
     }
+}
+
+/* Pass 1: draw all batched shapes into the HDR scene texture (through the
+ * 4x MSAA texture, resolved at the end of the pass). Without a
+ * SDL_SetGPUViewport call, the viewport is the whole texture, which is
+ * exactly the game area. One draw call per run of vertices that share a
+ * texture (and pipeline). */
+static void draw_scene(Renderer *r)
+{
+    SDL_GPUColorTargetInfo target;
+    postfx_scene_target(&r->postfx, &target);   /* fills 'target' in */
+    SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
+    if (r->vertex_count > 0) {
+        float projection[16];
+        make_projection(projection);   /* the array decays to a pointer; the function fills it in */
+
+        SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
+        SDL_GPUBufferBinding binding = { .buffer = r->vertex_buffer, .offset = 0 };
+        SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+        SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
+
+        /* One draw call per run. A run ends where the next one
+         * begins (or at the end of the batch, for the last one). */
+        bool flow_bound = false;   /* which pipeline is bound right now */
+        for (Uint32 i = 0; i < r->run_count; i++) {
+            const DrawRun *run = &r->runs[i];
+            Uint32 end = (i + 1 < r->run_count) ? r->runs[i + 1].first : r->vertex_count;
+            if (end <= run->first) continue;   /* empty run */
+            /* M12: switch pipelines only when a run needs the other one. */
+            if (run->flow != flow_bound) {
+                SDL_BindGPUGraphicsPipeline(pass, run->flow ? r->flow_pipeline : r->pipeline);
+                flow_bound = run->flow;
+            }
+            if (run->flow) SDL_PushGPUFragmentUniformData(r->cmd, 0, run->params, sizeof run->params);
+            SDL_GPUTextureSamplerBinding tex_binding = {
+                .texture = run->texture,
+                .sampler = r->sampler,
+            };
+            SDL_BindGPUFragmentSamplers(pass, 0, &tex_binding, 1);
+            SDL_DrawGPUPrimitives(pass, end - run->first, 1, run->first, 0);
+        }
+    }
+    SDL_EndGPURenderPass(pass);
+}
+
+/* Letterboxing: scale the 16:9 game area as large as fits in a window of
+ * sw x sh pixels, keeping its shape, and centre it. The viewport is the
+ * window area we draw into. */
+static SDL_GPUViewport letterbox(Uint32 sw, Uint32 sh)
+{
+    float scale = SDL_min((float)sw / (float)GAME_WIDTH, (float)sh / (float)GAME_HEIGHT);
+    SDL_GPUViewport viewport = {
+        .w = (float)GAME_WIDTH * scale,
+        .h = (float)GAME_HEIGHT * scale,
+        .min_depth = 0.0f,
+        .max_depth = 1.0f,
+    };
+    viewport.x = ((float)sw - viewport.w) * 0.5f;
+    viewport.y = ((float)sh - viewport.h) * 0.5f;
+    return viewport;
+}
+
+void renderer_end_frame(Renderer *r)
+{
+    /* We're done writing vertices. Unmap, and forget the pointer: it's no
+     * longer valid, and using it now would be a bug ("dangling pointer"). */
+    SDL_UnmapGPUTransferBuffer(r->gpu, r->transfer_buffer);
+    r->vertices = NULL;
+    upload_vertices(r);
 
     /* Wait for the window's next image. This is where vsync paces us. */
     SDL_GPUTexture *swapchain = NULL;
@@ -268,18 +349,7 @@ void renderer_end_frame(Renderer *r)
     }
 
     if (swapchain != NULL) {   /* NULL when minimised: nothing to draw into */
-        /* Letterboxing: scale the 16:9 game area as large as fits, keeping its
-         * shape, and centre it. The viewport is the window area we draw into. */
-        float scale = SDL_min((float)sw / (float)GAME_WIDTH, (float)sh / (float)GAME_HEIGHT);
-        SDL_GPUViewport viewport = {
-            .w = (float)GAME_WIDTH * scale,
-            .h = (float)GAME_HEIGHT * scale,
-            .min_depth = 0.0f,
-            .max_depth = 1.0f,
-        };
-        viewport.x = ((float)sw - viewport.w) * 0.5f;
-        viewport.y = ((float)sh - viewport.h) * 0.5f;
-
+        SDL_GPUViewport viewport = letterbox(sw, sh);
         /* The scene texture gets exactly as many pixels as the game area
          * covers on screen, so lines stay sharp at any window size. Adding
          * 0.5 before the cast rounds to the nearest whole pixel instead of
@@ -296,45 +366,7 @@ void renderer_end_frame(Renderer *r)
         }
         r->scene_width = scene_w;
         if (postfx_resize(&r->postfx, scene_w, scene_h)) {
-            /* Pass 1: draw all batched shapes into the HDR scene texture
-             * (through the 4x MSAA texture, resolved at the end of the pass).
-             * Without a SDL_SetGPUViewport call, the viewport is the whole
-             * texture, which is exactly the game area. */
-            SDL_GPUColorTargetInfo target;
-            postfx_scene_target(&r->postfx, &target);   /* fills 'target' in */
-            SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(r->cmd, &target, 1, NULL);
-            if (r->vertex_count > 0) {
-                float projection[16];
-                make_projection(projection);   /* the array decays to a pointer; the function fills it in */
-
-                SDL_BindGPUGraphicsPipeline(pass, r->pipeline);
-                SDL_GPUBufferBinding binding = { .buffer = r->vertex_buffer, .offset = 0 };
-                SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-                SDL_PushGPUVertexUniformData(r->cmd, 0, projection, sizeof projection);
-
-                /* One draw call per run. A run ends where the next one
-                 * begins (or at the end of the batch, for the last one). */
-                bool flow_bound = false;   /* which pipeline is bound right now */
-                for (Uint32 i = 0; i < r->run_count; i++) {
-                    const DrawRun *run = &r->runs[i];
-                    Uint32 end = (i + 1 < r->run_count) ? r->runs[i + 1].first : r->vertex_count;
-                    if (end <= run->first) continue;   /* empty run */
-                    /* M12: switch pipelines only when a run needs the other one. */
-                    if (run->flow != flow_bound) {
-                        SDL_BindGPUGraphicsPipeline(pass, run->flow ? r->flow_pipeline : r->pipeline);
-                        flow_bound = run->flow;
-                    }
-                    if (run->flow) SDL_PushGPUFragmentUniformData(r->cmd, 0, run->params, sizeof run->params);
-                    SDL_GPUTextureSamplerBinding tex_binding = {
-                        .texture = run->texture,
-                        .sampler = r->sampler,
-                    };
-                    SDL_BindGPUFragmentSamplers(pass, 0, &tex_binding, 1);
-                    SDL_DrawGPUPrimitives(pass, end - run->first, 1, run->first, 0);
-                }
-            }
-            SDL_EndGPURenderPass(pass);
-
+            draw_scene(r);
             /* Passes 2+: bloom, tone mapping, and out to the window. */
             postfx_apply(&r->postfx, r->cmd, swapchain, &viewport);
         }

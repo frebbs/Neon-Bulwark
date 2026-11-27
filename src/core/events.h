@@ -124,9 +124,13 @@ typedef struct GameEvent {
  * -------------------------------------------------------------------------- */
 
 /* Far more than one tick normally produces. The smart bomb (M9) is the
- * worst case: a full wave destroyed at once is ~2 events per enemy (kill +
- * points) plus splits: about 150. */
-enum { EVENT_QUEUE_MAX = 256 };
+ * worst case: a full wave destroyed at once. Each kill is 2-5 events
+ * (killed, points, combo, a drop, an extra life) and a Splitter adds its
+ * two children (spawned, then killed by the same bomb). M14 review: a full
+ * 14 x 7 grid of Splitters needed ~280 and overflowed the old 256 (losing
+ * the "wave cleared" event). 1024 leaves room for that four times over;
+ * test_powerups checks the worst grid drops nothing. */
+enum { EVENT_QUEUE_MAX = 1024 };
 
 typedef struct EventQueue {
     GameEvent items[EVENT_QUEUE_MAX];

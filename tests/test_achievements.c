@@ -17,16 +17,9 @@
 #include "systems/achievements.h"
 #include "systems/stats.h"
 #include "core/paths.h"
+#include "test_common.h"
 
-static int g_failures = 0;
 
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
-            g_failures++;                                                  \
-        }                                                                  \
-    } while (0)
 
 /* A made-up event with a game snapshot (Normal, wave 1, 3 lives). */
 static GameEvent ev(EventType type)
@@ -520,6 +513,33 @@ static void test_stats(void)
            g.value[STAT_KILLS], g.value[STAT_TOTAL_SCORE], g.value[STAT_SHOTS], stats_accuracy(&g));
 }
 
+/* M14 review: an id too long for AchievementDef.id is refused as a whole.
+ * It used to be cut short, never match its own section again, and use up
+ * one of the ACH_MAX slots for every line. */
+static void test_long_id(void)
+{
+    static Achievements a;
+    achievements_init(&a);
+    /* More lines under the long id than there are slots: before the fix
+     * they filled the table and the valid one after them was lost. */
+    static char text[8192];
+    SDL_strlcpy(text, "[this_is_a_rather_long_achievement_id_x]\n", sizeof text);
+    for (int k = 0; k < ACH_MAX + 4; k++) SDL_strlcat(text, "name = LONG\n", sizeof text);
+    SDL_strlcat(text, "[short_one]\nname = SHORT\nevent = enemy_killed\ncount = 1\n", sizeof text);
+    int n = achievements_parse_defs(&a, text);
+    CHECK(n == 1 && a.count == 1 && SDL_strcmp(a.defs[0].id, "short_one") == 0);
+}
+
+/* M14: every event type has a name, and the name leads back to it (the
+ * names table is kept in step with the enum by hand). */
+static void test_event_names(void)
+{
+    for (int t = 0; t < EVT_COUNT; t++) {
+        const char *name = event_type_name((EventType)t);
+        CHECK(name != NULL && event_type_from_name(name) == (EventType)t);
+    }
+}
+
 int main(void)
 {
     printf("test_achievements\n");
@@ -531,10 +551,7 @@ int main(void)
     test_real_data_file();
     test_bot_session();
     test_stats();
-    if (g_failures == 0) {
-        printf("All tests passed.\n");
-        return 0;
-    }
-    printf("%d check(s) FAILED.\n", g_failures);
-    return 1;
+    test_long_id();
+    test_event_names();
+    return test_finish();
 }

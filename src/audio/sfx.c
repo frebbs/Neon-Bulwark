@@ -425,3 +425,13 @@ const char *sfx_name(SfxId id)
     };
     return (id >= 0 && id < SFX_COUNT) ? NAMES[id] : "unknown";
 }
+
+bool sfx_important(SfxId id)
+{
+    switch (id) {
+    case SFX_SMART_BOMB: case SFX_PLAYER_EXPLODE: case SFX_EXTRA_LIFE: case SFX_ACHIEVEMENT:
+        return true;
+    default:
+        return false;
+    }
+}

@@ -3,6 +3,7 @@
  * ============================================================================= */
 
 #include "game/demo_bot.h"
+#include "game/player.h"   /* PLAYER_SPEED */
 
 #include <string.h>   /* memset */
 #include "core/config.h"
@@ -11,7 +12,6 @@
 #define SHIP_HALF     (PLAYER_HIT_W * 0.5f + 14.0f)   /* its own half width, plus a safety margin */
 #define STEP          30.0f    /* spacing of the spots it compares */
 #define STEPS         20       /* spots each side of the ship (+-600 units) */
-#define SHIP_SPEED    900.0f   /* the ship's top speed (player.c's PLAYER_SPEED) */
 #define PANIC         2.5f     /* danger where it stands that makes it re-think at once */
 
 void demo_bot_init(DemoBot *bot, Uint64 seed)
@@ -86,7 +86,7 @@ static float threat(float x, float ship_x, float hit_x, float half, float t)
     if (t < -0.05f || t > LOOK_AHEAD) return 0.0f;
     if (SDL_fabsf(hit_x - x) >= half + SHIP_HALF) return 0.0f;
     float danger = 1.0f / (SDL_max(t, 0.0f) + 0.15f);
-    float travel = SDL_fabsf(x - ship_x) / SHIP_SPEED;   /* seconds to get to x */
+    float travel = SDL_fabsf(x - ship_x) / PLAYER_SPEED;   /* seconds to get to x */
     return (travel > t) ? danger * 2.0f : danger;
 }
 
@@ -320,8 +320,8 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
         const float ship_x = w->player.pos.x;
         /* Re-think when the timer runs out, or straight away if it's
          * getting hot where it stands (after a short "startle" delay). */
-        if (--bot->think_timer <= 0 ||
-            (demo_bot_danger(w, ship_x) > PANIC && bot->think_timer > 3)) {
+        bot->think_timer--;
+        if (bot->think_timer <= 0 || (demo_bot_danger(w, ship_x) > PANIC && bot->think_timer > 3)) {
             if (bot->think_timer <= 0) plan(bot, w);
             else bot->think_timer = rng_range(&bot->rng, 1, 4);   /* reacts in 1-3 ticks */
         }
@@ -333,7 +333,7 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
          * it misses the moment, like anyone would. */
         /* The ship moves BEFORE it fires within a tick (player_update), so
          * judge the shot from where the ship will be after this tick's move. */
-        float fire_x = SDL_clamp(ship_x + move * SHIP_SPEED * w->player.mods.speed * GAME_TICK_DT,
+        float fire_x = SDL_clamp(ship_x + move * PLAYER_SPEED * w->player.mods.speed * GAME_TICK_DT,
                                  PLAYER_HIT_W * 0.5f, (float)GAME_WIDTH - PLAYER_HIT_W * 0.5f);
         bool can_fire = w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS;
         if (can_fire && bot->ticks % 2 == 0 && demo_bot_shot_value(w, fire_x) > 0.0f) {

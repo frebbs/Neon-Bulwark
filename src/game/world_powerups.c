@@ -36,12 +36,25 @@
 static const int COMBO_KILLS_FOR[COMBO_MAX + 1] = { 0, 0, 4, 9, 15, 22, 30, 39, 49 };
 #define FIRST_LIFE_SCORE     20000
 #define LIFE_SCORE_STEP      50000     /* then every 50,000 */
-#define EXTRA_LIVES_MAX      2         /* lives can go up to the starting number + this */
+#define EXTRA_LIVES_MAX      2         /* lives can go up to the starting number (world_start_lives, ship included) + this */
 #define ONE_UP_AT_CAP_SCORE  1000      /* a 1-UP caught with lives already at the cap */
 #define MEDAL_CHANCE         0.10f     /* per kill */
 #define MEDAL_MAX_FALLING    3
 #define MEDAL_VALUE          100       /* x the chain: 100, 200, 300... */
 #define MEDAL_CHAIN_CAP      20        /* ...up to 2,000 a medal */
+
+/* What a medal is worth as the 'chain'-th in a row: 100 x the chain (up to
+ * MEDAL_CHAIN_CAP), + 50% per MEDALS upgrade rank. */
+static int medal_value(const World *w, int chain)
+{
+    float bonus = 1.0f + 0.5f * (float)upgrade_rank(&w->upgrades, UPG_MEDALS);
+    return (int)((float)(MEDAL_VALUE * SDL_min(chain, MEDAL_CHAIN_CAP)) * bonus + 0.5f);
+}
+
+int world_next_medal_value(const World *w)
+{
+    return medal_value(w, w->medal_chain + 1);
+}
 #define CARRIER_CHANCE       0.65f     /* a formation wave has a carrier: about 2 waves in 3 */
 #define CARRIER_SCORE        500
 
@@ -119,12 +132,11 @@ static void catch_pickup(World *w, Pickup *c)
     }
     if (c->type == PICKUP_MEDAL) {
         w->medal_chain = SDL_min(w->medal_chain + 1, 999);
-        float bonus = 1.0f + 0.5f * (float)upgrade_rank(&w->upgrades, UPG_MEDALS);
-        int points = (int)((float)(MEDAL_VALUE * SDL_min(w->medal_chain, MEDAL_CHAIN_CAP)) * bonus + 0.5f);
+        int points = medal_value(w, w->medal_chain);
         world_emit(w, EVT_MEDAL_COLLECTED, points, c->pos.x);
         world_add_score(w, points);
     } else if (c->type == PICKUP_ONE_UP) {
-        if (w->lives < world_profile(w)->lives + EXTRA_LIVES_MAX) {
+        if (w->lives < world_start_lives(w) + EXTRA_LIVES_MAX) {
             w->lives++;
             world_emit(w, EVT_EXTRA_LIFE, 1, c->pos.x);   /* 1 = from a capsule */
         } else {
@@ -224,18 +236,13 @@ static void use_special(World *w, PickupType type)
     }
 }
 
-void powerups_update(World *w, const Input *input, float dt, bool can_collect, bool can_use)
+/* Capsules near the ship: the MAGNET upgrade's pull, then catching. */
+static void collect_pickups(World *w, float dt)
 {
-    int missed = pickups_update(&w->pickups, dt, WORLD_GROUND_Y);
-    if (missed > 0 && w->medal_chain > 0) {
-        w->medal_chain = 0;   /* a medal hit the ground: the chain is broken */
-        world_emit(w, EVT_MEDAL_LOST, 0, w->player.pos.x);
-    }
-
     /* MAGNET upgrade: capsules and medals near the ship drift sideways
      * towards it (they still fall at their own speed). */
     int magnet = upgrade_rank(&w->upgrades, UPG_MAGNET);
-    if (can_collect && magnet > 0) {
+    if (magnet > 0) {
         float range = MAGNET_RANGE + 100.0f * (float)magnet, pull = MAGNET_PULL + 100.0f * (float)magnet;
         for (int i = 0; i < PICKUP_MAX; i++) {
             Pickup *c = &w->pickups.items[i];
@@ -246,25 +253,25 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
         }
     }
 
-    if (can_collect) {
-        const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
-        /* The ship's catch area: its own box, stretched DOWN to the ground
-         * line, so a capsule lying on the ground under the ship is always
-         * caught. (Its box alone stopped reaching the ground in M11, when
-         * WORLD_SCALE shrank both the ship and the capsules.) */
-        const float catch_top    = w->player.pos.y - PLAYER_HIT_H * 0.5f;
-        const Vec2  catch_centre = vec2(w->player.pos.x, (catch_top + WORLD_GROUND_Y) * 0.5f);
-        const Vec2  player_size  = vec2(PLAYER_HIT_W, WORLD_GROUND_Y - catch_top);
-        for (int i = 0; i < PICKUP_MAX; i++) {
-            Pickup *c = &w->pickups.items[i];
-            if (c->alive && aabb_overlap(c->pos, catch_size, catch_centre, player_size)) {
-                catch_pickup(w, c);
-            }
+    const Vec2 catch_size  = vec2(PICKUP_SIZE * 1.25f, PICKUP_SIZE);
+    /* The ship's catch area: its own box, stretched DOWN to the ground
+     * line, so a capsule lying on the ground under the ship is always
+     * caught. (Its box alone stopped reaching the ground in M11, when
+     * WORLD_SCALE shrank both the ship and the capsules.) */
+    const float catch_top    = w->player.pos.y - PLAYER_HIT_H * 0.5f;
+    const Vec2  catch_centre = vec2(w->player.pos.x, (catch_top + WORLD_GROUND_Y) * 0.5f);
+    const Vec2  player_size  = vec2(PLAYER_HIT_W, WORLD_GROUND_Y - catch_top);
+    for (int i = 0; i < PICKUP_MAX; i++) {
+        Pickup *c = &w->pickups.items[i];
+        if (c->alive && aabb_overlap(c->pos, catch_size, catch_centre, player_size)) {
+            catch_pickup(w, c);
         }
     }
+}
 
-    if (!can_use) return;
-
+/* The slot keys and USE: choose a stored special, fire it off. */
+static void use_storage(World *w, const Input *input)
+{
     /* Choosing a slot. */
     int dir = (input_pressed(input, ACTION_SLOT_NEXT) ? 1 : 0) - (input_pressed(input, ACTION_SLOT_PREV) ? 1 : 0);
     if (dir != 0 && storage_cycle(&w->storage, dir)) {
@@ -284,7 +291,11 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
             world_emit(w, EVT_SPECIAL_DENIED, 0, w->player.pos.x);
         }
     }
+}
 
+/* The combo window and slow-mo run down. */
+static void run_timers(World *w, float dt)
+{
     /* The combo chain breaks if no kill comes in time. */
     if (w->combo_timer > 0.0f) {
         w->combo_timer -= dt;
@@ -307,6 +318,19 @@ void powerups_update(World *w, const Input *input, float dt, bool can_collect, b
             world_emit(w, EVT_POWERUP_EXPIRED, PICKUP_SLOWMO, w->player.pos.x);
         }
     }
+}
+
+void powerups_update(World *w, const Input *input, float dt, bool can_collect, bool can_use)
+{
+    int missed = pickups_update(&w->pickups, dt, WORLD_GROUND_Y);
+    if (missed > 0 && w->medal_chain > 0) {
+        w->medal_chain = 0;   /* a medal hit the ground: the chain is broken */
+        world_emit(w, EVT_MEDAL_LOST, 0, w->player.pos.x);
+    }
+    if (can_collect) collect_pickups(w, dt);
+    if (!can_use) return;
+    use_storage(w, input);
+    run_timers(w, dt);
 }
 
 bool powerups_absorb_hit(World *w)
@@ -435,7 +459,7 @@ void powerups_check_extra_life(World *w)
     /* 'while', not 'if': one big score jump could pass two thresholds. */
     while (w->score >= w->next_life_score) {
         w->next_life_score += LIFE_SCORE_STEP;
-        if (w->lives < world_profile(w)->lives + EXTRA_LIVES_MAX) {
+        if (w->lives < world_start_lives(w) + EXTRA_LIVES_MAX) {
             w->lives++;
             world_emit(w, EVT_EXTRA_LIFE, 0, w->player.pos.x);   /* 0 = from the score */
         }

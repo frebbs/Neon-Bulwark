@@ -58,19 +58,21 @@ static void set_int(const char *id, const char *key, const char *text, int *out,
 /* kv_parse calls this for every line of the definitions file. 'section' is
  * the achievement id. The definition is created the first time its id is
  * seen, so the keys of one achievement can come in any order. */
-static void on_def_entry(void *ctx, const char *section, const char *key, const char *value)
+/* The definition for section 'section': the one already started, or a
+ * fresh one with the defaults. NULL (logged) when the table is full. */
+static AchievementDef *def_for_section(Achievements *a, const char *section)
 {
-    Achievements *a = ctx;
-    if (section[0] == '\0') {
-        SDL_Log("Achievements: '%s' is outside any [id] section, ignored", key);
-        return;
+    /* An id that doesn't fit would be cut short, never match its own
+     * section again, and use up a slot for every line (M14 review). */
+    if (SDL_strlen(section) >= sizeof a->defs[0].id) {
+        SDL_Log("Achievements: id '%s' is longer than %d characters, ignored", section, (int)sizeof a->defs[0].id - 1);
+        return NULL;
     }
-
     int i = achievements_find(a, section);
     if (i < 0) {
         if (a->count >= ACH_MAX) {
             SDL_Log("Achievements: more than %d defined, '%s' ignored", ACH_MAX, section);
-            return;
+            return NULL;
         }
         i = a->count++;
         AchievementDef *fresh = &a->defs[i];
@@ -85,7 +87,31 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
         fresh->mode      = -1;   /* any mode */
         fresh->icon      = -1;   /* M12: picked by default_icon unless the file names one */
     }
-    AchievementDef *d = &a->defs[i];   /* a pointer INTO the array: changes go to the array */
+    return &a->defs[i];   /* a pointer INTO the array: changes go to the array */
+}
+
+/* "icon = boss" -> its ACH_ICON_* number, or -1 (logged) if unknown. */
+static int parse_icon(const AchievementDef *d, const char *value)
+{
+    static const char *const ICON_KEYS[ACH_ICON_COUNT] = {
+        "kill", "wave", "skill", "score", "hard", "boss", "power", "bonus", "cosmos", "ship",
+    };
+    for (int k = 0; k < ACH_ICON_COUNT; k++) {
+        if (SDL_strcmp(value, ICON_KEYS[k]) == 0) return k;
+    }
+    SDL_Log("Achievement '%s': unknown icon '%s'", d->id, value);
+    return -1;
+}
+
+static void on_def_entry(void *ctx, const char *section, const char *key, const char *value)
+{
+    Achievements *a = ctx;
+    if (section[0] == '\0') {
+        SDL_Log("Achievements: '%s' is outside any [id] section, ignored", key);
+        return;
+    }
+    AchievementDef *d = def_for_section(a, section);
+    if (d == NULL) return;
 
     if (SDL_strcmp(key, "name") == 0) {
         SDL_strlcpy(d->name, value, sizeof d->name);
@@ -137,14 +163,7 @@ static void on_def_entry(void *ctx, const char *section, const char *key, const 
     } else if (SDL_strcmp(key, "perfect") == 0) {
         d->need_perfect = (SDL_strcmp(value, "1") == 0);
     } else if (SDL_strcmp(key, "icon") == 0) {
-        static const char *const ICON_KEYS[ACH_ICON_COUNT] = {
-            "kill", "wave", "skill", "score", "hard", "boss", "power", "bonus", "cosmos", "ship",
-        };
-        d->icon = -1;
-        for (int k = 0; k < ACH_ICON_COUNT; k++) {
-            if (SDL_strcmp(value, ICON_KEYS[k]) == 0) d->icon = k;
-        }
-        if (d->icon < 0) SDL_Log("Achievement '%s': unknown icon '%s'", d->id, value);
+        d->icon = parse_icon(d, value);
     } else {
         SDL_Log("Achievement '%s': unknown key '%s'", d->id, key);
     }
@@ -235,28 +254,19 @@ void achievements_parse_progress(Achievements *a, const char *text)
 size_t achievements_format_progress(const Achievements *a, char *buffer, size_t size)
 {
     size_t used = 0;
-    /* SDL_snprintf returns how many chars it WANTED to write. If that
-     * doesn't fit in what's left, the buffer is too small. */
-#define APPEND(...)                                                          \
-    do {                                                                     \
-        int n = SDL_snprintf(buffer + used, size - used, __VA_ARGS__);       \
-        if (n < 0 || (size_t)n >= size - used) return 0;                     \
-        used += (size_t)n;                                                   \
-    } while (0)
 
-    APPEND("# Neon Bulwark achievement progress.\n[unlocked]\n");
+    if (!kv_appendf(buffer, size, &used, "# Neon Bulwark achievement progress.\n[unlocked]\n")) return 0;
     for (int i = 0; i < a->count; i++) {
         if (a->unlocked[i]) {
-            APPEND("%s = 1\n", a->defs[i].id);
+            if (!kv_appendf(buffer, size, &used, "%s = 1\n", a->defs[i].id)) return 0;
         }
     }
-    APPEND("[progress]\n");
+    if (!kv_appendf(buffer, size, &used, "[progress]\n")) return 0;
     for (int i = 0; i < a->count; i++) {
         if (a->defs[i].scope == ACH_SCOPE_LIFETIME && a->progress[i] > 0) {
-            APPEND("%s = %d\n", a->defs[i].id, a->progress[i]);
+            if (!kv_appendf(buffer, size, &used, "%s = %d\n", a->defs[i].id, a->progress[i])) return 0;
         }
     }
-#undef APPEND
     return used;
 }
 

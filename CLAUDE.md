@@ -21,18 +21,23 @@ The developer uses **CLion** and has **basic C experience**. This project double
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 ./build/neon_bulwark          # Esc quits
-ctest --test-dir build --output-on-failure   # headless game-rule tests
+ctest --test-dir build --output-on-failure   # headless game-rule tests (+ the size check)
+cmake --build build --target tidy            # static analysis (.clang-tidy), should print no warnings
+cmake --build build --target neon_replay && ./build/neon_replay   # rule fingerprint (see below)
 ~~~
 - Debug builds use **ASan + UBSan**. LeakSanitizer suppresses the GPU driver's one-time `pthread_once` allocations (`src/core/sanitizer_suppressions.c`). Any other leak report is real and must be fixed.
 - Shaders (`assets/shaders/*.vert|.frag`) are compiled to SPIR-V by `glslc` during the build, into `<build>/shaders/`.
 - A change is **done** only when: it builds with **zero warnings** (GCC, and Clang if touched code is non-trivial), **tests pass**, the game runs and exits cleanly under ASan, and the docs are updated (see below).
-- Code lives in the `neon_core` static library (everything except `main.c`), shared by the game and `tests/`. Add gameplay-rule tests to `tests/test_world.c` when adding rules. Game logic must stay runnable without a window (no SDL video calls in `world_update`).
+- Code lives in the `neon_core` static library (everything except `main.c`), shared by the game and `tests/`. Add gameplay-rule tests to the test program for that topic (`tests/test_world.c`, `test_enemies.c`, `test_walls.c`, `test_stages.c`, `test_powerups.c`, `test_bonuses.c`...); shared helpers and `CHECK` live in `tests/test_common.c/.h`. A new test program goes in the `foreach` list in `CMakeLists.txt`. Game logic must stay runnable without a window (no SDL video calls in `world_update`).
+- **Pure refactors** (moving code, splitting functions) must not change the game: run `./build/neon_replay` before and after and `diff` the output (it must be identical). A real rule change is allowed to change it.
 - Screenshots for verification: `spectacle -b -n -a -o <file>` (active window only). The author has several monitors, so don't capture full screen.
 
 ## Code conventions
 - **Comment for a learner.** Every file starts with a block explaining its job. Explain *why*, especially for pointers, ownership, lifetimes, `const`, `sizeof`, arrays vs pointers. Keep this level of commenting in new code.
 - **Modules:** `src/<area>/<module>.h/.c`. Public functions are `module_verb()` (`bullet_spawn`, `renderer_rect`). Helpers are `static`.
 - **Ownership:** every struct that holds pointers documents which are *owned* (must be released) and which are *borrowed*. Release in reverse order of creation. Shutdown functions must be safe on half-initialised state (NULL checks).
+- **Size limits (M14, enforced by the `sizes` test):** a `src/` file at most **800 lines**, a test file at most **1200**, a function at most **80 lines**. Over the limit: split by job (see `world_*.c`, `formation_*.c`, `boss_attack.c`) or into helper functions, don't raise the number. A module split over several files shares its private helpers through a `<module>_internal.h` that only its own files include (`world_internal.h`, `formation_internal.h`, `boss_internal.h`).
+- **No copies:** a value or formula used in two places becomes one constant or helper in a header (M14 moved `PLAYER_SPEED`, `HUD_BOTTOM_MID`, `GAME_OVER_INPUT_DELAY` and the medal value out of their .c files for this).
 - **No malloc in the game loop.** Use fixed pools (see `game/bullet.c`). Later: arenas for per-level and per-frame memory.
 - **Fixed timestep:** gameplay updates at `GAME_TICK_RATE` (60 Hz) with `GAME_TICK_DT`. Entities keep `prev_pos` for render interpolation. Input is sampled once per tick.
 - **Coordinates:** logical 1920x1080 (`core/config.h`), origin top-left, +y down. The renderer letterboxes.

@@ -44,6 +44,7 @@ typedef enum WaveEventStage {
 } WaveEventStage;
 
 enum { METEOR_MAX = 24 };
+#define METEOR_COUNT 14   /* rocks in one shower (in the header since M14, so the tests can count them) */
 
 typedef struct Meteor {
     bool  alive;

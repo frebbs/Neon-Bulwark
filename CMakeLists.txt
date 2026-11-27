@@ -51,18 +51,27 @@ add_library(neon_core STATIC
         src/render/neon.c
         src/render/font.c
         src/game/world.c
+        src/game/world_enemies.c
+        src/game/world_hazards.c
+        src/game/world_boss.c
+        src/game/world_collide.c
         src/game/world_draw.c
         src/game/demo_bot.c
         src/game/player.c
         src/game/bullet.c
         src/game/particle.c
         src/game/formation.c
+        src/game/formation_entry.c
+        src/game/formation_dive.c
+        src/game/formation_draw.c
+        src/game/enemy.c
         src/game/hud.c
         src/game/art.c
         src/game/difficulty.c
         src/game/hazard.c
         src/game/barrier.c
         src/game/boss.c
+        src/game/boss_attack.c
         src/game/boss_draw.c
         src/game/boss_shapes.c
         src/game/wave.c
@@ -122,37 +131,70 @@ target_link_libraries(neon_bulwark PRIVATE neon_core)
 # --- Tests -------------------------------------------------------------------
 # Headless tests of the game rules. Run: ctest --test-dir build --output-on-failure
 enable_testing()
-add_executable(test_world tests/test_world.c src/core/sanitizer_suppressions.c)
-target_link_libraries(test_world PRIVATE neon_core)
-add_test(NAME world COMMAND test_world)
+# Every test program links test_common.c (CHECK's counter, the Classic
+# waves and the shared helpers). M14: the game-rule tests are split by topic.
+set(NEON_TEST_COMMON tests/test_common.c src/core/sanitizer_suppressions.c)
+foreach(t world enemies walls stages powerups bonuses)
+    add_executable(test_${t} tests/test_${t}.c ${NEON_TEST_COMMON})
+    target_link_libraries(test_${t} PRIVATE neon_core)
+    add_test(NAME ${t} COMMAND test_${t})
+    add_dependencies(test_${t} neon_assets)   # they play the real data/waves/classic.txt
+endforeach()
 
-add_executable(test_audio tests/test_audio.c src/core/sanitizer_suppressions.c)
+add_executable(test_audio tests/test_audio.c ${NEON_TEST_COMMON})
 target_link_libraries(test_audio PRIVATE neon_core)
 add_test(NAME audio COMMAND test_audio)
 
-add_executable(test_systems tests/test_systems.c src/core/sanitizer_suppressions.c)
+add_executable(test_systems tests/test_systems.c ${NEON_TEST_COMMON})
 target_link_libraries(test_systems PRIVATE neon_core)
 add_test(NAME systems COMMAND test_systems)
 
-add_executable(test_achievements tests/test_achievements.c src/core/sanitizer_suppressions.c)
+add_executable(test_achievements tests/test_achievements.c ${NEON_TEST_COMMON})
 target_link_libraries(test_achievements PRIVATE neon_core)
 add_test(NAME achievements COMMAND test_achievements)
 
-add_executable(test_wavegen tests/test_wavegen.c src/core/sanitizer_suppressions.c)
+add_executable(test_wavegen tests/test_wavegen.c ${NEON_TEST_COMMON})
 target_link_libraries(test_wavegen PRIVATE neon_core)
 add_test(NAME wavegen COMMAND test_wavegen)
 
-add_executable(test_bosses tests/test_bosses.c src/core/sanitizer_suppressions.c)
+add_executable(test_bosses tests/test_bosses.c ${NEON_TEST_COMMON})
 target_link_libraries(test_bosses PRIVATE neon_core)
 add_test(NAME bosses COMMAND test_bosses)
 
-add_executable(test_powerups tests/test_powerups.c src/core/sanitizer_suppressions.c)
-target_link_libraries(test_powerups PRIVATE neon_core)
-add_test(NAME powerups COMMAND test_powerups)
 add_dependencies(test_bosses neon_assets)   # reads the real data/waves/classic.txt
 
+# M14: tools/replay.c, a fingerprint of the rules for safe refactoring (see
+# the file). Not built by default: cmake --build build --target neon_replay
+add_executable(neon_replay EXCLUDE_FROM_ALL tools/replay.c src/core/sanitizer_suppressions.c)
+target_link_libraries(neon_replay PRIVATE neon_core)
+add_dependencies(neon_replay neon_assets)
+
+# M14: no file or function may grow past the limits in CLAUDE.md
+# (tools/check_sizes.py prints any that do and fails).
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME sizes COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sizes.py)
+endif()
+
+# M14: static analysis with the project's .clang-tidy (not part of the
+# normal build: it takes a minute). Run: cmake --build build --target tidy
+find_program(CLANG_TIDY clang-tidy)
+if(CLANG_TIDY)
+    file(GLOB_RECURSE NEON_TIDY_SOURCES CONFIGURE_DEPENDS
+         ${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/game/*.c
+         ${CMAKE_CURRENT_SOURCE_DIR}/src/render/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/audio/*.c
+         ${CMAKE_CURRENT_SOURCE_DIR}/src/systems/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/states/*.c
+         ${CMAKE_CURRENT_SOURCE_DIR}/src/input/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.c)
+    add_custom_target(tidy
+            # -include strings.h: under analysis SDL maps SDL_strcasecmp to strcasecmp
+            COMMAND ${CLANG_TIDY} -p ${CMAKE_BINARY_DIR} --quiet --extra-arg=-includestrings.h ${NEON_TIDY_SOURCES}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            COMMENT "clang-tidy (settings in .clang-tidy)"
+            VERBATIM)
+endif()
+
 # The warning and sanitizer settings below apply to every target in this list.
-set(NEON_TARGETS neon_core neon_bulwark test_world test_audio test_systems test_achievements test_wavegen test_bosses test_powerups)
+set(NEON_TARGETS neon_core neon_bulwark neon_replay test_world test_enemies test_walls test_stages test_bonuses test_audio test_systems test_achievements test_wavegen test_bosses test_powerups)
 
 # --- Shaders -----------------------------------------------------------------
 # GPU shaders are written in GLSL (assets/shaders/*.vert, *.frag) and compiled
@@ -214,7 +256,6 @@ add_custom_target(neon_assets ${NEON_ASSET_COPY_COMMANDS}
 add_dependencies(neon_bulwark neon_assets)
 add_dependencies(test_audio neon_assets)   # the audio test loads the music files
 add_dependencies(test_achievements neon_assets)   # checks the real data/achievements.txt
-add_dependencies(test_world neon_assets)          # plays the real data/waves/classic.txt
 add_dependencies(test_systems neon_assets)        # M12: checks the background and planet files
 
 # --- Warnings: treat the compiler as a teacher -------------------------------

@@ -146,10 +146,22 @@ The build copies `data/` next to the executable; edit the file and rebuild to ch
 ctest --test-dir build --output-on-failure
 ```
 
-Seven headless test programs: `world` (game rules and events), `audio`, `systems` (save file,
-menus), `achievements` (event bus, achievement rules, the shipped data file), `wavegen` (wave
-file and generator, modes, modifiers), `bosses` (the six bosses) and `powerups` (weapons,
-capsules, specials, bonuses, upgrades).
+Eleven headless test programs (M14 split the big ones by topic; they share `tests/test_common.c`):
+`world` (sessions, determinism, input, accessibility, the demo bot, balance, difficulty, progression),
+`enemies` (formations, fly-ins, every enemy type), `walls` (walls, tiers, layouts, hazards),
+`stages` (bonus stages, wave events, boss fights), `powerups` (weapons, capsules, drops, specials),
+`bonuses` (combo, medals, extra lives, carrier, upgrades), `audio`, `systems` (save file, menus,
+bindings, score tables), `achievements`, `wavegen` (wave file, generator, modes, modifiers) and
+`bosses`. A twelfth, `sizes`, fails if a file or function grows past the limits in CLAUDE.md
+(`tools/check_sizes.py`).
+
+Two more tools (not part of the normal build):
+
+```sh
+cmake --build build --target tidy          # clang-tidy with the project's .clang-tidy
+cmake --build build --target neon_replay   # a fingerprint of the rules, for refactoring
+./build/neon_replay                        # (see tools/replay.c)
+```
 
 Also requires `glslc` (Arch package `shaderc`) to compile shaders.
 

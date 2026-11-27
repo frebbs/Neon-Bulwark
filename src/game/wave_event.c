@@ -14,7 +14,6 @@ static const char *const TITLES[WEVENT_COUNT] = { "", "METEOR SHOWER", "EMP INCO
 static const Color METEOR_COLOR = { 1.0f, 0.6f, 0.3f, 1.0f };
 static const Color FLARE_COLOR  = { 2.0f, 1.2f, 0.4f, 1.0f };
 
-#define METEOR_COUNT 14        /* rocks in one shower */
 
 const char *wave_event_key(WaveEventType type)
 {
@@ -101,6 +100,11 @@ int wave_event_update(WaveEvent *ev, float dt, float fall_speed, float ground_y,
             spawn_meteor(ev, fall_speed, rng);
             ev->to_spawn--;
             ev->spawn_timer = METEOR_SHOWER_TIME / (float)METEOR_COUNT * rng_float_range(rng, 0.5f, 1.5f);
+            /* ...but never so long that the rest can't come before the
+             * shower ends (M14 review: a run of long gaps lost up to 3 of
+             * the 14 rocks). */
+            /* (timer - dt: the shower's clock still ticks once more this tick.) */
+            if (ev->to_spawn > 0) ev->spawn_timer = SDL_min(ev->spawn_timer, SDL_max(ev->timer - dt, 0.0f) / (float)ev->to_spawn);
         }
     }
 

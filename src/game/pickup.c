@@ -215,6 +215,69 @@ static void draw_ring(Renderer *r, Vec2 c, float radius, Color col)
 /* The capsule's drawn size at design scale (the catch box is PICKUP_SIZE). */
 #define PICKUP_DRAW_SIZE 44.0f
 
+/* Sprite mode (M9 stage 5): the generated icon in a pulsing ring of its
+ * colour (the ring keeps every capsule reading as "pick me up", whatever
+ * the icon). A medal spins: its width follows a cosine. */
+static void draw_pickup_sprite(Renderer *r, const Art *art, const Pickup *c, Vec2 o, Color col, Color line, float pulse)
+{
+    if (c->type == PICKUP_MEDAL) {
+        const Texture *tex = pickup_icon(art, c->type);
+        float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
+        float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
+        renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
+    } else {
+        draw_ring(r, o, PICKUP_DRAW_SIZE * 0.74f, color_with_alpha(line, 0.8f));
+        pickup_draw_icon(r, art, c->type, o, PICKUP_DRAW_SIZE * 1.1f, 2.0f * pulse);
+        /* M12: a glint running round the ring, like light catching a
+         * turning capsule. */
+        const Texture *dot = art_dot(art);
+        if (dot != NULL) {
+            float a = c->age * 3.2f, rad = PICKUP_DRAW_SIZE * 0.74f;
+            Vec2  g = vec2(o.x + SDL_cosf(a) * rad, o.y + SDL_sinf(a) * rad);
+            renderer_sprite(r, dot, g, 16.0f, 16.0f, 0.0f, (Color){ 2.0f, 2.0f, 2.0f, 0.8f });
+            renderer_sprite(r, dot, g, 34.0f, 34.0f, 0.0f, color_with_alpha(col, 0.35f));
+        }
+    }
+}
+
+/* Vector mode medal: a small spinning gem, not a capsule: a diamond whose
+ * width follows a cosine, so it looks like it turns. */
+static void draw_medal_gem(Renderer *r, const Pickup *c, Vec2 o, Color line, Color fill)
+{
+    float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
+    const Vec2 gem[4] = { { 0.0f, -16.0f }, { 13.0f * spin, 0.0f }, { 0.0f, 16.0f }, { -13.0f * spin, 0.0f } };
+    renderer_triangle(r, vec2_add(o, gem[0]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
+    renderer_triangle(r, vec2_add(o, gem[2]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
+    neon_poly(r, gem, 4, o, 2.5f, line);
+}
+
+/* Vector mode capsule: an elongated hexagon (pointy ends left and right),
+ * filled dark so the letter stands out, outlined in neon. Six
+ * corners, listed clockwise from the left point. */
+static void draw_capsule(Renderer *r, const Pickup *c, Vec2 o, Color line, Color fill)
+{
+    const float hw = PICKUP_DRAW_SIZE * 0.62f, hh = PICKUP_DRAW_SIZE * 0.42f, cut = PICKUP_DRAW_SIZE * 0.28f;
+    Vec2 pts[6] = {
+        { o.x - hw,       o.y },
+        { o.x - hw + cut, o.y - hh },
+        { o.x + hw - cut, o.y - hh },
+        { o.x + hw,       o.y },
+        { o.x + hw - cut, o.y + hh },
+        { o.x - hw + cut, o.y + hh },
+    };
+    /* Filled as four triangles fanned out from the first corner. */
+    for (int k = 1; k < 5; k++) {
+        renderer_triangle(r, pts[0], pts[k], pts[k + 1], fill);
+    }
+    neon_poly(r, pts, 6, vec2(0.0f, 0.0f), 3.0f, line);   /* a closed outline through the 6 corners */
+
+    /* The letter. font_draw_text wants a string, so build a two-char
+     * one: the letter and the terminating '\0'. */
+    char text[2] = { pickup_letter(c->type), '\0' };
+    const Color letter = { 2.0f, 2.0f, 2.0f, 1.0f };
+    font_draw_text(r, text, vec2(o.x, o.y - 11.0f), 22.0f, FONT_ALIGN_CENTER, letter);
+}
+
 void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
 {
     for (int i = 0; i < PICKUP_MAX; i++) {
@@ -240,67 +303,13 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
         Color line  = { col.r * pulse, col.g * pulse, col.b * pulse, 1.0f };
         Color fill  = { col.r * 0.18f, col.g * 0.18f, col.b * 0.18f, 0.85f };
 
-        /* Sprite mode (M9 stage 5): the generated icon in a pulsing ring of
-         * its colour (the ring keeps every capsule reading as "pick me up",
-         * whatever the icon). A medal spins: its width follows a cosine. */
         if (pickup_icon(art, c->type) != NULL) {
-            if (c->type == PICKUP_MEDAL) {
-                const Texture *tex = pickup_icon(art, c->type);
-                float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
-                float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
-                renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
-            } else {
-                draw_ring(r, o, PICKUP_DRAW_SIZE * 0.74f, color_with_alpha(line, 0.8f));
-                pickup_draw_icon(r, art, c->type, o, PICKUP_DRAW_SIZE * 1.1f, 2.0f * pulse);
-                /* M12: a glint running round the ring, like light catching a
-                 * turning capsule. */
-                const Texture *dot = art_dot(art);
-                if (dot != NULL) {
-                    float a = c->age * 3.2f, rad = PICKUP_DRAW_SIZE * 0.74f;
-                    Vec2  g = vec2(o.x + SDL_cosf(a) * rad, o.y + SDL_sinf(a) * rad);
-                    renderer_sprite(r, dot, g, 16.0f, 16.0f, 0.0f, (Color){ 2.0f, 2.0f, 2.0f, 0.8f });
-                    renderer_sprite(r, dot, g, 34.0f, 34.0f, 0.0f, color_with_alpha(col, 0.35f));
-                }
-            }
-            renderer_reset_scale(r);
-            continue;
+            draw_pickup_sprite(r, art, c, o, col, line, pulse);
+        } else if (c->type == PICKUP_MEDAL) {
+            draw_medal_gem(r, c, o, line, fill);
+        } else {
+            draw_capsule(r, c, o, line, fill);
         }
-
-        if (c->type == PICKUP_MEDAL) {
-            /* A medal is a small spinning gem, not a capsule: a diamond
-             * whose width follows a cosine, so it looks like it turns. */
-            float spin = SDL_fabsf(SDL_cosf(c->age * 5.0f)) * 0.8f + 0.2f;
-            const Vec2 gem[4] = { { 0.0f, -16.0f }, { 13.0f * spin, 0.0f }, { 0.0f, 16.0f }, { -13.0f * spin, 0.0f } };
-            renderer_triangle(r, vec2_add(o, gem[0]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
-            renderer_triangle(r, vec2_add(o, gem[2]), vec2_add(o, gem[1]), vec2_add(o, gem[3]), fill);
-            neon_poly(r, gem, 4, o, 2.5f, line);
-            renderer_reset_scale(r);
-            continue;
-        }
-
-        /* The capsule: an elongated hexagon (pointy ends left and right),
-         * filled dark so the letter stands out, outlined in neon. Six
-         * corners, listed clockwise from the left point. */
-        const float hw = PICKUP_DRAW_SIZE * 0.62f, hh = PICKUP_DRAW_SIZE * 0.42f, cut = PICKUP_DRAW_SIZE * 0.28f;
-        Vec2 pts[6] = {
-            { o.x - hw,       o.y },
-            { o.x - hw + cut, o.y - hh },
-            { o.x + hw - cut, o.y - hh },
-            { o.x + hw,       o.y },
-            { o.x + hw - cut, o.y + hh },
-            { o.x - hw + cut, o.y + hh },
-        };
-        /* Filled as four triangles fanned out from the first corner. */
-        for (int k = 1; k < 5; k++) {
-            renderer_triangle(r, pts[0], pts[k], pts[k + 1], fill);
-        }
-        neon_poly(r, pts, 6, vec2(0.0f, 0.0f), 3.0f, line);   /* a closed outline through the 6 corners */
-
-        /* The letter. font_draw_text wants a string, so build a two-char
-         * one: the letter and the terminating '\0'. */
-        char text[2] = { pickup_letter(c->type), '\0' };
-        const Color letter = { 2.0f, 2.0f, 2.0f, 1.0f };
-        font_draw_text(r, text, vec2(o.x, o.y - 11.0f), 22.0f, FONT_ALIGN_CENTER, letter);
         renderer_reset_scale(r);
     }
 }
