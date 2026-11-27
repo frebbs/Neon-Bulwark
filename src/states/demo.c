@@ -43,7 +43,8 @@ static void demo_update(App *app, float dt)
     World *w = &app->world;
     app->screens.demo.time += dt;
     bool over = w->phase == PHASE_GAME_OVER && w->phase_time > tune.demo_game_over;
-    if (player_woke_up(app) || over || app->screens.demo.time > tune.demo_seconds) {
+    bool woke = !app->capture.active && player_woke_up(app);   /* a capture ignores input */
+    if (woke || over || app->screens.demo.time > tune.demo_seconds) {
         state_reset(app, STATE_TITLE);
         return;
     }
@@ -59,6 +60,9 @@ static void demo_draw(App *app, float alpha)
 {
     Renderer *r = &app->renderer;
     world_draw(&app->world, r, &app->art, alpha);
+    if (app->capture.active) {
+        return;   /* frame capture (core/capture.c): the game alone, no DEMO line */
+    }
 
     /* "DEMO" and the way out, in the middle of the strip UNDER the ground
      * line, like the credit line of an arcade cabinet's attract mode. The

@@ -1,7 +1,7 @@
 # Asset sources
 
 Every generated asset, with what's needed to regenerate it. Images are made with
-`artkit` (`~/ai/artkit.py`) on the local ComfyUI. The seed is derived from
+`artkit` (a small personal ComfyUI command-line wrapper, not part of this repo) on a local ComfyUI. The seed is derived from
 `<project seed>:<key>`, so re-running the same `artkit gen <project> <key> --prompt ...`
 reproduces the image. Full prompt + ComfyUI graph: `~/projects/<project>/out/<key>_<seed>.json`.
 

@@ -98,3 +98,10 @@ bool postfx_resize(PostFx *fx, Uint32 width, Uint32 height);
  * cleared to black. */
 void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
                   const SDL_GPUViewport *viewport);
+
+/* Only the last pass of postfx_apply: scene + the bloom made by the latest
+ * postfx_apply -> tone map -> 'output'. Frame capture (core/capture.c) calls
+ * it a second time, into its own 1920x1080 texture, so the bloom is not
+ * computed twice. */
+void postfx_composite(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
+                      const SDL_GPUViewport *viewport);

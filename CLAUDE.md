@@ -59,10 +59,10 @@ Update docs **as part of the change**, not afterwards:
 - **Never work on `main` directly.** Each feature or milestone gets its own branch (`feature/m1-skeleton`, ...).
 - When a feature is finished **and the author approves it**, commit the branch. Merging to main needs the author's go-ahead.
 - After a branch is merged into main, **delete it** (`git branch -d`). Merged branches are never kept.
-- **Remote: the author's self-hosted GitLab only. Never GitHub** (no GitHub remotes, no `gh`). Don't push unless asked.
+- **Remote: the author's self-hosted GitLab is the source of truth** (`origin`). GitHub only gets a **filtered copy** of the history, made in a separate clone by the publish script (outside this repo; see HANDOVER.md): never add a GitHub remote here, never push this repo to GitHub, no `gh`. Don't push anywhere unless asked.
 - Commit messages end with the Co-Authored-By attribution line.
 
 ## Assets
-- Graphics and audio are generated with the local ComfyUI (`~/ai/ComfyUI`): Z-Image Turbo and Qwen-Image-Edit for sprites, BiRefNet for cut-outs, RealESRGAN for upscaling, ACE-Step 1.5 for music, and Stable Audio Open (to download) for SFX.
+- Graphics and audio are generated with the local ComfyUI (`~/ai/ComfyUI`; the `tools/` scripts read `COMFYUI_DIR`): Z-Image Turbo and Qwen-Image-Edit for sprites, BiRefNet for cut-outs, RealESRGAN for upscaling, ACE-Step 1.5 for music, and Stable Audio Open (to download) for SFX.
 - Record the prompt, seed and model for every asset in `assets/SOURCES.md` so it can be regenerated.
 - The game must stay original: no copying another game's characters, art or levels.

@@ -20,12 +20,15 @@ object with a small margin, square it, and write the two sizes (longest
 side --size1080 / --size4k), premultiplication is the game's job.
 """
 import argparse
+import os
 import subprocess
 import sys
 import numpy as np
 from PIL import Image
 
-BIREFNET = "~/ai/ComfyUI/models/background_removal/birefnet.safetensors"
+# Where ComfyUI is installed: the COMFYUI_DIR environment variable, or ~/ai/ComfyUI.
+COMFYUI_DIR = os.environ.get("COMFYUI_DIR", os.path.expanduser("~/ai/ComfyUI"))
+BIREFNET = os.path.join(COMFYUI_DIR, "models/background_removal/birefnet.safetensors")
 
 
 def load16(path):
@@ -38,7 +41,7 @@ def load16(path):
 
 
 def birefnet_mask(rgb):
-    sys.path.insert(0, "~/ai/ComfyUI")
+    sys.path.insert(0, COMFYUI_DIR)
     import comfy.cli_args
     comfy.cli_args.args.cpu = True          # before anything else from comfy
     import torch
