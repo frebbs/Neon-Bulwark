@@ -44,7 +44,6 @@ typedef enum WaveEventStage {
 } WaveEventStage;
 
 enum { METEOR_MAX = 24 };
-#define METEOR_COUNT 14   /* rocks in one shower (in the header since M14, so the tests can count them) */
 
 typedef struct Meteor {
     bool  alive;
@@ -69,12 +68,6 @@ typedef struct WaveEvent {
 } WaveEvent;
 
 /* How long each part lasts, in seconds. */
-#define WEVENT_WARNING_TIME  2.5f
-#define METEOR_SHOWER_TIME   7.0f
-#define EMP_TIME             4.5f
-#define FLARE_SWEEP_TIME     2.2f
-#define FLARE_BAND           140.0f   /* how tall the band of fire is, in game units */
-#define FLARE_OVERHEAT       3.0f     /* seconds the ship's gun stays jammed */
 
 /* The data-file word for an event ("meteors", "emp", "flare", "none") and
  * back (WEVENT_COUNT if it isn't one). */

@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/boss.c: the bosses (see boss.h)
-
+ *
  * One boss per boss wave. This file holds what makes each type and
  * variant different (the tables), spawning, the movement and phase state
  * machine, the Warden's laser and the Prism's beam, and where shots hit
@@ -13,21 +13,8 @@
 #include <string.h>
 #include "core/config.h"
 #include "game/boss_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define ENTER_SPEED       330.0f   /* flying in: in place before the 1.8 s wave intro ends (the
-                                      lowest, the Stinger at 385, takes 1.6 s from y -150) */
-#define PATROL_SPEED      150.0f   /* side to side, x1 / x1.3 / x1.6 by phase */
-#define TRACK_SPEED       420.0f   /* Warden phase 3: sliding over the player before a laser */
-#define TURRET_TURN_SPEED   1.6f   /* radians per second the Warden's barrels can swing */
-#define SIDE_MARGIN       230.0f   /* how close the hull's centre comes to the screen edges (at least) */
-#define TRACK_TIME_MIN      0.5f   /* tracks at least this long...                */
-#define TRACK_TIME_MAX      2.0f   /* ...and at most this long, stopping early once over the ship */
-#define WARNING_TIME        0.9f   /* the warning line: long enough to get out of the way */
-#define FIRING_TIME         0.6f
-#define LASER_COOLDOWN      4.5f
-#define BEAM_SWEEP_TIME     2.4f   /* Prism: the sweep itself */
-#define DEATH_TIME          2.2f
-#define DEATH_BLAST_GAP     0.12f
 /* ---------------------------------------------------------------------------
  * 1. Data
  * --------------------------------------------------------------------------- */
@@ -234,7 +221,7 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
     b->type    = (type >= 0 && type < BOSS_TYPE_COUNT) ? type : BOSS_WARDEN;
     b->variant = (v >= 0 && v < BOSS_VARIANT_COUNT) ? v : BOSS_VARIANT_STANDARD;
     b->tier    = tier;
-    b->pos     = vec2((float)GAME_WIDTH * 0.5f, -150.0f);
+    b->pos     = vec2((float)GAME_WIDTH * 0.5f, -tune.boss_start_y);
     b->prev_pos = b->pos;
     b->dir     = 1.0f;
     b->hp      = b->max_hp = SDL_max(core_hp, 1);
@@ -243,10 +230,10 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
         b->turret_hp[i] = b->turret_max_hp;
     }
     b->phase          = 1;
-    b->fire_timer     = 1.2f;
-    b->alt_timer      = 2.5f;
-    b->spawn_timer    = 4.0f;
-    b->bomb_timer     = 3.0f;
+    b->fire_timer     = tune.boss_first_fire_delay;
+    b->alt_timer      = tune.boss_first_alt_delay;
+    b->spawn_timer    = tune.boss_first_splitling_delay;
+    b->bomb_timer     = tune.boss_first_bomb_delay;
     b->laser_cooldown = 2.0f;
 }
 
@@ -254,14 +241,14 @@ void boss_spawn(Boss *b, BossType type, int tier, BossVariant v, int core_hp, in
  * more for a boss whose art is wider, so its wings never leave the screen. */
 static float side_margin(const Boss *b)
 {
-    return SDL_max(SIDE_MARGIN, boss_info(b)->sprite_width * 0.5f + 10.0f);
+    return SDL_max(tune.boss_side_margin, boss_info(b)->sprite_width * 0.5f + tune.boss_edge_pad);
 }
 
 static int phase_for(const Boss *b)
 {
     float health = (float)b->hp / (float)b->max_hp;
-    if (health > 0.6f) return 1;
-    if (health > 0.3f) return 2;
+    if (health > tune.boss_phase2_health) return 1;
+    if (health > tune.boss_phase3_health) return 2;
     return 3;
 }
 
@@ -273,13 +260,13 @@ static bool update_beams(Boss *b, float dt, Vec2 player, BossActions *out)
     switch (b->laser) {
     case LASER_TRACKING: {   /* Warden only */
         float dx = player.x - b->pos.x;
-        float step = TRACK_SPEED * dt;
+        float step = tune.boss_track_speed * dt;
         b->pos.x += SDL_clamp(dx, -step, step);
         b->laser_timer += dt;   /* counts UP: time spent tracking */
-        bool lined_up = SDL_fabsf(player.x - b->pos.x) < 8.0f && b->laser_timer >= TRACK_TIME_MIN;
-        if (lined_up || b->laser_timer >= TRACK_TIME_MAX) {
+        bool lined_up = SDL_fabsf(player.x - b->pos.x) < tune.boss_track_lineup && b->laser_timer >= tune.boss_track_time_min;
+        if (lined_up || b->laser_timer >= tune.boss_track_time_max) {
             b->laser = LASER_WARNING;
-            b->laser_timer = WARNING_TIME;
+            b->laser_timer = tune.boss_laser_warning_time;
             b->laser_x = b->pos.x;
             out->laser_warning = true;
         }
@@ -289,7 +276,7 @@ static bool update_beams(Boss *b, float dt, Vec2 player, BossActions *out)
         b->laser_timer -= dt;
         if (b->laser_timer <= 0.0f) {
             b->laser = LASER_FIRING;
-            b->laser_timer = (b->type == BOSS_PRISM) ? BEAM_SWEEP_TIME : FIRING_TIME;
+            b->laser_timer = (b->type == BOSS_PRISM) ? tune.boss_beam_sweep_time : tune.boss_laser_firing_time;
             out->laser_fired = true;
         }
         return true;
@@ -297,12 +284,12 @@ static bool update_beams(Boss *b, float dt, Vec2 player, BossActions *out)
         b->laser_timer -= dt;
         if (b->type == BOSS_PRISM) {
             /* Sweep from beam_from to beam_to as the time runs out. */
-            float t = 1.0f - SDL_max(b->laser_timer, 0.0f) / BEAM_SWEEP_TIME;
+            float t = 1.0f - SDL_max(b->laser_timer, 0.0f) / tune.boss_beam_sweep_time;
             b->beam_angle = b->beam_from + (b->beam_to - b->beam_from) * t;
         }
         if (b->laser_timer <= 0.0f) {
             b->laser = LASER_IDLE;
-            b->laser_cooldown = (b->type == BOSS_PRISM ? BEAM_COOLDOWN : LASER_COOLDOWN) * special_cd;
+            b->laser_cooldown = (b->type == BOSS_PRISM ? tune.boss_beam_cooldown : tune.boss_laser_cooldown) * special_cd;
         }
         return true;
     case LASER_IDLE:
@@ -318,30 +305,30 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
     if (phase > b->phase) {
         b->phase = phase;
         out->new_phase = phase;
-        if (phase == v->special_phase) b->laser_cooldown = 1.5f;   /* the first special comes soon */
+        if (phase == v->special_phase) b->laser_cooldown = tune.boss_special_first_delay;   /* the first special comes soon */
     }
 
     /* A dead player can't be aimed at: drop any beam and hold fire. */
     if (!attack && b->laser != LASER_IDLE) {
         b->laser = LASER_IDLE;
-        b->laser_cooldown = 2.0f;
+        b->laser_cooldown = tune.boss_beam_cancel_cooldown;
     }
 
     /* Movement: beams hold it still (the Warden's tracking moves it itself). */
     bool held = update_beams(b, dt, player, out);
     if (!held) {
-        float speed = PATROL_SPEED * PATROL_SCALE[b->type] * (1.0f + 0.3f * (float)(b->phase - 1));
+        float speed = tune.boss_patrol_speed * PATROL_SCALE[b->type] * (1.0f + tune.boss_patrol_phase_boost * (float)(b->phase - 1));
         float margin = side_margin(b);
         b->pos.x += b->dir * speed * dt;
         if (b->pos.x > (float)GAME_WIDTH - margin) { b->pos.x = (float)GAME_WIDTH - margin; b->dir = -1.0f; }
         if (b->pos.x < margin)                     { b->pos.x = margin;                     b->dir =  1.0f; }
     }
     b->pos.x = SDL_clamp(b->pos.x, side_margin(b), (float)GAME_WIDTH - side_margin(b));
-    b->pos.y = boss_info(b)->hover_y + BOSS_BOB * SDL_sinf(b->time * 1.7f);   /* a slow hover bob */
+    b->pos.y = boss_info(b)->hover_y + tune.boss_bob * SDL_sinf(b->time * tune.boss_bob_speed);   /* a slow hover bob */
 
     /* The Bastion's shield turns, faster with its special. */
     if (b->type == BOSS_BASTION) {
-        float spin = boss_special_ready(b) ? 1.6f : (b->phase >= 2 ? 1.1f : 0.8f);
+        float spin = boss_special_ready(b) ? tune.boss_bastion_spin_special : (b->phase >= 2 ? tune.boss_bastion_spin_phase2 : 0.8f);
         b->shield_angle += spin * dt;
     }
 
@@ -351,7 +338,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
     if (b->type == BOSS_WARDEN) {
         for (int i = 0; i < BOSS_PARTS; i++) {
             float want = attack ? boss_aim_angle(boss_turret_pos(b, i), player, boss_fire_style(b)->max_angle) : 0.0f;
-            float step = TURRET_TURN_SPEED * dt;
+            float step = tune.boss_turret_turn_speed * dt;
             b->turret_aim[i] += SDL_clamp(want - b->turret_aim[i], -step, step);
         }
     }
@@ -375,7 +362,7 @@ static void update_fighting(Boss *b, float dt, Vec2 player, bool attack, float f
     /* Splitlings: the Warden from phase 2 every 7 s; any boss with the
      * BROOD variant from phase 1, more often. */
     float split = v->splitling_interval;
-    if (split <= 0.0f && b->type == BOSS_WARDEN && b->phase >= 2) split = 7.0f;
+    if (split <= 0.0f && b->type == BOSS_WARDEN && b->phase >= 2) split = tune.boss_warden_splitling_interval;
     if (split > 0.0f && boss_tick_timer(&b->spawn_timer, dt, split)) {
         out->spawn_splitlings = true;
     }
@@ -396,7 +383,7 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
 
     switch (b->state) {
     case BOSS_ENTERING:
-        b->pos.y += ENTER_SPEED * dt;
+        b->pos.y += tune.boss_enter_speed * dt;
         if (b->pos.y >= boss_info(b)->hover_y) {
             b->pos.y = boss_info(b)->hover_y;
             b->state = BOSS_FIGHTING;
@@ -408,13 +395,13 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
     case BOSS_DYING:
         b->death_timer += dt;
         if (b->death_timer >= b->next_explosion) {
-            b->next_explosion += DEATH_BLAST_GAP;
+            b->next_explosion += tune.boss_death_blast_gap;
             out->explosion = true;
             Vec2 half = vec2_scale(boss_info(b)->hull_size, 0.35f);
             out->explosion_pos = vec2(b->pos.x + rng_float_range(rng, -half.x, half.x),
                                       b->pos.y + rng_float_range(rng, -half.y, half.y));
         }
-        if (b->death_timer >= DEATH_TIME) {
+        if (b->death_timer >= tune.boss_death_time) {
             b->state = BOSS_NONE;
             out->finished = true;
         }
@@ -478,7 +465,7 @@ static bool shield_blocks(const Boss *b, Vec2 p)
     float k = boss_info(b)->scale;
     float nx = d.x / (BOSS_SHIELD_RX * k), ny = d.y / (BOSS_SHIELD_RY * k);
     float dist = SDL_sqrtf(nx * nx + ny * ny);
-    if (dist < 0.75f || dist > 1.25f) return false;
+    if (dist < tune.boss_shield_inner || dist > tune.boss_shield_outer) return false;
     /* Which segment: the angle round the ring, minus how far it has turned. */
     float a = SDL_atan2f(ny, nx) - b->shield_angle;
     float seg = a / (2.0f * SDL_PI_F) * (float)BOSS_SHIELD_SEGMENTS;
@@ -508,7 +495,7 @@ static int hull_damage(const Boss *b, float x)
 {
     float off = SDL_fabsf(x - (b->pos.x + boss_info(b)->core_offset.x)) / (boss_info(b)->hull_size.x * 0.5f);
     float near = 1.0f - SDL_clamp(off, 0.0f, 1.0f);
-    return 1 + (int)SDL_roundf((float)(BOSS_CORE_DAMAGE - 2) * near * near);
+    return 1 + (int)SDL_roundf((float)(tune.boss_core_damage - 2) * near * near);
 }
 
 bool boss_damage(Boss *b, int damage)
@@ -548,7 +535,7 @@ BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed, int *damage)
      * itself counts, so shots must get through a gap. */
     bool to_outline = (b->type != BOSS_BASTION);
     if (reaches(b, center, size, vec2_add(b->pos, t->core_hit_offset), t->core_hit_size, to_outline)) {
-        *damage = BOSS_CORE_DAMAGE;
+        *damage = tune.boss_core_damage;
         damage_core(b, *damage, destroyed);
         return BOSS_PART_CORE;
     }

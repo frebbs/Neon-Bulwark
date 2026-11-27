@@ -9,26 +9,13 @@
 #include "audio/audio.h"   /* AUDIO_SAMPLE_RATE */
 #include "core/paths.h"
 
-/* stb_vorbis is a single-file library too (see the notes on stb_image in
- * render/texture.c). It's a .c file, so including it here compiles its code
- * into this file. STB_VORBIS_NO_STDIO: we load the file with SDL instead. */
+/* stb_vorbis's declarations only; its code is compiled in
+ * audio/stb_vorbis_impl.c (M15). The same settings as there, so the two
+ * agree on what's in the library. */
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wshadow"
-#pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wunused-value"
-#pragma GCC diagnostic ignored "-Wpedantic"
-#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
-#ifndef __clang__   /* a GCC-only warning: clang would warn that it doesn't know it */
-#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
-#endif
-#pragma GCC diagnostic ignored "-Wstrict-prototypes"
-#include "third_party/stb_vorbis.c"   /* NOLINT(bugprone-suspicious-include): a single-file library, built here on purpose */
-#pragma GCC diagnostic pop
+#define STB_VORBIS_HEADER_ONLY
+#include "third_party/stb_vorbis.c"   /* NOLINT(bugprone-suspicious-include): the header part of a single-file library */
 
 bool music_load(Music *out, const char *path)
 {

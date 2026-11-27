@@ -11,10 +11,8 @@
 #include <stdlib.h>   /* abs */
 #include "core/config.h"
 #include "game/boss_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define TURRET_BARREL      34.0f   /* barrel tip, from the turret's centre (x the type's scale) */
-#define BEAM_WARNING_TIME   1.1f   /* Prism: warning line before the sweep */
-#define BEAM_SWEEP_ANGLE    0.95f  /* Prism: it sweeps from -this to +this radians (about 55 degrees) */
 static const FireStyle FIRE_STYLES[] = {
     { { 0, 1, 3, 3 }, 0.12f, 0.44f, 1.3f },   /* tier 1: about 25 degrees */
     { { 0, 3, 5, 5 }, 0.18f, 0.75f, 1.1f },   /* tier 2: about 43 degrees */
@@ -25,7 +23,6 @@ enum { FIRE_STYLE_COUNT = sizeof FIRE_STYLES / sizeof FIRE_STYLES[0] };
  * either side of straight down. (They used to fill a full circle: half the
  * shots flew off the top and sides, and the boss flew through its own
  * bullets when it moved.) */
-#define SPRAY_HALF_ARC 1.22f
 
 /* The unit vector for an angle measured from straight down (+y), positive
  * towards +x: (sin a, cos a). */
@@ -88,15 +85,15 @@ static void add_fan(const Boss *b, BossActions *out, Vec2 from, Vec2 target, int
  * down): the way through. */
 void boss_add_arc(BossActions *out, Vec2 from, int count, int gap, float gap_angle, float speed)
 {
-    float step = 2.0f * SPRAY_HALF_ARC / (float)(count - 1);
+    float step = 2.0f * tune.boss_spray_half_arc / (float)(count - 1);
     /* The shot nearest the gap's angle, then skip exactly 'gap' shots
      * around it. (M14 review: "abs(i - centre) <= gap / 2" skipped 3 for a
      * gap of 2, so the Prism and Helix fired one shot fewer than tuned.) */
-    int centre = (int)SDL_roundf((gap_angle + SPRAY_HALF_ARC) / step);
+    int centre = (int)SDL_roundf((gap_angle + tune.boss_spray_half_arc) / step);
     int first  = centre - gap / 2;
     for (int i = 0; i < count; i++) {
         if (i >= first && i < first + gap) continue;
-        add_shot(out, from, boss_aim_dir(-SPRAY_HALF_ARC + (float)i * step), speed);
+        add_shot(out, from, boss_aim_dir(-tune.boss_spray_half_arc + (float)i * step), speed);
     }
     out->volley_sound = true;
 }
@@ -106,10 +103,10 @@ void boss_add_arc(BossActions *out, Vec2 from, int count, int gap, float gap_ang
  * and always inside the arc. */
 static float arc_gap_angle(Rng *rng, Vec2 from, Vec2 player)
 {
-    float at_player = boss_aim_angle(from, player, SPRAY_HALF_ARC);
-    float offset = rng_float_range(rng, 0.35f, 0.9f) * (rng_float01(rng) < 0.5f ? -1.0f : 1.0f);
-    if (SDL_fabsf(at_player + offset) > SPRAY_HALF_ARC - 0.15f) offset = -offset;   /* bounce back inside */
-    return SDL_clamp(at_player + offset, -SPRAY_HALF_ARC + 0.15f, SPRAY_HALF_ARC - 0.15f);
+    float at_player = boss_aim_angle(from, player, tune.boss_spray_half_arc);
+    float offset = rng_float_range(rng, tune.boss_arc_gap_min, tune.boss_arc_gap_max) * (rng_float01(rng) < 0.5f ? -1.0f : 1.0f);
+    if (SDL_fabsf(at_player + offset) > tune.boss_spray_half_arc - tune.boss_arc_gap_edge) offset = -offset;   /* bounce back inside */
+    return SDL_clamp(at_player + offset, -tune.boss_spray_half_arc + tune.boss_arc_gap_edge, tune.boss_spray_half_arc - tune.boss_arc_gap_edge);
 }
 
 /* Where sprays leave the boss: just below the middle of its lower edge, so
@@ -179,17 +176,17 @@ void boss_attack_warden(Boss *b, const AttackCtx *c, BossActions *out)
             for (int i = 0; i < BOSS_PARTS; i++) {
                 if (!part_alive(b, i)) continue;
                 /* From the barrel's tip: turret centre + barrel length along its aim. */
-                Vec2 muzzle = vec2_add(boss_turret_pos(b, i), vec2_scale(boss_aim_dir(b->turret_aim[i]), TURRET_BARREL * boss_info(b)->scale));
+                Vec2 muzzle = vec2_add(boss_turret_pos(b, i), vec2_scale(boss_aim_dir(b->turret_aim[i]), tune.boss_turret_barrel * boss_info(b)->scale));
                 add_fan(b, out, muzzle, c->player, fan, style->spread);
             }
             if (parts_alive(b) == 0) {   /* both turrets gone: the core shoots instead */
-                add_fan(b, out, vec2_add(boss_core_pos(b), vec2(0.0f, 40.0f * WORLD_SCALE)), c->player, SDL_min(fan, 3), style->spread);
+                add_fan(b, out, vec2_add(boss_core_pos(b), vec2(0.0f, 40.0f * WORLD_SCALE)), c->player, SDL_min(fan, tune.boss_warden_core_fan_max), style->spread);
             }
         }
     }
-    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, 2.5f)) {
-        if (SDL_fabsf(c->player.x - b->pos.x) < 140.0f && b->laser == LASER_IDLE) out->drop_bomb = true;
-        else b->bomb_timer = 0.2f;   /* not over the ship: look again soon */
+    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, tune.boss_warden_bomb_interval)) {
+        if (SDL_fabsf(c->player.x - b->pos.x) < tune.boss_warden_bomb_range && b->laser == LASER_IDLE) out->drop_bomb = true;
+        else b->bomb_timer = tune.boss_warden_bomb_retry;   /* not over the ship: look again soon */
     }
     /* The special: the tracking laser (started here, run by update_beams). */
     if (boss_special_ready(b) && b->laser == LASER_IDLE && boss_tick_timer(&b->laser_cooldown, c->dt, 1000.0f)) {
@@ -204,7 +201,7 @@ void boss_attack_hive(Boss *b, const AttackCtx *c, BossActions *out)
     static const float DRONE_INTERVAL[4] = { 0.0f, 4.5f, 3.8f, 3.2f };
     Vec2 core = boss_core_pos(b);
     if (boss_tick_timer(&b->fire_timer, c->dt, SHOT_INTERVAL[b->phase] * c->rate)) {
-        add_fan(b, out, spray_muzzle(b), c->player, 2 + c->extra, 0.2f);
+        add_fan(b, out, spray_muzzle(b), c->player, tune.boss_hive_fan_count + c->extra, tune.boss_hive_fan_spread);
     }
     /* Each bay still standing launches a drone. */
     if (boss_tick_timer(&b->alt_timer, c->dt, DRONE_INTERVAL[b->phase] * c->rate)) {
@@ -212,12 +209,12 @@ void boss_attack_hive(Boss *b, const AttackCtx *c, BossActions *out)
             if (part_alive(b, i)) add_drone(out, vec2_add(boss_turret_pos(b, i), vec2(0.0f, 30.0f * WORLD_SCALE)));
         }
     }
-    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, 3.5f * c->rate)) {
-        add_mine(out, vec2_add(core, vec2(rng_float_range(c->rng, -60.0f, 60.0f), 70.0f)));
+    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, tune.boss_hive_mine_interval * c->rate)) {
+        add_mine(out, vec2_add(core, vec2(rng_float_range(c->rng, -tune.boss_hive_mine_spread, tune.boss_hive_mine_spread), 70.0f)));
     }
     /* The special: a swarm of four drones from the core. */
     if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, 9.0f * boss_variant(b)->special_cooldown * c->rate)) {
-        for (int k = 0; k < 4; k++) add_drone(out, vec2_add(core, vec2(-90.0f + 60.0f * (float)k, 60.0f)));
+        for (int k = 0; k < tune.boss_hive_swarm_drones; k++) add_drone(out, vec2_add(core, vec2(-90.0f + 60.0f * (float)k, 60.0f)));
     }
 }
 
@@ -227,20 +224,20 @@ void boss_attack_prism(Boss *b, const AttackCtx *c, BossActions *out)
     static const float RING_INTERVAL[4] = { 0.0f, 2.4f, 2.0f, 1.8f };
     if (boss_tick_timer(&b->fire_timer, c->dt, RING_INTERVAL[b->phase] * c->rate)) {
         Vec2 tip = spray_muzzle(b);
-        boss_add_arc(out, tip, 11 + 2 * c->extra, 2, arc_gap_angle(c->rng, tip, c->player), 0.55f);
+        boss_add_arc(out, tip, tune.boss_prism_ring_shots + 2 * c->extra, tune.boss_prism_ring_gap, arc_gap_angle(c->rng, tip, c->player), tune.boss_prism_ring_speed);
     }
-    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, 1.6f * c->rate)) {
-        add_fan(b, out, vec2(b->pos.x, boss_bottom(b)), c->player, 3 + c->extra, 0.15f);
+    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, tune.boss_prism_fan_interval * c->rate)) {
+        add_fan(b, out, vec2(b->pos.x, boss_bottom(b)), c->player, tune.boss_prism_fan_count + c->extra, tune.boss_prism_fan_spread);
     }
     /* The special: the sweeping beam. It starts on the far side from the
      * player and sweeps across, so it always has to be dodged or hidden from. */
-    if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, BEAM_COOLDOWN * boss_variant(b)->special_cooldown * c->rate)) {
+    if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, tune.boss_beam_cooldown * boss_variant(b)->special_cooldown * c->rate)) {
         float side = (c->player.x < b->pos.x) ? 1.0f : -1.0f;
-        b->beam_from  = side * BEAM_SWEEP_ANGLE;
-        b->beam_to    = -side * BEAM_SWEEP_ANGLE;
+        b->beam_from  = side * tune.boss_beam_sweep_angle;
+        b->beam_to    = -side * tune.boss_beam_sweep_angle;
         b->beam_angle = b->beam_from;
         b->laser = LASER_WARNING;
-        b->laser_timer = BEAM_WARNING_TIME;
+        b->laser_timer = tune.boss_beam_warning_time;
         out->laser_warning = true;
     }
 }
@@ -250,33 +247,33 @@ void boss_attack_helix(Boss *b, const AttackCtx *c, BossActions *out)
     /* The spiral runs in bursts: 2.6 s on, 1.2 s off (fire_timer counts the
      * cycle). Arms: 2 in phase 1, 3 later, one fewer per destroyed pod. */
     b->fire_timer -= c->dt;
-    if (b->fire_timer <= -1.2f) b->fire_timer = 2.6f;
+    if (b->fire_timer <= -tune.boss_helix_pause) b->fire_timer = tune.boss_helix_burst;
     bool spiral_on = b->fire_timer > 0.0f;
     /* A SPRINKLER: each arm's angle swings back and forth across the
      * downward arc (a sine of the turning phase), the arms spread out in
      * phase, so the stream sweeps like a lawn sprinkler instead of spinning
      * round (which sent half the shots upwards). */
     Vec2 muzzle = spray_muzzle(b);
-    float turn = (b->phase == 1) ? 1.5f : 1.9f;
+    float turn = (b->phase == 1) ? tune.boss_helix_turn : 1.9f;
     b->spiral_angle += turn * c->dt;
-    if (spiral_on && boss_tick_timer(&b->spiral_timer, c->dt, 0.24f * c->rate)) {
-        int arms = SDL_max((b->phase == 1 ? 2 : 3) - (boss_info(b)->part_count - parts_alive(b)), 1) + c->extra / 2;
+    if (spiral_on && boss_tick_timer(&b->spiral_timer, c->dt, tune.boss_helix_shot_interval * c->rate)) {
+        int arms = SDL_max((b->phase == 1 ? tune.boss_helix_arms : 3) - (boss_info(b)->part_count - parts_alive(b)), 1) + c->extra / 2;
         for (int k = 0; k < arms; k++) {
             float phase = b->spiral_angle + (float)k * 2.0f * SDL_PI_F / (float)arms;
-            add_shot(out, muzzle, boss_aim_dir(SPRAY_HALF_ARC * SDL_sinf(phase)), 0.55f);
+            add_shot(out, muzzle, boss_aim_dir(tune.boss_spray_half_arc * SDL_sinf(phase)), tune.boss_helix_shot_speed);
         }
         /* The special: a second sprinkler sweeping the other way. */
         if (boss_special_ready(b)) {
-            add_shot(out, muzzle, boss_aim_dir(-SPRAY_HALF_ARC * SDL_sinf(b->spiral_angle * 1.3f)), 0.55f);
+            add_shot(out, muzzle, boss_aim_dir(-tune.boss_spray_half_arc * SDL_sinf(b->spiral_angle * tune.boss_helix_counter_rate)), 0.55f);
         }
         if (((int)(b->time * 7.0f)) % 3 == 0) out->volley_sound = true;   /* not a sound per shot */
     }
     /* Phase 2+: each pod still standing fires a ring. */
-    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, 3.0f * c->rate)) {
+    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, tune.boss_helix_ring_interval * c->rate)) {
         for (int i = 0; i < BOSS_PARTS; i++) {
             if (!part_alive(b, i)) continue;
             Vec2 pod = vec2_add(boss_turret_pos(b, i), vec2(0.0f, boss_info(b)->part_size.y * 0.5f));
-            boss_add_arc(out, pod, 7 + 2 * c->extra, 2, arc_gap_angle(c->rng, pod, c->player), 0.6f);
+            boss_add_arc(out, pod, tune.boss_helix_ring_shots + 2 * c->extra, tune.boss_helix_ring_gap, arc_gap_angle(c->rng, pod, c->player), tune.boss_helix_ring_speed);
         }
     }
 }
@@ -288,7 +285,7 @@ void boss_attack_stinger(Boss *b, const AttackCtx *c, BossActions *out)
     static const int   FAN[4]              = { 0, 3, 3, 5 };
     Vec2 nose = vec2(b->pos.x, boss_bottom(b) - 20.0f);
     if (boss_tick_timer(&b->fire_timer, c->dt, FAN_INTERVAL[b->phase] * c->rate)) {
-        add_fan(b, out, nose, c->player, FAN[b->phase] + c->extra, 0.16f);
+        add_fan(b, out, nose, c->player, FAN[b->phase] + c->extra, tune.boss_stinger_fan_spread);
     }
     /* Missiles from the pods still standing: in phase 1 one pod at a time
      * (taking turns), from phase 2 both. */
@@ -304,13 +301,13 @@ void boss_attack_stinger(Boss *b, const AttackCtx *c, BossActions *out)
             if (c->extra > 0) add_missile(out, boss_turret_pos(b, i), vec2(side * 0.2f, 1.0f));
         }
     }
-    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, 4.0f * c->rate)) {
-        add_mine(out, vec2(b->pos.x + rng_float_range(c->rng, -100.0f, 100.0f), boss_bottom(b)));
+    if (b->phase >= 2 && boss_tick_timer(&b->bomb_timer, c->dt, tune.boss_stinger_mine_interval * c->rate)) {
+        add_mine(out, vec2(b->pos.x + rng_float_range(c->rng, -tune.boss_stinger_mine_spread, tune.boss_stinger_mine_spread), boss_bottom(b)));
     }
     /* The special: a salvo of three missiles, fanned out. */
     if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, 9.0f * boss_variant(b)->special_cooldown * c->rate)) {
-        for (int k = 0; k < 3; k++) {
-            float a = -0.8f + 0.8f * (float)k;
+        for (int k = 0; k < tune.boss_stinger_salvo; k++) {
+            float a = -tune.boss_stinger_salvo_angle + tune.boss_stinger_salvo_angle * (float)k;
             add_missile(out, nose, boss_aim_dir(a));
         }
     }
@@ -321,13 +318,13 @@ void boss_attack_bastion(Boss *b, const AttackCtx *c, BossActions *out)
     static const float RING_INTERVAL[4] = { 0.0f, 2.6f, 2.2f, 1.9f };
     if (boss_tick_timer(&b->fire_timer, c->dt, RING_INTERVAL[b->phase] * c->rate)) {
         Vec2 wall = spray_muzzle(b);
-        boss_add_arc(out, wall, 13 + 2 * c->extra, 3, arc_gap_angle(c->rng, wall, c->player), 0.5f);
+        boss_add_arc(out, wall, tune.boss_bastion_ring_shots + 2 * c->extra, tune.boss_bastion_ring_gap, arc_gap_angle(c->rng, wall, c->player), tune.boss_bastion_ring_speed);
     }
-    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, 5.0f * c->rate)) {
+    if (b->phase >= 2 && boss_tick_timer(&b->alt_timer, c->dt, tune.boss_bastion_drone_interval * c->rate)) {
         add_drone(out, vec2(b->pos.x - 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
         add_drone(out, vec2(b->pos.x + 200.0f * WORLD_SCALE, b->pos.y + 60.0f * WORLD_SCALE));
     }
-    if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, 4.5f * boss_variant(b)->special_cooldown * c->rate)) {
+    if (boss_special_ready(b) && boss_tick_timer(&b->laser_cooldown, c->dt, tune.boss_bastion_special_cooldown * boss_variant(b)->special_cooldown * c->rate)) {
         add_missile(out, vec2(b->pos.x - 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(-0.5f, 0.85f));
         add_missile(out, vec2(b->pos.x + 150.0f * WORLD_SCALE, boss_bottom(b)), vec2(0.5f, 0.85f));
     }

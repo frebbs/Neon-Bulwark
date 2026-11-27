@@ -417,9 +417,10 @@ static void test_bot_session(void)
     static World w;          /* the World is big (particles): static too */
     Input in;
     memset(&in, 0, sizeof in);
-    /* The bot is simple (sweeps and taps fire), so whether it clears wave 1
-     * depends on the seed; this one does (it clears 3 waves in 5 minutes).
-     * The test is about the achievements' wiring, not the bot's skill. */
+    /* The bot is simple (sweeps and taps fire). The test is about the
+     * achievements' wiring, not the bot's skill, so the enemies hold their
+     * fire and dives (M15 review: otherwise whether it survives wave 1
+     * changed with every retune of the game's numbers). */
     GameSetup setup = { .mode = MODE_ENDLESS, .difficulty = DIFFICULTY_NORMAL, .seed = 2027 };
     world_start(&w, &setup);
     event_bus_dispatch(&bus, &w.events);
@@ -431,6 +432,8 @@ static void test_bot_session(void)
         for (int act = 0; act < ACTION_COUNT; act++) in.pressed[act] = in.down[act] && !in.was_down[act];
         in.move_x = ((t / 150) % 2 == 0) ? 1.0f : -1.0f;
 
+        w.enemy_fire_timer = 1000.0f;
+        w.dive_timer       = 1000.0f;
         world_update(&w, &in, GAME_TICK_DT);
         event_bus_dispatch(&bus, &w.events);
         while (achievements_pop_unlocked(&a) >= 0) popped++;

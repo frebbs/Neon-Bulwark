@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/world_hazards.c: dangers that aren't bullets
-
+ *
  * Bombs, mines and homing missiles (moving, exploding, hitting the ship),
  * blasts on the ground, and the mid-wave events: meteor showers, the EMP
  * and the solar flare. Split out of world.c in M14.
@@ -9,18 +9,13 @@
 #include "game/world.h"
 #include "core/config.h"
 #include "game/world_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define BOMB_BARRIER_RADIUS (34.0f * WORLD_SCALE)                 /* a bomb hitting a barrier blows out a chunk this big */
-#define MISSILE_BARRIER_RADIUS (26.0f * WORLD_SCALE)
-#define MINE_BARRIER_RADIUS    (40.0f * WORLD_SCALE)
-#define MINE_BLAST_RADIUS     (105.0f * WORLD_SCALE)   /* a mine's air blast */
-#define MINE_TRIGGER_RANGE    (150.0f * WORLD_SCALE)   /* the ship this close lights a mine */
 static const Color BLAST_BOMB   = { 2.0f, 0.4f, 1.5f, 1.0f };
 static const Color BLAST_MINE   = { 2.2f, 0.9f, 0.3f, 1.0f };
 /* Bonus stage scoring (M11): a flat BONUS_HIT_POINTS a flyer (no combo,
  * no capsules), BONUS_GROUP_POINTS more for a whole flight, and
  * BONUS_PERFECT_POINTS for every one of them (given at the end). */
-#define FLARE_BURN_CHANCE     0.25f   /* M11: the share of enemies the solar flare burns */
 
 static const Color SPARK_ORANGE = { 1.0f, 0.6f, 0.2f, 1.0f };
 static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
@@ -34,7 +29,7 @@ static const Color METEOR_SPARKS = { 1.6f, 0.8f, 0.35f, 1.0f };
 void world_setup_wave_event(World *w)
 {
     WaveEventType type = (w->wave_def.kind == WAVE_FORMATION) ? w->wave_def.event : WEVENT_NONE;
-    float delay = (type != WEVENT_NONE) ? rng_float_range(&w->rng, 8.0f, 14.0f) : 0.0f;
+    float delay = (type != WEVENT_NONE) ? rng_float_range(&w->rng, tune.wevent_delay_min, tune.wevent_delay_max) : 0.0f;
     wave_event_reset(&w->wevent, type, delay);
     w->overheat = 0.0f;
 }
@@ -60,8 +55,8 @@ bool world_ground_blast(World *w, float x, Color color, int what)
 void world_explode_mine(World *w, Mine *m)
 {
     m->alive = false;
-    barriers_erase_circle(&w->barriers, m->pos, MINE_BARRIER_RADIUS);
-    if (hazards_add_air_blast(&w->hazards, m->pos, MINE_BLAST_RADIUS, BLAST_MINE) != NULL) {
+    barriers_erase_circle(&w->barriers, m->pos, tune.mine_barrier_radius);
+    if (hazards_add_air_blast(&w->hazards, m->pos, tune.mine_blast_radius, BLAST_MINE) != NULL) {
         particles_sparks(&w->particles, m->pos, BLAST_MINE, 18, 0.0f);
         world_emit(w, EVT_BLAST, 2, m->pos.x);
         world_add_trauma(w, 0.3f);
@@ -76,7 +71,7 @@ static void update_mines_and_missiles(World *w)
         if (!m->alive) continue;
         /* Lit by the ship coming near; goes off when its fuse runs out, or
          * at once on a wall or the ground. */
-        if (!m->lit && vec2_length(vec2_sub(m->pos, w->player.pos)) < MINE_TRIGGER_RANGE) {
+        if (!m->lit && vec2_length(vec2_sub(m->pos, w->player.pos)) < tune.mine_trigger_range) {
             m->lit  = true;
             m->fuse = MINE_FUSE;
         }
@@ -91,7 +86,7 @@ static void update_mines_and_missiles(World *w)
         Missile *m = &w->hazards.missiles[i];
         if (!m->alive) continue;
         if (barriers_hit_box(&w->barriers, m->pos, missile_size, 0, false) != NULL) {
-            int removed = barriers_erase_circle(&w->barriers, m->pos, MISSILE_BARRIER_RADIUS);
+            int removed = barriers_erase_circle(&w->barriers, m->pos, tune.missile_barrier_radius);
             particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
             world_emit(w, EVT_BARRIER_BROKEN, removed, m->pos.x);
             m->alive = false;
@@ -113,7 +108,7 @@ void world_update_hazards(World *w, float dt)
         /* A bomb that hits a barrier blows a chunk out of it and is gone:
          * the wall took the hit, so no ground blast. damage 0 = just test. */
         if (b->alive && barriers_hit_box(&w->barriers, b->pos, vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE), 0, false) != NULL) {
-            int removed = barriers_erase_circle(&w->barriers, b->pos, BOMB_BARRIER_RADIUS);
+            int removed = barriers_erase_circle(&w->barriers, b->pos, tune.bomb_barrier_radius);
             particles_sparks(&w->particles, b->pos, SPARK_PINK, 14, 0.0f);
             particles_sparks(&w->particles, b->pos, SPARK_GREEN, 10, 0.0f);
             world_emit(w, EVT_BARRIER_BROKEN, removed, b->pos.x);
@@ -134,7 +129,7 @@ bool world_collide_hazards(World *w)
     if (w->player.invuln_timer > 0.0f) {
         return false;
     }
-    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+    const Vec2 player_size = vec2(tune.player_hit_w, tune.player_hit_h);
     const Vec2 bomb_size   = vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE);
     for (int i = 0; i < BOMB_MAX; i++) {
         Bomb *b = &w->hazards.bombs[i];
@@ -163,7 +158,7 @@ bool world_collide_hazards(World *w)
     /* M11: a meteor hits the ship like a bomb (and is gone). */
     for (int i = 0; i < METEOR_MAX; i++) {
         Meteor *m = &w->wevent.meteors[i];
-        if (m->alive && aabb_overlap(m->pos, vec2(m->radius * 1.6f, m->radius * 1.6f), w->player.pos, player_size)) {
+        if (m->alive && aabb_overlap(m->pos, vec2(m->radius * tune.meteor_hit_ship, m->radius * tune.meteor_hit_ship), w->player.pos, player_size)) {
             m->alive = false;
             particles_explosion(&w->particles, m->pos, METEOR_SPARKS);
             return true;
@@ -176,8 +171,8 @@ bool world_collide_hazards(World *w)
         const Blast *b = &w->hazards.blasts[i];
         float reach = blast_lethal_radius(b);
         if (reach <= 0.0f) continue;
-        Vec2 nearest = vec2(clampf(b->pos.x, w->player.pos.x - PLAYER_HIT_W * 0.5f, w->player.pos.x + PLAYER_HIT_W * 0.5f),
-                            clampf(b->pos.y, w->player.pos.y - PLAYER_HIT_H * 0.5f, w->player.pos.y + PLAYER_HIT_H * 0.5f));
+        Vec2 nearest = vec2(clampf(b->pos.x, w->player.pos.x - tune.player_hit_w * 0.5f, w->player.pos.x + tune.player_hit_w * 0.5f),
+                            clampf(b->pos.y, w->player.pos.y - tune.player_hit_h * 0.5f, w->player.pos.y + tune.player_hit_h * 0.5f));
         if (vec2_length(vec2_sub(nearest, b->pos)) < reach) {
             return true;
         }
@@ -219,7 +214,7 @@ static void flare_sweep(World *w)
         if (!e->alive || formation_enemy_waiting(e)) continue;
         Vec2 p = formation_enemy_pos(&w->formation, e);
         if (p.y <= ev->prev_flare_y || p.y > ev->flare_y) continue;
-        if (rng_float01(&w->rng) >= FLARE_BURN_CHANCE) continue;
+        if (rng_float01(&w->rng) >= tune.flare_burn_chance) continue;
         EnemyState state = e->state;
         if (formation_hit(&w->formation, e)) {
             world_enemy_destroyed(w, e, p, state, false);   /* points, but no capsules: the sun did it */
@@ -231,7 +226,7 @@ static void flare_sweep(World *w)
     if (ship_y > ev->prev_flare_y && ship_y <= ev->flare_y && w->phase == PHASE_PLAYING) {
         bool shaded = barriers_cover_x(&w->barriers, w->player.pos.x);
         if (!shaded && !w->player.shield) {
-            w->overheat = FLARE_OVERHEAT;
+            w->overheat = tune.flare_overheat;
             particles_sparks(&w->particles, w->player.pos, SPARK_ORANGE, 16, 0.0f);
             world_emit(w, EVT_SHIP_OVERHEATED, 0, w->player.pos.x);
         }
@@ -263,7 +258,7 @@ void world_update_wave_event(World *w, float edt)
             continue;
         }
         if (m->pos.y + m->radius < w->barriers.top || m->pos.y - m->radius > w->barriers.bottom) continue;
-        int removed = barriers_erase_circle(&w->barriers, m->pos, m->radius * 1.3f);
+        int removed = barriers_erase_circle(&w->barriers, m->pos, m->radius * tune.meteor_wall_bite);
         if (removed > 0) {
             m->alive = false;
             particles_explosion(&w->particles, m->pos, METEOR_SPARKS);

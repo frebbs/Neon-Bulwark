@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/world_boss.c: the boss fight, seen from the World
-
+ *
  * boss.c knows how a boss moves and attacks; this file turns its requests
  * into World things (shots, drones, mines, missiles, the laser and beam
  * against the ship and the walls), applies the player's hits to it and
@@ -10,17 +10,9 @@
 #include "game/world.h"
 #include "core/config.h"
 #include "game/world_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define MISSILE_SPEED         330.0f   /* x the difficulty's bullet speed */
-#define DRONE_MAX               8      /* drones alive at once */
 /* The boss (see start_boss and update_boss). */
-#define BOSS_CORE_HP        150.0f   /* first boss on Normal, in damage points: a core hit does
-                                        BOSS_CORE_DAMAGE (4), a hull hit 3..1 (boss.c), so about 38
-                                        core hits (was 45 core-only hits before the hull counted) */
-#define BOSS_TURRET_HP       10.0f   /* hits per turret, first boss, Normal */
-#define BOSS_KILL_SCORE      1500    /* x tier */
-#define BOSS_TURRET_SCORE    250
-#define BOSS_SHOT_SPEED      430.0f  /* x the difficulty's bullet speed */
 /* ---------------------------------------------------------------------------
  * Collisions
  * --------------------------------------------------------------------------- */
@@ -47,14 +39,14 @@ void world_start_boss(World *w)
     formation_clear(&w->formation);
     w->formation.dive_scale = world_profile(w)->enemy_speed;   /* the Splitlings it releases */
     int   tier  = ++w->bosses_met;   /* add one, then use the new value */
-    float scale = (1.0f + 0.6f * (float)(tier - 1)) * world_profile(w)->boss_hp;
+    float scale = (1.0f + tune.boss_hp_growth * (float)(tier - 1)) * world_profile(w)->boss_hp;
     /* The variant changes the core's health differently for bosses without
      * parts (FORTIFIED has no parts to make tougher, so the core is). */
     const BossVariantInfo *v = boss_variant_info(w->wave_def.boss_variant);
     bool has_parts = boss_type_info(w->wave_def.boss_type)->part_count > 0;
     float core_scale = has_parts ? v->core_hp_scale : v->core_hp_scale_solo;
-    int   core_hp   = (int)(BOSS_CORE_HP * scale * core_scale + 0.5f);
-    int   turret_hp = (int)(BOSS_TURRET_HP * (1.0f + 0.25f * (float)(tier - 1)) * world_profile(w)->boss_hp
+    int   core_hp   = (int)(tune.boss_core_hp * scale * core_scale + 0.5f);
+    int   turret_hp = (int)(tune.boss_turret_hp * (1.0f + tune.boss_turret_hp_growth * (float)(tier - 1)) * world_profile(w)->boss_hp
                             * v->part_hp_scale + 0.5f);
     boss_spawn(&w->boss, w->wave_def.boss_type, tier, w->wave_def.boss_variant, core_hp, turret_hp);
     world_emit(w, EVT_BOSS_APPEARED, tier, CENTER_X);
@@ -92,7 +84,7 @@ static Vec2 boss_drop_point(const World *w)
  * room, and only then with its sound and sparks. */
 static void spawn_boss_actions(World *w, const BossActions *a)
 {
-    float speed = BOSS_SHOT_SPEED * world_profile(w)->enemy_bullet_speed;
+    float speed = tune.boss_shot_speed * world_profile(w)->enemy_bullet_speed;
     /* Sound and sparks only for shots that really exist: with the bullet
      * pool full, bullet_spawn returns NULL and the shot doesn't happen
      * (review P4-03: a volley used to be heard with no bullets). */
@@ -108,7 +100,7 @@ static void spawn_boss_actions(World *w, const BossActions *a)
         world_emit(w, EVT_ENEMY_FIRED, ENEMY_TYPE_COUNT, w->boss.pos.x);   /* one sound per volley */
     }
     for (int i = 0; i < a->drone_count; i++) {
-        if (formation_drone_count(&w->formation) >= DRONE_MAX) break;
+        if (formation_drone_count(&w->formation) >= tune.boss_drones_max) break;
         Enemy *d = formation_add_drone(&w->formation, a->drone_pos[i]);
         if (d != NULL) world_emit(w, EVT_ENEMY_SPAWNED, (int)d->type, d->pos.x);
     }
@@ -117,7 +109,7 @@ static void spawn_boss_actions(World *w, const BossActions *a)
     }
     for (int i = 0; i < a->missile_count; i++) {
         if (hazards_launch_missile(&w->hazards, a->missile_pos[i], a->missile_dir[i],
-                                   MISSILE_SPEED * world_profile(w)->enemy_bullet_speed) != NULL) {
+                                   tune.boss_missile_speed * world_profile(w)->enemy_bullet_speed) != NULL) {
             particles_sparks(&w->particles, a->missile_pos[i], SPARK_PINK, 6, 1.0f);
             world_emit(w, EVT_MISSILE_LAUNCHED, 0, a->missile_pos[i].x);
         }
@@ -132,7 +124,7 @@ static void spawn_boss_actions(World *w, const BossActions *a)
     }
     if (a->drop_bomb) {
         Vec2 at = boss_drop_point(w);
-        if (hazards_drop_bomb(&w->hazards, at, vec2(0.0f, 150.0f), BOMB_MAX_FALL * world_profile(w)->enemy_bullet_speed) != NULL) {
+        if (hazards_drop_bomb(&w->hazards, at, vec2(0.0f, tune.boss_bomb_drop_speed), tune.bomb_max_fall * world_profile(w)->enemy_bullet_speed) != NULL) {
             world_emit(w, EVT_BOMB_DROPPED, 0, at.x);
         }
     }
@@ -145,13 +137,13 @@ static void laser_against_walls(World *w)
 {
     w->laser_floor = WORLD_GROUND_Y;
     if (barriers_info(&w->barriers)->blocks_lasers && (w->boss.laser == LASER_WARNING || w->boss.laser == LASER_FIRING)) {
-        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, BOSS_LASER_WIDTH * 0.25f, WORLD_GROUND_Y);
+        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, tune.boss_laser_width * 0.25f, WORLD_GROUND_Y);
         if (boss_laser_deadly(&w->boss) && w->laser_floor < WORLD_GROUND_Y && (w->tick % 4u) == 0u) {
             particles_sparks(&w->particles, vec2(w->boss.laser_x, w->laser_floor), SPARK_ORANGE, 3, -1.0f);
         }
     } else if (boss_laser_deadly(&w->boss)) {
         int removed = barriers_erase_box(&w->barriers, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
-                                         vec2(BOSS_LASER_WIDTH, 200.0f));
+                                         vec2(tune.boss_laser_width, tune.boss_laser_erase_height));
         if (removed > 0) {
             particles_sparks(&w->particles, vec2(w->boss.laser_x, WORLD_BARRIER_Y), SPARK_GREEN, 4 * removed, 0.0f);
             world_emit(w, EVT_BARRIER_BROKEN, removed, w->boss.laser_x);
@@ -204,8 +196,8 @@ bool world_collide_boss_laser(World *w)
     }
     if (boss_laser_deadly(&w->boss)) {
         /* Below an Aegis wall that stops the beam (laser_floor), the ship is safe. */
-        return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (BOSS_LASER_WIDTH + PLAYER_HIT_W) * 0.5f &&
-               w->player.pos.y - PLAYER_HIT_H * 0.5f < w->laser_floor;
+        return SDL_fabsf(w->player.pos.x - w->boss.laser_x) < (tune.boss_laser_width + tune.player_hit_w) * 0.5f &&
+               w->player.pos.y - tune.player_hit_h * 0.5f < w->laser_floor;
     }
     if (boss_beam_deadly(&w->boss)) {
         /* Project the ship onto the beam's line: 'along' is how far down the
@@ -215,7 +207,7 @@ bool world_collide_boss_laser(World *w)
         Vec2  to = vec2_sub(w->player.pos, o);
         float along = to.x * d.x + to.y * d.y;
         float off   = SDL_fabsf(to.x * d.y - to.y * d.x);
-        return along > 0.0f && along < w->beam_reach && off < (BOSS_BEAM_WIDTH + PLAYER_HIT_W * 0.7f) * 0.5f;
+        return along > 0.0f && along < w->beam_reach && off < (tune.boss_beam_width + tune.player_hit_w * tune.boss_beam_hit_frac) * 0.5f;
     }
     return false;
 }
@@ -234,10 +226,10 @@ void world_boss_defeated(World *w)
     GameEvent won = world_make_event(w, EVT_BOSS_DEFEATED, w->boss.tier, w->boss.pos.x);
     won.flawless = !w->wave_life_lost;
     events_push(&w->events, &won);
-    world_add_score(w, BOSS_KILL_SCORE * w->boss.tier);
+    world_add_score(w, tune.boss_kill_score * w->boss.tier);
     powerups_drop(w, vec2_add(boss_core_pos(&w->boss), vec2(0.0f, 60.0f * WORLD_SCALE)));   /* the prize: always a capsule */
     world_add_trauma(w, 1.0f);
-    w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
+    w->hitstop_ticks = tune.hitstop_player_death;
 }
 
 bool world_shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
@@ -263,7 +255,7 @@ bool world_shoot_boss(World *w, Bullet *b, Vec2 bullet_size)
         if (destroyed) {
             particles_explosion(&w->particles, b->pos, BOSS_FIRE);
             world_emit(w, EVT_BOSS_TURRET_DESTROYED, 0, b->pos.x);
-            world_add_score(w, BOSS_TURRET_SCORE);
+            world_add_score(w, tune.boss_turret_score);
             world_add_trauma(w, 0.4f);
         }
         break;

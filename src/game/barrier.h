@@ -49,9 +49,6 @@ enum {
 /* Sliding walls (stage 2): the row drifts side to side on a sine curve, so
  * it slows down and turns smoothly at each end. Peak speed is about
  * 2 pi x amp / period = ~100 units a second (the ship does 900). */
-#define BARRIER_SHIFT_AMP     140.0f   /* furthest it goes either side (less if the screen edge is nearer) */
-#define BARRIER_SHIFT_PERIOD    9.0f   /* seconds for one full swing there and back */
-#define BARRIER_SHIFT_MARGIN   40.0f   /* walls keep this far from the screen edges */
 
 /* The wall tiers, weakest first. WALL_AUTO (0) means "pick by wave number"
  * (wall_tier_for_wave); a zeroed WaveDef therefore asks for the automatic

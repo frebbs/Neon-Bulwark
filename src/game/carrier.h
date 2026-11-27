@@ -19,10 +19,6 @@
 #include "render/renderer.h"
 #include "game/art.h"
 
-#define CARRIER_Y       128.0f   /* flies between the HUD and the formation   */
-#define CARRIER_SPEED   230.0f   /* units per second: about 9 s to cross       */
-#define CARRIER_HIT_W   (120.0f * WORLD_SCALE)
-#define CARRIER_HIT_H    (44.0f * WORLD_SCALE)
 enum { CARRIER_HP = 2 };          /* hits to bring it down */
 
 typedef struct Carrier {

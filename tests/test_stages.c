@@ -13,6 +13,7 @@
 #include "game/demo_bot.h"
 #include "core/paths.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Fires one player shot straight up from below 'target' and runs until it's
  * gone (hit something or flew off). */
@@ -90,7 +91,7 @@ static void test_boss(void)
     int hp = w.boss.hp;
     events_clear(&w.events);
     shoot_up_at(&w, &in, boss_core_pos(&w.boss));
-    CHECK(w.boss.hp == hp - BOSS_CORE_DAMAGE);
+    CHECK(w.boss.hp == hp - tune.boss_core_damage);
     hp = w.boss.hp;
     shoot_up_at(&w, &in, vec2(w.boss.pos.x - 60.0f * WORLD_SCALE, w.boss.pos.y));   /* near the core */
     int near = hp - w.boss.hp;
@@ -98,7 +99,7 @@ static void test_boss(void)
     shoot_up_at(&w, &in, vec2(w.boss.pos.x - 200.0f * WORLD_SCALE, w.boss.pos.y));  /* out on a wing (not the very
                                                                          tip: the boss drifts while the shot flies) */
     int far = hp - w.boss.hp;
-    CHECK(near > far && far >= 1 && near < BOSS_CORE_DAMAGE);
+    CHECK(near > far && far >= 1 && near < tune.boss_core_damage);
     hp = w.boss.hp;
 
     /* A turret can be destroyed, for points. */
@@ -111,7 +112,7 @@ static void test_boss(void)
     }
     CHECK(w.boss.turret_hp[0] == 0);
     CHECK(turret_gone);
-    CHECK(w.score == score + 250);              /* Normal: x1 */
+    CHECK(w.score == score + tune.boss_turret_score);   /* Normal: x1 */
     CHECK(w.boss.hp == hp);                     /* turret hits don't touch the core */
 
     /* Phases follow the core's health. */
@@ -134,6 +135,10 @@ static void test_boss(void)
     bool warned = false, fired = false, burned = false, lasered = false;
     for (int t = 0; t < 8 * GAME_TICK_RATE && !lasered; t++) {
         hold_boss_fire(&w);
+        /* Stand where the warning line is (M15 review: the exact spot the
+         * Warden locks onto depends on its timers, so a fixed x only worked
+         * for today's numbers). The line is still over the second wall. */
+        if (w.boss.laser == LASER_WARNING) w.player.pos.x = w.player.prev_pos.x = w.boss.laser_x;
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
         warned  = warned  || saw_event(&w, EVT_BOSS_LASER_WARNING, 0);
@@ -169,7 +174,7 @@ static void test_boss(void)
         defeated = w.boss.state == BOSS_DYING || !boss_active(&w.boss);
     }
     CHECK(defeated);
-    CHECK(w.score == score + 1500);
+    CHECK(w.score == score + tune.boss_kill_score);   /* x the tier: 1 */
     bool cleared = false, explosions = false;
     for (int t = 0; t < 4 * GAME_TICK_RATE && !cleared; t++) {
         fake_input(&in, false, 0.0f);
@@ -368,7 +373,7 @@ static void test_bonus_stage(void)
     }
     CHECK(w.phase == PHASE_BONUS_RESULT && w.bonus.perfect && perfect);
     CHECK(w.bonus.hits == BONUS_GROUPS * BONUS_GROUP_SIZE && groups == BONUS_GROUPS);
-    CHECK(w.score - score == 40 * 100 + 5 * 1000 + 10000);   /* Normal: x1 */
+    CHECK(w.score - score == 40 * tune.bonus_hit_points + 5 * tune.bonus_group_points + tune.bonus_perfect_points);   /* Normal: x1 */
     CHECK(!combo_up && !dropped);
     CHECK(!killed);   /* bonus hits aren't kills (stats, per-type achievements) */
 
@@ -431,7 +436,7 @@ static void test_wave_events(void)
         most = SDL_max(most, wave_event_meteor_count(&ev));
     }
     CHECK(warn_tick >= GAME_TICK_RATE - 1 && warn_tick <= GAME_TICK_RATE + 1);
-    CHECK(active_tick - warn_tick >= (int)(WEVENT_WARNING_TIME * (float)GAME_TICK_RATE) - 1);   /* a fair warning */
+    CHECK(active_tick - warn_tick >= (int)(tune.wevent_warning_time * (float)GAME_TICK_RATE) - 1);   /* a fair warning */
     CHECK(done_tick > active_tick && spawned >= 12 && most >= 3);
     CHECK(wave_event_meteor_count(&ev) == 0);   /* all landed by the end */
     wave_event_reset(&ev, WEVENT_NONE, 0.0f);
@@ -477,7 +482,7 @@ static void test_wave_events(void)
     shoot_up_at(&w, &in, m->pos);
     CHECK(m->alive && m->hp == 1);
     shoot_up_at(&w, &in, m->pos);
-    CHECK(!m->alive && w.score == score + 50);
+    CHECK(!m->alive && w.score == score + tune.meteor_big_score);
     int segments = barriers_alive_count(&w.barriers);
     const BarrierSegment *seg = &w.barriers.segments[1][3];
     *m = (Meteor){ .alive = true, .pos = vec2(seg->pos.x, seg->pos.y - 200.0f), .vel = vec2(0.0f, 300.0f),
@@ -583,7 +588,7 @@ static void test_meteor_count(void)
             wave_event_update(&ev, GAME_TICK_DT, 400.0f, WORLD_GROUND_Y, &rng);
             for (int i = 0; i < METEOR_MAX; i++) spawned += (ev.meteors[i].alive && !was_alive[i]) ? 1 : 0;
         }
-        CHECK(spawned == METEOR_COUNT);
+        CHECK(spawned == tune.meteor_count);
     }
 }
 

@@ -48,6 +48,17 @@ bool kv_write_file(const char *path, const char *text, size_t len);
  * (~/.local/share/neonbulwark/neon-bulwark/). False if SDL has none. */
 bool kv_pref_path(const char *file_name, char *out, size_t size);
 
+/* Review N-01: the first start after the rename to Neon Bulwark copies the
+ * save files (settings, achievements, stats, scores) over from the old
+ * Neon Invaders folder, but only if the new folder has none of them yet
+ * (so it never overwrites anything). */
+void kv_migrate_old_saves(void);
+
+/* The copy itself, for any two folders (both ending in a separator): copies
+ * every save file 'old_dir' has into 'new_dir', unless 'new_dir' already
+ * has one. Returns how many were copied. (The test uses scratch folders.) */
+int  kv_migrate_folder(const char *old_dir, const char *new_dir);
+
 /* M14: builds a file in a buffer, one printf-style piece at a time. Writes
  * at buffer + *used and moves *used on; false if it doesn't fit (the
  * caller gives up: a cut-off file must never be written). Used by every

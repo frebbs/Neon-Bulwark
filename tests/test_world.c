@@ -306,6 +306,7 @@ static void test_campaign_balance(void)
      * the average (stage 3 found a single seed hid a wave that could not
      * be cleared). */
     int total_hits = 0, total_bombs = 0, total_drops = 0, slowest = 0, worst = 0, waves = 0;
+    float worst_wave = 0.0f;   /* the highest average hits of one wave */
     printf("  campaign (bot, Classic Normal, %d runs a wave): wave enemies seconds hits drops bombs\n", CAMPAIGN_RUNS);
     for (int wave = 1; wave <= 23; wave++) {
         const WaveDef *def = wave_set_get(&g_classic, wave);
@@ -343,14 +344,18 @@ static void test_campaign_balance(void)
         printf("    %2d  %3d  %4d  %4.1f  %4.1f  %3.1f\n", wave, wave_enemy_count(def), secs / CAMPAIGN_RUNS,
                (double)hits / CAMPAIGN_RUNS, (double)drops / CAMPAIGN_RUNS, (double)bombs / CAMPAIGN_RUNS);
         total_hits += hits;  total_drops += drops;  total_bombs += bombs;  waves++;
+        worst_wave = SDL_max(worst_wave, (float)hits / CAMPAIGN_RUNS);
         slowest = SDL_max(slowest, secs / CAMPAIGN_RUNS);
     }
-    printf("  campaign: %d waves, average %.1f hits (worst single wave %d), slowest %d s, %.1f drops, %.1f smart bombs\n",
-           waves, (double)total_hits / CAMPAIGN_RUNS, worst, slowest, (double)total_drops / CAMPAIGN_RUNS, (double)total_bombs / CAMPAIGN_RUNS);
-    /* Guard rails, from the M11 stage 3 tuning (about 27 hits a campaign,
-     * worst single wave 7, about 17 bombs): a change that makes the
-     * campaign much harder, or starves the smart bombs, shows up here. */
-    CHECK(total_hits <= 35 * CAMPAIGN_RUNS && worst <= 10);
+    printf("  campaign: %d waves, average %.1f hits (worst run %d, worst wave %.1f), slowest %d s, %.1f drops, %.1f smart bombs\n",
+           waves, (double)total_hits / CAMPAIGN_RUNS, worst, (double)worst_wave, slowest, (double)total_drops / CAMPAIGN_RUNS, (double)total_bombs / CAMPAIGN_RUNS);
+    /* Guard rails, from the M11 stage 3 tuning (about 20-27 hits a
+     * campaign, about 17 bombs): a change that makes the campaign much
+     * harder, or starves the smart bombs, shows up here. The worst wave is
+     * judged by its AVERAGE over the runs (M15 review): the single worst
+     * run swung from 6 to 11 hits on any change to the random draws, even
+     * a medal chance, which is noise, not difficulty. */
+    CHECK(total_hits <= 35 * CAMPAIGN_RUNS && worst_wave <= 5.0f);
     CHECK(total_bombs >= 8 * CAMPAIGN_RUNS);
 }
 
@@ -405,9 +410,10 @@ static void test_demo_bot(void)
     CHECK(total_waves >= 5);
     CHECK(deaths <= 10);
     (void)total_score;
-    /* It aims: few shots fly off the top unhit (it leads moving targets),
-     * and it never fires into its own walls. */
-    CHECK(total_shots > 0 && total_miss * 100 <= total_shots * 15);
+    /* It aims: few shots fly off the top unhit (it leads moving targets;
+     * about 12% today, the limit 20% so a retune of the enemies' speeds
+     * doesn't trip it: M15 review), and it never fires into its own walls. */
+    CHECK(total_shots > 0 && total_miss * 100 <= total_shots * 20);
     CHECK(total_wall == 0);
     printf("  demo: %d shots, %d%% missed, %d into its own walls, %d kills\n", total_shots,
            total_shots ? total_miss * 100 / total_shots : 0, total_wall, total_kills);

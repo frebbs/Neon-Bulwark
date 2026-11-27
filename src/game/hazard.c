@@ -6,6 +6,7 @@
 
 #include <string.h>
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 #define BOMB_GRAVITY 700.0f   /* units per second, per second */
 #define MINE_DRIFT    55.0f   /* a mine's slow final falling speed */
@@ -128,7 +129,7 @@ void hazards_update(Hazards *h, float dt, Vec2 target)
         Mine *m = &h->mines[i];
         if (!m->alive) continue;
         m->prev_pos = m->pos;
-        m->fall = SDL_max(m->fall - 300.0f * dt, MINE_DRIFT);   /* slows to a drift */
+        m->fall = SDL_max(m->fall - tune.mine_fall_slowdown * dt, MINE_DRIFT);   /* slows to a drift */
         m->pos.y += m->fall * dt;
         if (m->lit) m->fuse -= dt;   /* the World sets it off when the fuse runs out */
     }
@@ -150,7 +151,7 @@ void hazards_update(Hazards *h, float dt, Vec2 target)
         if (!b->alive) continue;
         b->prev_pos = b->pos;
         b->vel.y = SDL_min(b->vel.y + BOMB_GRAVITY * dt, b->max_fall);
-        b->vel.x *= 1.0f - 1.5f * dt;   /* sideways drift dies away: bombs fall nearly straight */
+        b->vel.x *= 1.0f - tune.bomb_side_drag * dt;   /* sideways drift dies away: bombs fall nearly straight */
         b->pos = vec2_add(b->pos, vec2_scale(b->vel, dt));
     }
     for (int i = 0; i < BLAST_MAX; i++) {

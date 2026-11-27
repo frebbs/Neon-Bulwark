@@ -14,6 +14,7 @@
 #include "game/world_internal.h"   /* white-box: the combo test calls powerups_register_kill directly */
 #include "audio/sound_events.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* ---------------------------------------------------------------------------
  * Stage 3: bonuses
@@ -93,7 +94,7 @@ static void test_extra_lives(void)
     int score = w.score;
     pickups_spawn(&w.pickups, w.player.pos, PICKUP_ONE_UP);
     tick_held(&w, &in, false);
-    CHECK(w.lives == start + 2 && w.score == score + 1000);
+    CHECK(w.lives == start + 2 && w.score == score + tune.one_up_at_cap_score);
     w.lives = start;
     pickups_spawn(&w.pickups, w.player.pos, PICKUP_ONE_UP);
     tick_held(&w, &in, false);
@@ -154,7 +155,7 @@ static void test_carrier(void)
             dropped   |= destroyed && count_events_of(&w, EVT_PICKUP_DROPPED, -1) > 0;
         }
     }
-    CHECK(destroyed && dropped && !w.carrier.active && w.score == score + 500);
+    CHECK(destroyed && dropped && !w.carrier.active && w.score == score + tune.carrier_score);
 
     /* One left alone gets across. */
     w.carrier_timer = 0.01f;
@@ -250,6 +251,17 @@ static void test_upgrade_pick(void)
     CHECK(w.offer_selected == 2 && count_events_of(&w, EVT_UPGRADE_SELECTED, 2) == 1);
     press_action(&w, &in, ACTION_MOVE_RIGHT);
     CHECK(w.offer_selected == 0);   /* wraps */
+    /* Review F-01: the fixed menu keys work too (a player may have emptied
+     * both MOVE slots), and one key that is both (the arrows) moves once. */
+    press_action(&w, &in, ACTION_MENU_LEFT);
+    CHECK(w.offer_selected == 2);
+    hold_enemies(&w);
+    fake_input(&in, false, 0.0f);
+    in.down[ACTION_MENU_RIGHT] = in.pressed[ACTION_MENU_RIGHT] = true;
+    in.down[ACTION_MOVE_RIGHT] = in.pressed[ACTION_MOVE_RIGHT] = true;
+    world_update(&w, &in, GAME_TICK_DT);
+    in.down[ACTION_MENU_RIGHT] = in.down[ACTION_MOVE_RIGHT] = false;
+    CHECK(w.offer_selected == 0);   /* one step, not two */
     UpgradeId chosen = w.offer[0];
     for (int t = 0; t < GAME_TICK_RATE; t++) tick_held(&w, &in, false);
     tick_held(&w, &in, true);
@@ -291,7 +303,7 @@ static void test_upgrade_effects(void)
     hold_enemies(&w);
     fake_input(&in, false, 1.0f);
     world_update(&w, &in, GAME_TICK_DT);
-    CHECK(SDL_fabsf((w.player.pos.x - 500.0f) - 900.0f * 1.3f * GAME_TICK_DT) < 0.01f);
+    CHECK(SDL_fabsf((w.player.pos.x - 500.0f) - tune.player_speed * 1.3f * GAME_TICK_DT) < 0.01f);
 
     /* QUICKER SHOTS 2: the basic gun's cooldown x0.8. */
     game_with_upgrade(&w, &in, UPG_COOLDOWN, 2);
@@ -314,10 +326,10 @@ static void test_upgrade_effects(void)
     game_with_upgrade(&w, &in, UPG_DURATION, 2);
     player_give_weapon(&w.player, WEAPON_RAPID);
     player_launch_drones(&w.player);
-    CHECK(w.player.weapon_time == WEAPON_TIME * 1.5f && w.player.drone_time == DRONE_TIME * 1.5f);
+    CHECK(w.player.weapon_time == tune.weapon_time * 1.5f && w.player.drone_time == tune.drone_time * 1.5f);
     storage_add(&w.storage, PICKUP_SLOWMO);
     press_action(&w, &in, ACTION_USE);
-    CHECK(SDL_fabsf(w.slowmo_time - SLOWMO_TIME * 1.5f) < 0.05f);
+    CHECK(SDL_fabsf(w.slowmo_time - tune.slowmo_time * 1.5f) < 0.05f);
 
     /* MAGNET: a capsule falling 150 to the side is pulled in and caught;
      * without the magnet it falls past. */

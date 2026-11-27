@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/world.c: the World's lifecycle, phases and main update
-
+ *
  * The World is the whole game state of one run. This file starts games and
  * waves, runs the phase machine (intro, playing, death, upgrade, bonus,
  * game over), keeps score, and calls the other world_*.c files in order
@@ -17,13 +17,9 @@
 #include "core/config.h"
 #include "game/wavegen.h"
 #include "game/world_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define WAVE_INTRO_TIME     1.8f
-#define PLAYER_DEAD_TIME    1.6f
-#define WAVE_CLEAR_BONUS    100      /* x wave number */
 /* Screen shake and hit-stop. */
-#define TRAUMA_DECAY         1.6f    /* trauma lost per second */
-#define HITSTOP_WAVE_CLEAR   6
 /* Effect colours (particles). The shot colours are in world_draw.c. */
 static const Color PLAYER_TRAIL = { 0.4f, 1.1f, 1.0f, 0.8f };
 static const Color ENEMY_TRAIL  = { 1.1f, 0.45f, 0.12f, 0.8f };
@@ -32,10 +28,6 @@ static const Color ENEMY_TRAIL  = { 1.1f, 0.45f, 0.12f, 0.8f };
 #define PLAYER_TRAIL_LIFE 0.072f
 #define ENEMY_TRAIL_LIFE  0.12f
 static void reset_walls(World *w);   /* defined below; declared here so restart_wave can call it */
-#define BONUS_HIT_POINTS      100
-#define BONUS_GROUP_POINTS    1000
-#define BONUS_PERFECT_POINTS  10000
-#define BONUS_RESULT_TIME     3.5f    /* seconds the score card shows */
 
 static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
 
@@ -110,18 +102,18 @@ static void spawn_formation(World *w)
     w->formation.dive_scale  = world_profile(w)->enemy_speed;
     unsigned mods = w->wave_def.modifiers;
     if (mods & WAVE_MOD_FAST) {
-        w->formation.base_speed *= 1.35f;
-        w->formation.dive_scale *= 1.15f;
+        w->formation.base_speed *= tune.wave_mod_fast_speed;
+        w->formation.dive_scale *= tune.wave_mod_fast_dive;
     }
     if (mods & WAVE_MOD_LOW) {
-        w->formation.origin.y += 2.0f * 30.0f;   /* two rows' worth of the later-wave start drop */
+        w->formation.origin.y += 2.0f * tune.wave_low_orbit_row_drop;   /* two rows' worth of the later-wave start drop */
         w->formation.prev_origin = w->formation.origin;
     }
     /* M11: the enemies fly in (after the LOW ORBIT shift: they aim for
      * their real slots). Firing and dives wait until they're all in. */
     formation_begin_entry(&w->formation, w->wave_def.entry);
-    w->enemy_fire_timer = 1.0f;
-    w->dive_timer       = 3.0f;   /* a moment's peace before the first dive */
+    w->enemy_fire_timer = tune.wave_first_fire_delay;
+    w->dive_timer       = tune.wave_first_dive_delay;   /* a moment's peace before the first dive */
 }
 
 static void restart_wave(World *w)
@@ -239,8 +231,8 @@ static void end_bonus(World *w)
     BonusStage *b = &w->bonus;
     b->perfect = (b->hits == BONUS_GROUPS * BONUS_GROUP_SIZE);
     if (b->perfect) {
-        b->points += BONUS_PERFECT_POINTS;
-        world_add_score(w, BONUS_PERFECT_POINTS);
+        b->points += tune.bonus_perfect_points;
+        world_add_score(w, tune.bonus_perfect_points);
         world_add_trauma(w, 0.4f);
     }
     GameEvent ended = world_make_event(w, EVT_BONUS_ENDED, b->hits, CENTER_X);
@@ -319,12 +311,12 @@ static void bonus_flyer_destroyed(World *w, const Enemy *e, Vec2 pos)
     world_add_trauma(w, 0.15f);
     BonusStage *b = &w->bonus;
     b->hits++;
-    b->points += BONUS_HIT_POINTS;
-    world_add_score(w, BONUS_HIT_POINTS);
+    b->points += tune.bonus_hit_points;
+    world_add_score(w, tune.bonus_hit_points);
     if (e->group >= 0 && e->group < BONUS_GROUPS && ++b->group_hits[e->group] == BONUS_GROUP_SIZE) {
         /* The whole flight: a bonus, and a shower of gold sparks. */
-        b->points += BONUS_GROUP_POINTS;
-        world_add_score(w, BONUS_GROUP_POINTS);
+        b->points += tune.bonus_group_points;
+        world_add_score(w, tune.bonus_group_points);
         particles_sparks(&w->particles, pos, pickup_color(PICKUP_MEDAL), 30, 0.0f);
         world_emit(w, EVT_BONUS_GROUP, e->group, pos.x);
     }
@@ -423,7 +415,7 @@ static void kill_player(World *w, int cause)
     particles_player_explosion(&w->particles, w->death_pos);
     world_emit(w, EVT_PLAYER_HIT, cause, w->death_pos.x);
     world_add_trauma(w, 0.85f);
-    w->hitstop_ticks = HITSTOP_PLAYER_DEATH;
+    w->hitstop_ticks = tune.hitstop_player_death;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
     /* M11: the wave event is over for this life (meteors gone too): nothing
@@ -560,7 +552,7 @@ static void update_ship(World *w, const Input *input, float dt)
     WeaponType weapon_before = w->player.weapon;
     bool       drones_before = w->player.drone_time > 0.0f;
     if (player_update(&w->player, input, &w->player_bullets, dt)) {
-        Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + PLAYER_MUZZLE_Y);
+        Vec2 muzzle = vec2(w->player.pos.x, w->player.pos.y + tune.player_muzzle_y);
         particles_muzzle_flash(&w->particles, muzzle, SPARK_CYAN);
         world_emit(w, EVT_SHOT_FIRED, (int)w->player.weapon, muzzle.x);
     }
@@ -578,7 +570,7 @@ static void update_wave_intro(World *w, const Input *input, float dt)
     powerups_update(w, input, dt, true, false);    /* capsules can still be caught; no USE yet */
     formation_update(&w->formation, dt, false);
     world_update_boss(w, dt, false);                     /* flies in */
-    if (w->phase_time >= WAVE_INTRO_TIME) {
+    if (w->phase_time >= tune.wave_intro_time) {
         set_phase(w, PHASE_PLAYING);
     }
 }
@@ -616,9 +608,9 @@ static void clear_wave(World *w)
     events_push(&w->events, &cleared);
     /* Each modifier makes the wave harder, so it pays more. */
     float bonus = 1.0f + WAVE_MOD_BONUS * (float)wave_mod_count(w->wave_def.modifiers);
-    world_add_score(w, (int)((float)(WAVE_CLEAR_BONUS * w->wave) * bonus + 0.5f));
+    world_add_score(w, (int)((float)(tune.wave_clear_bonus * w->wave) * bonus + 0.5f));
     world_add_trauma(w, 0.4f);
-    w->hitstop_ticks = HITSTOP_WAVE_CLEAR;
+    w->hitstop_ticks = tune.hitstop_wave_clear;
     if (w->wave_def.kind == WAVE_BOSS && powerups_offer_upgrades(w)) {
         set_phase(w, PHASE_UPGRADE);
     } else if (w->wave_def.kind == WAVE_BOSS) {
@@ -656,7 +648,7 @@ static void update_playing(World *w, const Input *input, float dt)
 
     if (w->formation.alive_count == 0 && !boss_active(&w->boss)) {
         clear_wave(w);
-    } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - PLAYER_HIT_H * 0.5f) {
+    } else if (formation_lowest_y(&w->formation) >= w->player.pos.y - tune.player_hit_h * 0.5f) {
         /* The invaders reached the player's row: it costs a life.
          * With lives left, the same wave starts again from the top of
          * the screen, with fresh walls; on the last life it's game over
@@ -685,7 +677,7 @@ static void update_player_dead(World *w, const Input *input, float dt)
     world_update_hazards(w, dt);       /* blasts finish their animation */
     powerups_update(w, input, dt, false, false); /* capsules keep falling; a wreck can't catch them */
     world_ground_free_enemies(w);
-    if (w->phase_time >= PLAYER_DEAD_TIME) {
+    if (w->phase_time >= tune.player_dead_time) {
         if (w->lives > 0) {
             respawn_player(w);
             set_phase(w, PHASE_PLAYING);
@@ -717,7 +709,7 @@ static void update_bonus(World *w, const Input *input, float dt)
 void world_update(World *w, const Input *input, float dt)
 {
     events_clear(&w->events);   /* last tick's events have been dispatched by now */
-    w->trauma    = SDL_max(w->trauma - TRAUMA_DECAY * dt, 0.0f);
+    w->trauma    = SDL_max(w->trauma - tune.trauma_decay * dt, 0.0f);
 
     /* Hit-stop: freeze EVERYTHING for a few ticks so a big hit "lands".
      * Only the shake keeps fading (above), which makes the freeze feel
@@ -754,7 +746,7 @@ void world_update(World *w, const Input *input, float dt)
         player_update(&w->player, input, NULL, dt);   /* can move, can't fire */
         powerups_update(w, input, dt, true, false);
         world_update_player_bullets(w, dt);
-        if (w->phase_time >= BONUS_RESULT_TIME) start_wave(w);
+        if (w->phase_time >= tune.bonus_result_time) start_wave(w);
         break;
     case PHASE_GAME_OVER:
         formation_update(&w->formation, dt, false);

@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/formation.c: the invader formation (see formation.h)
-
+ *
  * The grid of enemies: spawning a wave into it, where each slot is on
  * screen, the march (side to side, drop at the edges, rows that slide or
  * weave on their own), hits and kills, Splitter children and drones, and
@@ -17,16 +17,10 @@
 #include "game/wave.h"   /* the full WaveDef */
 #include <string.h>
 #include "game/formation_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define CELL_H             (80.0f * WORLD_SCALE)    /* vertical spacing between rows      */
-#define DROP_DISTANCE      (36.0f * WORLD_SCALE)   /* how far they descend at each edge */
-#define WEAVE_AMPLITUDE    (CELL_H * 0.4f)  /* how far a weaving row ripples up and down (of the standard spacing) */
-#define WEAVE_SPEED         2.4f            /* radians per second                               */
-#define WEAVE_STEP          0.7f            /* phase difference between neighbours: the ripple  */
-#define DROP_SPEED        260.0f   /* units per second while descending      */
+#define WEAVE_AMPLITUDE    (tune.formation_cell_h * 0.4f)  /* how far a weaving row ripples up and down (of the standard spacing) */
 /* Splitlings. */
-#define SPLIT_SPEED_X     170.0f
-#define SPLIT_SPEED_Y     190.0f
 #define HIT_FLASH_TIME    0.18f
 
 void formation_clear(Formation *f)
@@ -34,7 +28,7 @@ void formation_clear(Formation *f)
     memset(f, 0, sizeof *f);   /* every slot dead, alive_count 0 */
     f->dive_scale = 1.0f;
     f->direction  = 1.0f;
-    f->origin     = vec2(((float)GAME_WIDTH - (float)(FORMATION_COLS - 1) * CELL_W) * 0.5f, 170.0f);
+    f->origin     = vec2(((float)GAME_WIDTH - (float)(FORMATION_COLS - 1) * tune.formation_cell_w) * 0.5f, tune.formation_top_y);
     f->prev_origin = f->origin;
 }
 
@@ -53,11 +47,11 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
                 if (def->cells[row][col] != WAVE_EMPTY) widest = SDL_max(widest, col + 1);
             }
         }
-        float room = (float)GAME_WIDTH - 2.0f * SCREEN_MARGIN - ENEMY_HIT_W - 40.0f;
-        if (widest > 1) spread = SDL_min(spread, room / ((float)(widest - 1) * CELL_W));
+        float room = (float)GAME_WIDTH - 2.0f * tune.formation_screen_margin - tune.enemy_hit_w - tune.formation_fit_slack;
+        if (widest > 1) spread = SDL_min(spread, room / ((float)(widest - 1) * tune.formation_cell_w));
         spread = SDL_max(spread, 1.0f);
     }
-    const float cell_w = CELL_W * spread, cell_h = CELL_H * (1.0f + (spread - 1.0f) * 0.5f);
+    const float cell_w = tune.formation_cell_w * spread, cell_h = tune.formation_cell_h * (1.0f + (spread - 1.0f) * 0.5f);
     f->cell_w = cell_w;
     f->cell_h = cell_h;
     /* The formation's own random numbers (Teleporter jumps), seeded from
@@ -80,8 +74,8 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
             e->state = ENEMY_IN_FORMATION;
             e->hp    = enemy_max_hp(e->type);
             e->alive = true;
-            if (type == ENEMY_TELEPORTER) e->timer = rng_float_range(&f->rng, TELEPORT_MIN, TELEPORT_MAX);
-            if (type == ENEMY_ELITE)      e->timer = 2.0f + 0.35f * (float)col;   /* the first burst comes a moment after the wave starts */
+            if (type == ENEMY_TELEPORTER) e->timer = rng_float_range(&f->rng, tune.teleport_min, tune.teleport_max);
+            if (type == ENEMY_ELITE)      e->timer = tune.elite_first_burst + tune.elite_first_burst_step * (float)col;   /* the first burst comes a moment after the wave starts */
             f->alive_count++;
         }
     }
@@ -92,11 +86,11 @@ void formation_spawn(Formation *f, const WaveDef *def, float pressure)
      * waves start a little lower (up to 2 rows of extra descent). */
     if (max_col < 0) { min_col = 0; max_col = FORMATION_COLS - 1; }   /* an empty wave: any centre will do */
     float used_left = (float)min_col * cell_w, used_w = (float)(max_col - min_col) * cell_w;
-    int extra_rows = (int)SDL_roundf(2.0f * pressure);   /* 0, 1 or 2 rows lower */
-    f->origin      = vec2(((float)GAME_WIDTH - used_w) * 0.5f - used_left, 170.0f + (float)extra_rows * 30.0f);
+    int extra_rows = (int)SDL_roundf(tune.formation_extra_rows_max * pressure);   /* 0, 1 or 2 rows lower */
+    f->origin      = vec2(((float)GAME_WIDTH - used_w) * 0.5f - used_left, tune.formation_top_y + (float)extra_rows * tune.formation_extra_row_drop);
     f->prev_origin = f->origin;
     f->direction   = 1.0f;
-    f->base_speed  = 70.0f + 100.0f * pressure;   /* 70 on wave 1, ~152 on wave 18, never above 170 */
+    f->base_speed  = tune.formation_base_speed + tune.formation_pressure_speed * pressure;   /* 70 on wave 1, ~152 on wave 18, never above 170 */
 
     /* How each row moves (M11). A sliding row starts where the grid is and
      * goes its own way from there. */
@@ -130,7 +124,7 @@ Vec2 formation_slot_xy(const Formation *f, int index, Vec2 local, bool prev)
         x = prev ? m->prev_x : m->x;
     } else if (m->move == ROW_WEAVE) {
         float t = prev ? f->prev_anim_time : f->anim_time;
-        y += WEAVE_AMPLITUDE * SDL_sinf(t * WEAVE_SPEED + (float)col * WEAVE_STEP);
+        y += WEAVE_AMPLITUDE * SDL_sinf(t * tune.formation_weave_speed + (float)col * tune.formation_weave_step);
     }
     return vec2(x + local.x, y + local.y);
 }
@@ -179,7 +173,7 @@ bool formation_enemy_waiting(const Enemy *e)
  * drops, each bouncing off the screen edges by itself. */
 static void update_slide_rows(Formation *f, float speed, float dt)
 {
-    const float half_w = ENEMY_HIT_W * 0.5f;
+    const float half_w = tune.enemy_hit_w * 0.5f;
     float min_x, max_x;
     for (int r = 0; r < FORMATION_ROWS; r++) {
         RowMotion *m = &f->rows[r];
@@ -188,11 +182,11 @@ static void update_slide_rows(Formation *f, float speed, float dt)
         if (min_x > max_x) continue;   /* nobody left in this row */
         m->x += m->dir * speed * m->speed * dt;
         float left = m->x + min_x - half_w, right = m->x + max_x + half_w;
-        if (m->dir > 0.0f && right > (float)GAME_WIDTH - SCREEN_MARGIN) {
-            m->x  -= right - ((float)GAME_WIDTH - SCREEN_MARGIN);
+        if (m->dir > 0.0f && right > (float)GAME_WIDTH - tune.formation_screen_margin) {
+            m->x  -= right - ((float)GAME_WIDTH - tune.formation_screen_margin);
             m->dir = -1.0f;
-        } else if (m->dir < 0.0f && left < SCREEN_MARGIN) {
-            m->x  += SCREEN_MARGIN - left;
+        } else if (m->dir < 0.0f && left < tune.formation_screen_margin) {
+            m->x  += tune.formation_screen_margin - left;
             m->dir = 1.0f;
         }
     }
@@ -201,11 +195,11 @@ static void update_slide_rows(Formation *f, float speed, float dt)
 /* The grid's own march: across, then down (smoothly) at each edge. */
 static void march_grid(Formation *f, float speed, float dt)
 {
-    const float half_w = ENEMY_HIT_W * 0.5f;
+    const float half_w = tune.enemy_hit_w * 0.5f;
     float min_x, max_x;
     if (f->drop_remaining > 0.0f) {
         /* Descending smoothly instead of jumping. */
-        float step = SDL_min(f->drop_remaining, DROP_SPEED * dt);
+        float step = SDL_min(f->drop_remaining, tune.formation_drop_speed * dt);
         f->origin.y       += step;
         f->drop_remaining -= step;
         return;
@@ -221,14 +215,14 @@ static void march_grid(Formation *f, float speed, float dt)
     float left   = f->origin.x + min_x - half_w;
     float right  = f->origin.x + max_x + half_w;
 
-    if (f->direction > 0.0f && right > (float)GAME_WIDTH - SCREEN_MARGIN) {
-        f->origin.x      -= right - ((float)GAME_WIDTH - SCREEN_MARGIN);  /* don't overshoot */
+    if (f->direction > 0.0f && right > (float)GAME_WIDTH - tune.formation_screen_margin) {
+        f->origin.x      -= right - ((float)GAME_WIDTH - tune.formation_screen_margin);  /* don't overshoot */
         f->direction      = -1.0f;
-        f->drop_remaining = DROP_DISTANCE;
-    } else if (f->direction < 0.0f && left < SCREEN_MARGIN) {
-        f->origin.x      += SCREEN_MARGIN - left;
+        f->drop_remaining = tune.formation_drop_distance;
+    } else if (f->direction < 0.0f && left < tune.formation_screen_margin) {
+        f->origin.x      += tune.formation_screen_margin - left;
         f->direction      = 1.0f;
-        f->drop_remaining = DROP_DISTANCE;
+        f->drop_remaining = tune.formation_drop_distance;
     }
 }
 
@@ -267,7 +261,7 @@ void formation_update(Formation *f, float dt, bool moving)
      * Measured against the wave's own starting count, so a small shape
      * starts at the normal speed too. */
     float killed_fraction = 1.0f - (float)grid_alive / (float)SDL_max(f->grid_count, 1);
-    float speed = f->base_speed * (1.0f + 1.8f * killed_fraction);
+    float speed = f->base_speed * (1.0f + tune.formation_speedup * killed_fraction);
     update_slide_rows(f, speed, dt);
     march_grid(f, speed, dt);
 }
@@ -321,8 +315,8 @@ int formation_split(Formation *f, Vec2 pos, Enemy *out[2])
             .state    = ENEMY_FREE,
             .alive    = true,
             .hp       = enemy_max_hp(ENEMY_SPLITLING),
-            .pos      = vec2(pos.x + side * 14.0f * WORLD_SCALE, pos.y),
-            .vel      = vec2(side * SPLIT_SPEED_X, SPLIT_SPEED_Y),
+            .pos      = vec2(pos.x + side * tune.splitling_spawn_offset * WORLD_SCALE, pos.y),
+            .vel      = vec2(side * tune.splitling_speed_x, tune.splitling_speed_y),
         };
         e->prev_pos = e->pos;
         f->alive_count++;
@@ -342,7 +336,7 @@ Enemy *formation_add_drone(Formation *f, Vec2 pos)
             .alive = true,
             .hp    = enemy_max_hp(ENEMY_DRONE),
             .pos   = pos,
-            .vel   = vec2(0.0f, DRONE_FALL * f->dive_scale),
+            .vel   = vec2(0.0f, tune.enemy_drone_fall * f->dive_scale),
         };
         e->prev_pos = e->pos;
         f->alive_count++;
@@ -384,5 +378,5 @@ float formation_lowest_y(const Formation *f)
         if (!e->alive || e->state != ENEMY_IN_FORMATION) continue;
         lowest = SDL_max(lowest, formation_slot_at(f, e, false).y);
     }
-    return lowest + ENEMY_HIT_H * 0.5f;
+    return lowest + tune.enemy_hit_h * 0.5f;
 }

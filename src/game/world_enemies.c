@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/world_enemies.c: what the invaders do to the player
-
+ *
  * Enemy fire (aimed shots, Escort and Elite bursts), Divers peeling off
  * and their bombs, Teleporter warnings, enemies that crash or land, and
  * the walls they erase on the way down. Split out of world.c in M14.
@@ -9,20 +9,16 @@
 #include "game/world.h"
 #include "core/config.h"
 #include "game/world_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Blast rings: HDR (above 1.0) so they glow hard. Splitlings burst red-orange,
  * bombs hot pink (the bomb's own colour). */
 static const Color BLAST_SPLIT  = { 2.2f, 0.7f, 0.25f, 1.0f };
 /* A diving Diver lets a bomb go when it's roughly above the player and
  * still high enough for the player to see it coming (and dodge or shoot it). */
-#define BOMB_DROP_RANGE_X   160.0f   /* how far to the side of the player it may drop  */
-#define BOMB_MIN_HEIGHT     260.0f   /* minimum height above the player when dropped   */
-#define BOMB_GAP            0.3f     /* seconds between two bombs from the same Diver  */
 /* Elites (M11) fire on their own clock, whoever is below them: a fan of
  * three aimed shots after their core has glowed for a moment (the glow is
  * drawn from the same timer, so it's an honest warning). */
-#define ELITE_BURST_MIN 2.6f
-#define ELITE_BURST_MAX 3.8f
 
 static const Color SPARK_ORANGE = { 1.0f, 0.6f, 0.2f, 1.0f };
 static const Color SPARK_PINK   = { 1.0f, 0.3f, 0.8f, 1.0f };
@@ -32,7 +28,7 @@ static const Color SPARK_GREEN  = { 0.3f, 1.0f, 0.6f, 1.0f };
  * rises, times the difficulty. Escorts and Elites fire a little slower. */
 static float enemy_shot_speed(const DifficultyProfile *d, float pressure)
 {
-    return (520.0f + 200.0f * pressure) * d->enemy_bullet_speed;
+    return (tune.enemy_shot_speed_base + tune.enemy_shot_speed_pressure * pressure) * d->enemy_bullet_speed;
 }
 
 /* ---------------------------------------------------------------------------
@@ -54,10 +50,10 @@ void world_update_enemy_fire(World *w, float dt)
     /* Later waves fire up to twice as often, with up to 7 shots on screen
      * (both levelling off: see wave_pressure). */
     float pressure    = wave_pressure(w->wave, w->difficulty);
-    float wave_factor = (1.0f + pressure) * d->enemy_fire_rate * (barrage ? 1.5f : 1.0f);
-    w->enemy_fire_timer = rng_float_range(&w->rng, 0.35f, 1.3f) / wave_factor;
+    float wave_factor = (1.0f + pressure) * d->enemy_fire_rate * (barrage ? tune.wave_mod_barrage_fire : 1.0f);
+    w->enemy_fire_timer = rng_float_range(&w->rng, tune.enemy_fire_gap_min, tune.enemy_fire_gap_max) / wave_factor;
 
-    int max_bullets = SDL_max(2 + (int)SDL_roundf(5.0f * pressure) + d->extra_enemy_bullets + (barrage ? 2 : 0), 1);
+    int max_bullets = SDL_max(tune.enemy_max_shots_base + (int)SDL_roundf(tune.enemy_max_shots_pressure * pressure) + d->extra_enemy_bullets + (barrage ? tune.wave_mod_barrage_shots : 0), 1);
     if (bullet_pool_count(&w->enemy_bullets) >= max_bullets) {
         return;
     }
@@ -76,18 +72,18 @@ void world_update_enemy_fire(World *w, float dt)
     int  count = 1;
     vels[0] = vec2(0.0f, speed);
     if (shooter->type == ENEMY_GUNNER) {
-        if (rng_float01(&w->rng) < 0.5f) {
+        if (rng_float01(&w->rng) < tune.gunner_aimed_chance) {
             /* Aimed: the direction to the player, scaled to 'speed'. Aimed
              * shots are a bit slower so they stay dodgeable. */
             Vec2  to  = vec2_sub(w->player.pos, muzzle);
             float len = vec2_length(to);
             if (len > 1.0f && to.y > 0.0f) {
-                vels[0] = vec2_scale(to, speed * 0.85f / len);
+                vels[0] = vec2_scale(to, speed * tune.gunner_aimed_speed / len);
             }
         } else {
-            vels[0] = vec2(-0.28f * speed, speed * 0.96f);
+            vels[0] = vec2(-tune.gunner_spread_side * speed, speed * 0.96f);
             vels[1] = vec2(0.0f, speed);
-            vels[2] = vec2(0.28f * speed, speed * 0.96f);
+            vels[2] = vec2(tune.gunner_spread_side * speed, speed * 0.96f);
             count   = 3;
         }
     }
@@ -113,10 +109,10 @@ void world_update_dives(World *w, float dt)
     }
     bool  storm       = (w->wave_def.modifiers & WAVE_MOD_DIVE_STORM) != 0;
     float pressure    = wave_pressure(w->wave, w->difficulty);
-    float wave_factor = (1.0f + 0.8f * pressure) * world_profile(w)->enemy_fire_rate * (storm ? 2.0f : 1.0f);
-    w->dive_timer = rng_float_range(&w->rng, 1.6f, 3.8f) / wave_factor;
+    float wave_factor = (1.0f + tune.dive_rate_pressure * pressure) * world_profile(w)->enemy_fire_rate * (storm ? tune.wave_mod_dive_storm_rate : 1.0f);
+    w->dive_timer = rng_float_range(&w->rng, tune.dive_gap_min, tune.dive_gap_max) / wave_factor;
 
-    int max_divers = 1 + (int)SDL_roundf(2.0f * pressure) + (storm ? 2 : 0);
+    int max_divers = tune.dive_max_divers_base + (int)SDL_roundf(tune.dive_max_divers_pressure * pressure) + (storm ? tune.wave_mod_dive_storm_divers : 0);
     if (formation_diving_count(&w->formation) >= max_divers) {
         return;
     }
@@ -139,16 +135,16 @@ void world_update_diver_bombs(World *w, float dt)
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive || e->type != ENEMY_DIVER || e->state != ENEMY_DIVING || e->bombs <= 0) continue;
         e->bomb_timer -= dt;
-        bool above  = SDL_fabsf(e->pos.x - w->player.pos.x) < BOMB_DROP_RANGE_X;
-        bool high   = e->pos.y > 150.0f && e->pos.y < w->player.pos.y - BOMB_MIN_HEIGHT;
+        bool above  = SDL_fabsf(e->pos.x - w->player.pos.x) < tune.diver_bomb_range_x;
+        bool high   = e->pos.y > tune.diver_bomb_top && e->pos.y < w->player.pos.y - tune.diver_bomb_min_height;
         if (e->bomb_timer > 0.0f || !above || !high) continue;
 
         /* The bomb starts with part of the Diver's speed, then gravity takes over. */
-        Vec2 vel = vec2(e->vel.x * 0.4f, SDL_max(e->vel.y * 0.4f, 120.0f));
+        Vec2 vel = vec2(e->vel.x * tune.diver_bomb_inherit, SDL_max(e->vel.y * tune.diver_bomb_inherit, tune.diver_bomb_min_fall));
         Vec2 pos = vec2(e->pos.x, e->pos.y + 24.0f);
-        if (hazards_drop_bomb(&w->hazards, pos, vel, BOMB_MAX_FALL * world_profile(w)->enemy_bullet_speed) != NULL) {
+        if (hazards_drop_bomb(&w->hazards, pos, vel, tune.bomb_max_fall * world_profile(w)->enemy_bullet_speed) != NULL) {
             e->bombs--;
-            e->bomb_timer = BOMB_GAP;
+            e->bomb_timer = tune.diver_bomb_gap;
             world_emit(w, EVT_BOMB_DROPPED, 0, pos.x);
         }
     }
@@ -160,13 +156,13 @@ void world_update_diver_bombs(World *w, float dt)
 void world_update_escort_shots(World *w, float dt)
 {
     const DifficultyProfile *d = world_profile(w);
-    float speed = enemy_shot_speed(d, wave_pressure(w->wave, w->difficulty)) * 0.85f;
+    float speed = enemy_shot_speed(d, wave_pressure(w->wave, w->difficulty)) * tune.escort_shot_speed;
     for (int k = 0; k < FORMATION_MAX; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive || e->type != ENEMY_ESCORT || e->state != ENEMY_DIVING || e->bombs <= 0) continue;
         e->bomb_timer -= dt;
-        bool above = SDL_fabsf(e->pos.x - w->player.pos.x) < 2.0f * BOMB_DROP_RANGE_X;
-        bool high  = e->pos.y > 200.0f && e->pos.y < w->player.pos.y - BOMB_MIN_HEIGHT;
+        bool above = SDL_fabsf(e->pos.x - w->player.pos.x) < 2.0f * tune.diver_bomb_range_x;
+        bool high  = e->pos.y > tune.escort_shot_top && e->pos.y < w->player.pos.y - tune.diver_bomb_min_height;
         if (e->bomb_timer > 0.0f || !above || !high) continue;
         Vec2  muzzle = vec2(e->pos.x, e->pos.y + 18.0f);
         Vec2  to     = vec2_sub(w->player.pos, muzzle);
@@ -184,13 +180,13 @@ void world_update_elite_fire(World *w, float dt)
     if (w->formation.entering > 0) return;
     const DifficultyProfile *d = world_profile(w);
     float pressure = wave_pressure(w->wave, w->difficulty);
-    float speed    = enemy_shot_speed(d, pressure) * 0.8f;
+    float speed    = enemy_shot_speed(d, pressure) * tune.elite_shot_speed;
     for (int k = 0; k < FORMATION_MAX; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive || e->type != ENEMY_ELITE || e->state != ENEMY_IN_FORMATION) continue;
         e->timer -= dt;
         if (e->timer > 0.0f) continue;
-        e->timer = rng_float_range(&w->rng, ELITE_BURST_MIN, ELITE_BURST_MAX) / ((1.0f + 0.5f * pressure) * d->enemy_fire_rate);
+        e->timer = rng_float_range(&w->rng, tune.elite_burst_min, tune.elite_burst_max) / ((1.0f + tune.elite_fire_pressure * pressure) * d->enemy_fire_rate);
 
         Vec2  from   = formation_enemy_pos(&w->formation, e);
         Vec2  muzzle = vec2(from.x, from.y + 30.0f * WORLD_SCALE);
@@ -200,7 +196,7 @@ void world_update_elite_fire(World *w, float dt)
         bool  fired  = false;
         for (int s = -1; s <= 1; s++) {
             /* Turn the aim by -0.16, 0, +0.16 radians (about 9 degrees). */
-            float a = 0.16f * (float)s, c = SDL_cosf(a), sn = SDL_sinf(a);
+            float a = tune.elite_spread_angle * (float)s, c = SDL_cosf(a), sn = SDL_sinf(a);
             Vec2  v = vec2((dir.x * c - dir.y * sn) * speed, (dir.x * sn + dir.y * c) * speed);
             fired |= (bullet_spawn(&w->enemy_bullets, muzzle, v) != NULL);
         }
@@ -303,7 +299,7 @@ bool world_collide_enemy_bodies(World *w)
     if (w->player.invuln_timer > 0.0f) {
         return false;
     }
-    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+    const Vec2 player_size = vec2(tune.player_hit_w, tune.player_hit_h);
     for (int k = 0; k < FORMATION_CAPACITY; k++) {
         Enemy *e = &w->formation.enemies[k];
         if (!e->alive || e->state == ENEMY_IN_FORMATION) continue;

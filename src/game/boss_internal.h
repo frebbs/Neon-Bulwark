@@ -9,7 +9,6 @@
 #include "game/boss.h"
 #include "core/rng.h"
 
-#define BEAM_COOLDOWN       6.0f
 
 /* How each boss aims its fans, by tier: the first boss of a game is an
  * introduction, later ones bring the full pattern. max_angle limits how far

@@ -7,6 +7,7 @@
 #include <string.h>
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* One row per pickup type: what it's called, the letter on its capsule and
  * its colour. A table instead of a switch per question: adding a pickup is
@@ -77,7 +78,7 @@ Pickup *pickups_spawn(Pickups *p, Vec2 pos, PickupType type)
 int pickups_update(Pickups *p, float dt, float ground_y)
 {
     int medals_missed = 0;
-    const float rest_y = ground_y - PICKUP_SIZE * 0.5f;   /* lying ON the ground line */
+    const float rest_y = ground_y - tune.pickup_size * 0.5f;   /* lying ON the ground line */
     for (int i = 0; i < PICKUP_MAX; i++) {
         Pickup *c = &p->items[i];
         if (!c->alive) continue;
@@ -87,15 +88,15 @@ int pickups_update(Pickups *p, float dt, float ground_y)
             /* Falling, with a gentle sideways sway so it catches the eye.
              * The sway is a VELOCITY (cosine), so the capsule drifts no
              * more than about 14 units either side of where it dropped. */
-            c->pos.y += PICKUP_FALL_SPEED * dt;
-            c->pos.x += SDL_cosf(c->age * 3.0f) * 42.0f * dt;
+            c->pos.y += tune.pickup_fall_speed * dt;
+            c->pos.x += SDL_cosf(c->age * tune.pickup_sway_rate) * 42.0f * dt;
             if (c->pos.y > rest_y) c->pos.y = rest_y;
         } else if (c->type == PICKUP_MEDAL) {
             c->alive = false;      /* a medal on the ground is a missed medal */
             medals_missed++;
         } else {
             c->ground += dt;
-            if (c->ground >= PICKUP_GROUND_TIME) {
+            if (c->ground >= tune.pickup_ground_time) {
                 c->alive = false;
             }
         }
@@ -286,7 +287,7 @@ void pickups_draw(const Pickups *p, Renderer *r, const Art *art, float alpha)
 
         /* In its last second on the ground it blinks, faster and faster
          * ("about to go"): hidden on alternate 1/12ths of a second. */
-        float left = PICKUP_GROUND_TIME - c->ground;
+        float left = tune.pickup_ground_time - c->ground;
         float rate = r->style.reduce_flashing ? 4.0f : 12.0f;   /* slower with reduce flashing */
         if (c->ground > 0.0f && left < 1.0f && ((int)(left * rate) % 2) == 1) {
             continue;

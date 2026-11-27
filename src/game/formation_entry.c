@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/formation_entry.c: fly-in entrances and bonus flights
-
+ *
  * Every formation wave flies in along curves (M11) before the march
  * starts, and bonus stages are flights of enemies on fixed curves that
  * cross the screen and leave. Both are cubic Bezier paths flown at a set
@@ -9,22 +9,13 @@
 
 #include "game/formation.h"
 #include "game/formation_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Fly-in entrances (M11). */
-#define ENTRY_SPEED       1100.0f  /* average speed along the curve, units per second (normal enemy speed) */
-#define ENTRY_TIME_MIN    0.9f     /* ...but no curve is quicker than this... */
-#define ENTRY_TIME_MAX    2.8f     /* ...or slower than this, in seconds */
-#define ENTRY_GROUP_GAP   0.25f    /* between one group (a row, or a pair of rows) setting off and the next */
-#define ENTRY_STEP        0.06f    /* between neighbours in the same group: they fly in a line */
-#define ENTRY_LOWEST      680.0f   /* the lowest any control point (so any curve) goes */
-#define ENTRY_WAIT_Y      (-600.0f) /* where an enemy waits for its turn: high above the screen, out of reach */
 /* ---------------------------------------------------------------------------
  * Bonus stage flights (M11 stage 5)
  * --------------------------------------------------------------------------- */
 
-#define BONUS_START      2.2f    /* seconds before the first flight (the "BONUS STAGE" banner) */
-#define BONUS_GROUP_GAP  2.1f    /* between one flight setting off and the next */
-#define BONUS_STEP       0.13f   /* between neighbours in a flight */
 #define BONUS_PATHS      5
 /* The five flight paths, as Bezier control points (start, two pulls, end),
  * for a flight coming from the left. Every point stays above y 680, like
@@ -94,7 +85,7 @@ void formation_bonus(Formation *f, int number, Rng *rng)
         int tmp = order[i]; order[i] = order[j]; order[j] = tmp;
     }
     /* Later bonus stages fly faster: 3.6 s a curve, 0.2 s less each time, down to 2.4. */
-    float time = clampf(3.6f - 0.2f * (float)(number - 1), 2.4f, 3.6f);
+    float time = clampf(tune.bonus_flight_time - tune.bonus_flight_speedup * (float)(number - 1), tune.bonus_flight_time_min, tune.bonus_flight_time);
     enum { LOOKS = sizeof BONUS_LOOKS / sizeof BONUS_LOOKS[0] };
     int first_look = rng_range(rng, 0, LOOKS);
 
@@ -114,13 +105,13 @@ void formation_bonus(Formation *f, int number, Rng *rng)
                 .type  = look,
                 .state = ENEMY_FLYBY,
                 .alive = true,
-                .hp    = 1,
+                .hp    = tune.bonus_flyer_hp,
                 .group = g,
                 .enter_from = pts[0], .enter_c1 = pts[1], .enter_c2 = pts[2], .enter_to = pts[3],
                 .enter_time = time,
-                .enter_delay = BONUS_START + (float)g * BONUS_GROUP_GAP + (float)m * BONUS_STEP,
+                .enter_delay = tune.bonus_start + (float)g * tune.bonus_group_gap + (float)m * tune.bonus_step,
             };
-            e->pos = e->prev_pos = vec2(pts[0].x, ENTRY_WAIT_Y);   /* parked out of reach until its turn */
+            e->pos = e->prev_pos = vec2(pts[0].x, tune.entry_wait_y);   /* parked out of reach until its turn */
             f->alive_count++;
         }
     }
@@ -222,32 +213,32 @@ static float entry_curve(const Formation *f, Enemy *e, int i, EntryStyle style, 
     case ENTRY_SIDES:
     {
         int pair = row / 2;   /* whole-number division on purpose: rows 0-1 are pair 0, 2-3 pair 1... */
-        delay = (float)pair * ENTRY_GROUP_GAP + (float)entry_rank(f, group, i, from_left) * ENTRY_STEP;
-        e->enter_from = vec2(edge, 260.0f + 40.0f * (float)pair);
-        e->enter_c1   = vec2(cx + side * 0.25f * W, ENTRY_LOWEST);   /* a dip low across the screen... */
-        e->enter_c2   = vec2(slot.x, SDL_min(slot.y + 300.0f, ENTRY_LOWEST));   /* ...then up into the slot */
+        delay = (float)pair * tune.entry_group_gap + (float)entry_rank(f, group, i, from_left) * tune.entry_step;
+        e->enter_from = vec2(edge, tune.entry_sides_start_y + tune.entry_sides_pair_step * (float)pair);
+        e->enter_c1   = vec2(cx + side * tune.entry_sides_dip_x * W, tune.entry_lowest);   /* a dip low across the screen... */
+        e->enter_c2   = vec2(slot.x, SDL_min(slot.y + tune.entry_sides_rise, tune.entry_lowest));   /* ...then up into the slot */
         break;
     }
     case ENTRY_LOOP:
-        delay = (float)row * ENTRY_GROUP_GAP + (float)entry_rank(f, group, i, from_left) * ENTRY_STEP;
-        e->enter_from = vec2(edge, 100.0f);
-        e->enter_c1   = vec2(cx - side * 0.35f * W, ENTRY_LOWEST);   /* swings out to the far side... */
-        e->enter_c2   = vec2(cx + side * 0.40f * W, 640.0f);    /* ...back to its own side, a loop */
+        delay = (float)row * tune.entry_group_gap + (float)entry_rank(f, group, i, from_left) * tune.entry_step;
+        e->enter_from = vec2(edge, tune.entry_loop_start_y);
+        e->enter_c1   = vec2(cx - side * tune.entry_loop_swing * W, tune.entry_lowest);   /* swings out to the far side... */
+        e->enter_c2   = vec2(cx + side * tune.entry_loop_back * W, tune.entry_loop_back_y);    /* ...back to its own side, a loop */
         break;
     case ENTRY_CROSS:
-        delay = (float)row * ENTRY_GROUP_GAP + (float)entry_rank(f, group, i, from_left) * ENTRY_STEP;
-        e->enter_from = vec2(edge, 200.0f + 25.0f * (float)row);
-        e->enter_c1   = vec2(cx, 660.0f);                       /* both streams through the middle */
-        e->enter_c2   = vec2(slot.x, SDL_min(slot.y + 260.0f, ENTRY_LOWEST));
+        delay = (float)row * tune.entry_group_gap + (float)entry_rank(f, group, i, from_left) * tune.entry_step;
+        e->enter_from = vec2(edge, tune.entry_cross_start_y + tune.entry_cross_row_step * (float)row);
+        e->enter_c1   = vec2(cx, tune.entry_cross_mid_y);                       /* both streams through the middle */
+        e->enter_c2   = vec2(slot.x, SDL_min(slot.y + tune.entry_cross_rise, tune.entry_lowest));
         break;
     default: {          /* ENTRY_TOP: bottom rows first, from the middle column outwards */
         int   rows_used = bottom_row - top_row + 1;
-        float from_mid  = SDL_fabsf(slot.x - cx) / (CELL_W * 1.3f);   /* about one per column */
-        float sway      = ((i % 2) == 0 ? 1.0f : -1.0f) * 140.0f;
-        delay = (float)(rows_used - 1 - row) * 0.16f + from_mid * ENTRY_STEP;
-        e->enter_from = vec2(slot.x + sway, -80.0f);
-        e->enter_c1   = vec2(slot.x + sway * 1.5f, slot.y * 0.5f);
-        e->enter_c2   = vec2(slot.x - sway, slot.y - 80.0f);
+        float from_mid  = SDL_fabsf(slot.x - cx) / (tune.formation_cell_w * tune.entry_top_col_spacing);   /* about one per column */
+        float sway      = ((i % 2) == 0 ? 1.0f : -1.0f) * tune.entry_top_sway;
+        delay = (float)(rows_used - 1 - row) * tune.entry_top_row_gap + from_mid * tune.entry_step;
+        e->enter_from = vec2(slot.x + sway, tune.entry_top_start_y);
+        e->enter_c1   = vec2(slot.x + sway * tune.entry_top_sway_pull, slot.y * 0.5f);
+        e->enter_c2   = vec2(slot.x - sway, slot.y - tune.entry_top_drop_in);
         break;
     }
     }
@@ -272,11 +263,11 @@ void formation_begin_entry(Formation *f, EntryStyle style)
         float length = vec2_length(vec2_sub(e->enter_c1, e->enter_from)) +
                        vec2_length(vec2_sub(e->enter_c2, e->enter_c1)) +
                        vec2_length(vec2_sub(slot, e->enter_c2));
-        e->enter_time  = clampf(0.8f * length / ENTRY_SPEED, ENTRY_TIME_MIN, ENTRY_TIME_MAX);
+        e->enter_time  = clampf(tune.entry_length_factor * length / tune.entry_speed, tune.entry_time_min, tune.entry_time_max);
         e->state       = ENEMY_ENTERING;
         e->enter_delay = delay + 0.001f;   /* always a little > 0: it appears at the start on its first tick */
         e->enter_t     = 0.0f;
-        e->pos = e->prev_pos = vec2(e->enter_from.x, ENTRY_WAIT_Y);
+        e->pos = e->prev_pos = vec2(e->enter_from.x, tune.entry_wait_y);
         e->vel = vec2(0.0f, 0.0f);
         f->entering++;
     }

@@ -12,18 +12,13 @@
 #include "game/art.h"
 #include "game/weapon.h"
 #include "game/ship.h"
-#define PLAYER_SPEED          900.0f   /* units per second                     */   /* M14: in the header so other modules use it, not a copy */
 
 /* Collision box of the ship, a little smaller than it looks. Generous
  * hitboxes on the player's side make a game feel fair. */
-#define PLAYER_HIT_W (64.0f * WORLD_SCALE)
-#define PLAYER_HIT_H (40.0f * WORLD_SCALE)
 
 /* Where shots leave the ship, relative to its centre. */
-#define PLAYER_MUZZLE_Y (-40.0f * WORLD_SCALE)
 
 enum { PLAYER_DRONES = 2 };   /* drones out at once (one each side) */
-#define DRONE_TIME 15.0f      /* seconds the drones stay out */
 
 /* What the run's upgrades (game/upgrade.h) change about the ship. The World
  * fills this in after every player_init (powerups_apply_upgrades), since
