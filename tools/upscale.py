@@ -18,12 +18,15 @@ Input and output are 16-bit (the generator's 16-bit output read with
 ImageMagick, as in process_background.py), so faint glows don't band.
 """
 import argparse
+import os
 import subprocess
 import numpy as np
 import torch
 import spandrel
 
-DEFAULT_MODEL = "~/ai/ComfyUI/models/upscale_models/RealESRGAN_x4.pth"
+# Where ComfyUI is installed: the COMFYUI_DIR environment variable, or ~/ai/ComfyUI.
+COMFYUI_DIR = os.environ.get("COMFYUI_DIR", os.path.expanduser("~/ai/ComfyUI"))
+DEFAULT_MODEL = os.path.join(COMFYUI_DIR, "models/upscale_models/RealESRGAN_x4.pth")
 
 
 def load(path):

@@ -19,6 +19,7 @@
 #include "game/world.h"
 #include "game/demo_bot.h"
 #include "core/bench.h"
+#include "core/capture.h"
 #include "game/art.h"
 #include "systems/save.h"
 #include "states/state.h"
@@ -81,6 +82,7 @@ typedef struct App {
     StateStack     states;
     Screens        screens;
     Bench          bench;                  /* M10 stage 6: NEON_BENCH=1 benchmark mode */
+    Capture        capture;                /* NEON_CAPTURE=<scene>: record frames for the README */
     bool           show_stats;             /* M10: the achievements screen shows the STATS page */
     float          ui_time;   /* seconds since start, for menu animations */
     Uint64         ui_ticks;  /* ticks since start, for the menu backdrop  */

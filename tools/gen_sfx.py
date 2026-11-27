@@ -30,6 +30,8 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 COMFY = "http://127.0.0.1:8188"
+# Where ComfyUI is installed: the COMFYUI_DIR environment variable, or ~/ai/ComfyUI.
+COMFYUI_DIR = os.environ.get("COMFYUI_DIR", os.path.expanduser("~/ai/ComfyUI"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_SEED = 4000
 RMS_TARGET = 0.126   # -18 dBFS
@@ -101,7 +103,7 @@ def generate(prefix, prompt, seconds, seed):
                 raise RuntimeError(json.dumps(entry["status"])[:2000])
             for out in entry.get("outputs", {}).values():
                 for a in out.get("audio", []):
-                    return f"~/ai/ComfyUI/output/{a['subfolder']}/{a['filename']}"
+                    return f"{COMFYUI_DIR}/output/{a['subfolder']}/{a['filename']}"
     raise RuntimeError("timed out")
 
 
@@ -141,7 +143,7 @@ def main() -> int:
         for vi, v in enumerate(args.variants):
             seed = BASE_SEED + si * 10 + "abcdefgh".index(v)
             t0 = time.time()
-            raw = f"~/ai/ComfyUI/output/audio/neon_sfx_{name}_{v}_00001.flac"
+            raw = f"{COMFYUI_DIR}/output/audio/neon_sfx_{name}_{v}_00001.flac"
             if args.regen or not os.path.exists(raw):
                 raw = generate(f"neon_sfx_{name}_{v}", prompt, gen_s, seed)
             dst = os.path.join(ROOT, "assets", "sfx", v, name + ".wav")

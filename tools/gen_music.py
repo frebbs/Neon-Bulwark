@@ -13,11 +13,14 @@ assets/SOURCES.md.
 """
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.request
 
 COMFY = "http://127.0.0.1:8188"
+# Where ComfyUI is installed: the COMFYUI_DIR environment variable, or ~/ai/ComfyUI.
+COMFYUI_DIR = os.environ.get("COMFYUI_DIR", os.path.expanduser("~/ai/ComfyUI"))
 
 DEFAULT_TAGS = (
     "retro video game music with a modern twist: chiptune 8-bit square wave lead melody "
@@ -87,7 +90,7 @@ def main() -> int:
                 return 1
             for out in entry.get("outputs", {}).values():
                 for a in out.get("audio", []):
-                    print(f"~/ai/ComfyUI/output/{a['subfolder']}/{a['filename']}"
+                    print(f"{COMFYUI_DIR}/output/{a['subfolder']}/{a['filename']}"
                           f"  ({time.time() - t0:.0f}s, seed {args.seed}, {args.bpm} bpm, "
                           f"{seconds}s, {args.key})")
             return 0

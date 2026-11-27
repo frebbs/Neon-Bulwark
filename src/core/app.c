@@ -104,6 +104,9 @@ static bool open_window_and_gpu(App *app, const char *title)
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, GAME_HEIGHT / 2);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+    /* A frame capture runs unattended: its window must not take the keyboard
+     * from whatever else is being typed into (and their keys would end it). */
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, !capture_requested());
     if (app->display != 0) {
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
         SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_CENTERED_DISPLAY(app->display));
@@ -279,6 +282,8 @@ bool app_init(App *app, const char *title)
     state_reset(app, STATE_TITLE);   /* the game opens on the title screen */
     if (bench_requested()) {
         bench_start(app);   /* NEON_BENCH=1: measure, report, quit (core/bench.c) */
+    } else if (capture_requested()) {
+        capture_start(app); /* NEON_CAPTURE=<scene>: record, quit (core/capture.c) */
     }
     return true;
 }
@@ -303,6 +308,10 @@ void app_run(App *app)
          * a feedback loop known as the "spiral of death". Cap it. */
         if (frame_seconds > 0.25) {
             frame_seconds = 0.25;
+        }
+        /* Frame capture: game time moves on a fixed step per frame. */
+        if (app->capture.active) {
+            frame_seconds = 1.0 / (double)CAPTURE_FPS;
         }
         /* Game speed (accessibility, M10): during play, real time is fed in
          * slower (85% or 70%), so fewer ticks run per second. Every tick is
@@ -341,6 +350,7 @@ void app_run(App *app)
             };
             bench_frame(app, &f);
         }
+        capture_frame(app);   /* does nothing unless capturing */
         last_frame_ns = now_ns;
     }
 }
@@ -352,13 +362,14 @@ void app_shutdown(App *app)
      * tell you about it when the program exits. */
     /* Keep settings and any new hi-score. (A failed init has no save path
      * yet, so nothing is written then.) */
-    /* A benchmark run saves nothing: it switches fullscreen and NATIVE on
-     * for itself, and those must not become the player's settings (game
-     * review §4). */
-    if ((app->running || app->states.count > 0) && !bench_requested()) {
+    /* A benchmark or capture run saves nothing: they switch settings
+     * (fullscreen, NATIVE, graphics) for themselves, and those must not
+     * become the player's settings (game review §4). */
+    if ((app->running || app->states.count > 0) && !bench_requested() && !capture_requested()) {
         app_record_progress(app);
         app_save(app);
     }
+    capture_shutdown(&app->capture);
     input_shutdown(&app->input);
     audio_shutdown(&app->audio);   /* stops the audio thread before SDL_Quit */
 
@@ -406,7 +417,9 @@ static void app_handle_events(App *app)
         if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST && state_top(&app->states) == STATE_PLAY) {
             state_push(app, STATE_PAUSE);
         }
-        input_handle_event(&app->input, &event);
+        if (!app->capture.active) {   /* a capture plays by itself: no input */
+            input_handle_event(&app->input, &event);
+        }
     }
 }
 

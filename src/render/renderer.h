@@ -123,6 +123,15 @@ typedef struct Renderer {
      * false = draw at the window's full resolution (sharpest, up to 4K). */
     bool                  cap_1080;
     Uint32                scene_width;   /* M12: pixels across the last frame's scene (> 1920: 4K art pays off) */
+
+    /* Frame capture (core/capture.c, NEON_CAPTURE): a second copy of every
+     * finished frame, at exactly 1920x1080 whatever the window size, read
+     * back from the GPU. All NULL unless renderer_capture_enable was called.
+     * OWNED: released by renderer_shutdown. */
+    SDL_GPUTextureFormat   output_format;     /* the window's pixel format (the capture texture's too) */
+    SDL_GPUTexture        *capture_texture;   /* the composite pass draws the frame here too */
+    SDL_GPUTransferBuffer *capture_buffer;    /* DOWNLOAD buffer the GPU copies that texture into */
+    SDL_GPUFence          *capture_fence;     /* the last frame's "download finished" signal */
 } Renderer;
 
 bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window);
@@ -132,6 +141,20 @@ void renderer_shutdown(Renderer *r);
  * don't call end_frame. */
 bool renderer_begin_frame(Renderer *r);
 void renderer_end_frame(Renderer *r);
+
+/* Frame capture (core/capture.c). After renderer_capture_enable, every
+ * end_frame also draws the frame into a 1920x1080 texture (the scene is drawn
+ * at 1920x1080 then, whatever the window) and asks the GPU to copy it back.
+ * renderer_capture_map waits for that copy and returns the pixels: 1920 *
+ * 1080 * 4 bytes in the window's format (see renderer_capture_format), or
+ * NULL if there is no frame. The pointer is BORROWED and only valid until
+ * renderer_capture_unmap, which must follow every non-NULL map. */
+bool        renderer_capture_enable(Renderer *r);
+const void *renderer_capture_map(Renderer *r);
+void        renderer_capture_unmap(Renderer *r);
+/* The byte order of the captured pixels as ffmpeg names it ("bgra" or
+ * "rgba"), or NULL if the window's format has no 8-bit-per-channel layout. */
+const char *renderer_capture_format(const Renderer *r);
 
 /* Shifts everything drawn AFTER this call by 'offset' logical units, until
  * changed again or the frame ends. Used for screen shake: the game world is

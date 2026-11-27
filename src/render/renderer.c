@@ -175,7 +175,8 @@ bool renderer_init(Renderer *r, SDL_GPUDevice *gpu, SDL_Window *window)
 
     /* 0. Post-processing first: it decides the anti-aliasing sample count,
      *    which the shape pipeline below must match. */
-    if (!postfx_init(&r->postfx, gpu, SDL_GetGPUSwapchainTextureFormat(gpu, window))) {
+    r->output_format = SDL_GetGPUSwapchainTextureFormat(gpu, window);
+    if (!postfx_init(&r->postfx, gpu, r->output_format)) {
         return false;
     }
     /* renderer_shutdown is safe on a half-made renderer (it checks each
@@ -194,6 +195,12 @@ void renderer_shutdown(Renderer *r)
     if (r->gpu == NULL) {
         return;
     }
+    if (r->capture_fence)   SDL_ReleaseGPUFence(r->gpu, r->capture_fence);
+    if (r->capture_buffer)  SDL_ReleaseGPUTransferBuffer(r->gpu, r->capture_buffer);
+    if (r->capture_texture) SDL_ReleaseGPUTexture(r->gpu, r->capture_texture);
+    r->capture_fence   = NULL;
+    r->capture_buffer  = NULL;
+    r->capture_texture = NULL;
     texture_release(&r->white, r->gpu);
     if (r->sampler)         SDL_ReleaseGPUSampler(r->gpu, r->sampler);
     r->sampler = NULL;
@@ -333,6 +340,8 @@ static SDL_GPUViewport letterbox(Uint32 sw, Uint32 sh)
     return viewport;
 }
 
+static void record_capture(Renderer *r);   /* below, with the other capture code */
+
 void renderer_end_frame(Renderer *r)
 {
     /* We're done writing vertices. Unmap, and forget the pointer: it's no
@@ -359,8 +368,9 @@ void renderer_end_frame(Renderer *r)
         /* RENDER 1080P: never draw the scene bigger than the game's own
          * 1920x1080; the composite pass samples it with linear filtering, so
          * it's scaled up smoothly to the window. Bloom and MSAA then work on
-         * a quarter of the pixels a 4K screen has. */
-        if (r->cap_1080 && scene_w > (Uint32)GAME_WIDTH) {
+         * a quarter of the pixels a 4K screen has. Frame capture always draws
+         * at 1920x1080 too, so its copy is the same at any window size. */
+        if ((r->cap_1080 && scene_w > (Uint32)GAME_WIDTH) || r->capture_texture != NULL) {
             scene_w = (Uint32)GAME_WIDTH;
             scene_h = (Uint32)GAME_HEIGHT;
         }
@@ -369,11 +379,103 @@ void renderer_end_frame(Renderer *r)
             draw_scene(r);
             /* Passes 2+: bloom, tone mapping, and out to the window. */
             postfx_apply(&r->postfx, r->cmd, swapchain, &viewport);
+            if (r->capture_texture != NULL) {
+                record_capture(r);
+                return;   /* record_capture submitted the command buffer */
+            }
         }
     }
 
     SDL_SubmitGPUCommandBuffer(r->cmd);
     r->cmd = NULL;
+}
+
+/* ---------------------------------------------------------------------------
+ * Frame capture
+ * --------------------------------------------------------------------------- */
+
+bool renderer_capture_enable(Renderer *r)
+{
+    if (renderer_capture_format(r) == NULL) {
+        SDL_Log("Capture: the window's pixel format (%d) isn't 8 bits per channel", (int)r->output_format);
+        return false;
+    }
+    SDL_GPUTextureCreateInfo tex_info = {
+        .type                 = SDL_GPU_TEXTURETYPE_2D,
+        .format               = r->output_format,   /* the composite pipeline writes this format */
+        .usage                = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+        .width                = (Uint32)GAME_WIDTH,
+        .height               = (Uint32)GAME_HEIGHT,
+        .layer_count_or_depth = 1,
+        .num_levels           = 1,
+    };
+    r->capture_texture = SDL_CreateGPUTexture(r->gpu, &tex_info);
+    /* 4 bytes per pixel. The (Uint32) casts happen BEFORE multiplying, so the
+     * product is computed in 32 bits (about 8 MB, far below the limit). */
+    SDL_GPUTransferBufferCreateInfo buf_info = {
+        .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
+        .size  = (Uint32)GAME_WIDTH * (Uint32)GAME_HEIGHT * 4u,
+    };
+    r->capture_buffer = SDL_CreateGPUTransferBuffer(r->gpu, &buf_info);
+    if (r->capture_texture == NULL || r->capture_buffer == NULL) {
+        SDL_Log("Capture: creating the texture / buffer failed: %s", SDL_GetError());
+        return false;   /* renderer_shutdown releases whichever one was made */
+    }
+    return true;
+}
+
+/* The end of a captured frame: composite once more into the 1920x1080
+ * texture, copy that into the download buffer, and submit with a FENCE: a
+ * GPU-side flag that renderer_capture_map waits on before reading. */
+static void record_capture(Renderer *r)
+{
+    SDL_GPUViewport full = { 0.0f, 0.0f, (float)GAME_WIDTH, (float)GAME_HEIGHT, 0.0f, 1.0f };
+    postfx_composite(&r->postfx, r->cmd, r->capture_texture, &full);
+
+    SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(r->cmd);
+    SDL_GPUTextureRegion from = {
+        .texture = r->capture_texture, .w = (Uint32)GAME_WIDTH, .h = (Uint32)GAME_HEIGHT, .d = 1,
+    };
+    SDL_GPUTextureTransferInfo to = { .transfer_buffer = r->capture_buffer, .offset = 0 };
+    SDL_DownloadFromGPUTexture(copy, &from, &to);
+    SDL_EndGPUCopyPass(copy);
+
+    if (r->capture_fence != NULL) {   /* a frame nobody read: forget its fence */
+        SDL_ReleaseGPUFence(r->gpu, r->capture_fence);
+    }
+    r->capture_fence = SDL_SubmitGPUCommandBufferAndAcquireFence(r->cmd);
+    r->cmd = NULL;
+}
+
+const void *renderer_capture_map(Renderer *r)
+{
+    if (r->capture_fence == NULL) {
+        return NULL;   /* no captured frame (e.g. the window is minimised) */
+    }
+    /* Block until the GPU has finished the copy. The fence is then spent. */
+    SDL_WaitForGPUFences(r->gpu, true, &r->capture_fence, 1);
+    SDL_ReleaseGPUFence(r->gpu, r->capture_fence);
+    r->capture_fence = NULL;
+    return SDL_MapGPUTransferBuffer(r->gpu, r->capture_buffer, false);
+}
+
+void renderer_capture_unmap(Renderer *r)
+{
+    SDL_UnmapGPUTransferBuffer(r->gpu, r->capture_buffer);
+}
+
+const char *renderer_capture_format(const Renderer *r)
+{
+    switch (r->output_format) {
+    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
+        return "bgra";
+    case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM:
+    case SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB:
+        return "rgba";
+    default:
+        return NULL;
+    }
 }
 
 /* ---------------------------------------------------------------------------

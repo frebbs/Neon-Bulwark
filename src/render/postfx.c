@@ -347,10 +347,17 @@ void postfx_apply(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
         }
     }
 
-    /* 3. Composite into the window. CLEAR paints the letterbox bars black;
-     *    the viewport limits drawing to the game area. With bloom off we
-     *    still need a second texture bound, so pass the scene twice and add
-     *    zero of it. */
+    /* 3. Composite into the window. */
+    postfx_composite(fx, cmd, output, viewport);
+}
+
+void postfx_composite(PostFx *fx, SDL_GPUCommandBuffer *cmd, SDL_GPUTexture *output,
+                      const SDL_GPUViewport *viewport)
+{
+    /* CLEAR paints the letterbox bars black; the viewport limits drawing to
+     * the game area. With bloom off we still need a second texture bound, so
+     * pass the scene twice and add zero of it. */
+    bool bloom = fx->bloom_enabled && fx->bloom_levels > 0;
     CompositeParams p = {
         .bloom_strength = bloom ? fx->bloom_strength : 0.0f,
         .exposure       = fx->exposure,
