@@ -13,6 +13,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 #define FLASH_TIME 0.12f
 
@@ -273,7 +274,7 @@ static void shift_to(Barriers *b, float shift)
 /* Where the swing is 't' seconds after the walls were built. */
 static float swing_at(const Barriers *b, float t)
 {
-    return b->shift_amp * SDL_sinf(t * (2.0f * SDL_PI_F / BARRIER_SHIFT_PERIOD));
+    return b->shift_amp * SDL_sinf(t * (2.0f * SDL_PI_F / tune.barrier_shift_period));
 }
 
 void barriers_reset(Barriers *b, float y, int hp, WallTier tier)
@@ -321,8 +322,8 @@ void barriers_build(Barriers *b, float y, int hp, WallTier tier, WallLayout layo
         const int last = b->wall_count - 1;
         float left  = b->origin_x[0] - BARRIER_SEG_W * 0.5f;
         float right = b->origin_x[last] + (float)(b->cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f;
-        float room  = SDL_min(left, (float)GAME_WIDTH - right) - BARRIER_SHIFT_MARGIN;
-        b->shift_amp = clampf(room, 0.0f, BARRIER_SHIFT_AMP);
+        float room  = SDL_min(left, (float)GAME_WIDTH - right) - tune.barrier_shift_margin;
+        b->shift_amp = clampf(room, 0.0f, tune.barrier_shift_amp);
     }
 }
 

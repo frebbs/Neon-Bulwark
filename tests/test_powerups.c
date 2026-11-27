@@ -13,6 +13,7 @@
 #include "game/world_internal.h"   /* white-box: the combo test calls powerups_register_kill directly */
 #include "audio/sound_events.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* ---------------------------------------------------------------------------
  * Weapons
@@ -28,10 +29,10 @@ static void test_weapon_levels(void)
     CHECK(p.weapon == WEAPON_BASIC && p.weapon_time == 0.0f);
 
     player_give_weapon(&p, WEAPON_RAPID);
-    CHECK(p.weapon == WEAPON_RAPID && p.weapon_level == 1 && p.weapon_time == WEAPON_TIME);
+    CHECK(p.weapon == WEAPON_RAPID && p.weapon_level == 1 && p.weapon_time == tune.weapon_time);
     p.weapon_time = 2.0f;
     player_give_weapon(&p, WEAPON_RAPID);           /* the same again: level up, timer refilled */
-    CHECK(p.weapon_level == 2 && p.weapon_time == WEAPON_TIME);
+    CHECK(p.weapon_level == 2 && p.weapon_time == tune.weapon_time);
     player_give_weapon(&p, WEAPON_RAPID);
     player_give_weapon(&p, WEAPON_RAPID);           /* already at the top */
     CHECK(p.weapon_level == WEAPON_MAX_LEVEL);
@@ -82,7 +83,7 @@ static void test_spread_fan(void)
     bullet_pool_clear(&pool);
     CHECK(weapon_fire(WEAPON_LASER, 1, &pool, vec2(500.0f, 900.0f), 0) == 1);
     CHECK(pool.items[0].kind == BULLET_LASER && pool.items[0].pierce == weapon_level(WEAPON_LASER, 1)->pierce);
-    CHECK(bullet_hit_size(&pool.items[0]).y == LASER_HIT_H);
+    CHECK(bullet_hit_size(&pool.items[0]).y == tune.laser_hit_h);
     /* Enemy-style spawns keep the defaults. */
     Bullet *plain = bullet_spawn(&pool, vec2(0.0f, 0.0f), vec2(0.0f, 100.0f));
     CHECK(plain != NULL && plain->kind == BULLET_SHOT && plain->pierce == 0 && plain->last_hit == -1 && plain->counts_miss);
@@ -140,7 +141,7 @@ static int misses_for_one_volley(WeaponType weapon, int level)
     w.barriers = (Barriers){0};   /* no walls in the way either */
     w.player.weapon = weapon;
     w.player.weapon_level = level;
-    w.player.weapon_time = WEAPON_TIME;
+    w.player.weapon_time = tune.weapon_time;
     tick_held(&w, &in, true);
     int volley = bullet_pool_count(&w.player_bullets);
     for (int t = 0; t < GAME_TICK_RATE; t++) {
@@ -171,7 +172,7 @@ static void test_weapon_timer(void)
     CHECK(w.phase == PHASE_WAVE_INTRO);
     player_give_weapon(&w.player, WEAPON_SPREAD);
     skip_intro_held(&w, &in);
-    CHECK(w.player.weapon_time == WEAPON_TIME);   /* the intro didn't use any of it */
+    CHECK(w.player.weapon_time == tune.weapon_time);   /* the intro didn't use any of it */
 
     int expired = 0, ticks = 0;
     while (w.player.weapon == WEAPON_SPREAD && ticks < 20 * GAME_TICK_RATE) {
@@ -182,7 +183,7 @@ static void test_weapon_timer(void)
     CHECK(w.player.weapon == WEAPON_BASIC && w.player.weapon_level == 1);
     CHECK(expired == 1);
     /* 12 s at 60 ticks a second, give or take a tick of rounding. */
-    CHECK(SDL_abs(ticks - (int)(WEAPON_TIME * (float)GAME_TICK_RATE)) <= 1);
+    CHECK(SDL_abs(ticks - (int)(tune.weapon_time * (float)GAME_TICK_RATE)) <= 1);
 }
 
 /* Finds the grid column with the most living enemies; returns its count and
@@ -278,11 +279,11 @@ static void test_capsules(void)
     const float ground = 1000.0f;
     int t = 0;
     while (c->ground == 0.0f && t < 20 * GAME_TICK_RATE) { pickups_update(&pool, GAME_TICK_DT, ground); t++; }
-    CHECK(c->alive && c->pos.y == ground - PICKUP_SIZE * 0.5f);
+    CHECK(c->alive && c->pos.y == ground - tune.pickup_size * 0.5f);
     CHECK(SDL_fabsf(c->pos.x - 300.0f) < 20.0f);   /* swayed, but stayed close */
     float fall_time = (float)t * GAME_TICK_DT;
-    CHECK(SDL_fabsf(fall_time - (ground - PICKUP_SIZE * 0.5f - 200.0f) / PICKUP_FALL_SPEED) < 0.05f);
-    for (int k = 0; k < (int)(PICKUP_GROUND_TIME * (float)GAME_TICK_RATE) + 2; k++) pickups_update(&pool, GAME_TICK_DT, ground);
+    CHECK(SDL_fabsf(fall_time - (ground - tune.pickup_size * 0.5f - 200.0f) / tune.pickup_fall_speed) < 0.05f);
+    for (int k = 0; k < (int)(tune.pickup_ground_time * (float)GAME_TICK_RATE) + 2; k++) pickups_update(&pool, GAME_TICK_DT, ground);
     CHECK(!c->alive && pickups_count(&pool) == 0);
 
     /* Every type has a name and a letter; weapons give a weapon, specials don't. */
@@ -619,7 +620,7 @@ static void test_drones(void)
     w.barriers = (Barriers){0};
     storage_add(&w.storage, PICKUP_DRONES);
     press_action(&w, &in, ACTION_USE);
-    CHECK(w.player.drone_time > DRONE_TIME - 0.1f);
+    CHECK(w.player.drone_time > tune.drone_time - 0.1f);
     for (int t = 0; t < GAME_TICK_RATE; t++) tick_held(&w, &in, false);
     int drone_shots = bullet_pool_count_kind(&w.player_bullets, BULLET_DRONE);
     CHECK(drone_shots >= 2);   /* they fire on their own */
@@ -695,7 +696,7 @@ static void test_slowmo_and_repair(void)
     for (int t = 0; t < 30; t++) { tick_held(&a, &ia, false); tick_held(&b, &ib, false); }
     float slow = SDL_fabsf(a.formation.origin.x - ax), fast = SDL_fabsf(b.formation.origin.x - bx);
     CHECK(fast > 0.0f && SDL_fabsf(slow / fast - 0.4f) < 0.05f);
-    CHECK(SDL_fabsf((sa->pos.y - 300.0f) / (sb->pos.y - 300.0f) - 0.4f) < 0.02f);
+    CHECK(SDL_fabsf((sa->pos.y - 300.0f) / (sb->pos.y - 300.0f) - tune.slowmo_factor) < 0.02f);
     int expired = 0;
     for (int t = 0; t < 8 * GAME_TICK_RATE; t++) {
         tick_held(&a, &ia, false);

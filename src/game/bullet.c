@@ -6,6 +6,7 @@
 
 #include <string.h>
 #include "core/config.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 void bullet_pool_clear(BulletPool *pool)
 {
@@ -39,7 +40,7 @@ Bullet *bullet_spawn(BulletPool *pool, Vec2 pos, Vec2 vel)
 
 Vec2 bullet_hit_size(const Bullet *b)
 {
-    return b->kind == BULLET_LASER ? vec2(LASER_HIT_W, LASER_HIT_H) : vec2(BULLET_HIT_W, BULLET_HIT_H);
+    return b->kind == BULLET_LASER ? vec2(tune.laser_hit_w, tune.laser_hit_h) : vec2(tune.bullet_hit_w, tune.bullet_hit_h);
 }
 
 int bullet_pool_count_kind(const BulletPool *pool, BulletKind kind)
@@ -131,8 +132,8 @@ void bullet_pool_draw(const BulletPool *pool, Renderer *r, float alpha, Color co
              * Twice as bright as a shot (HDR), so the bloom flares it. */
             const Color outer = { 2.6f, 0.5f, 2.2f, 1.0f };
             const Color core  = { 2.5f, 2.2f, 2.6f, 1.0f };
-            renderer_rect(r, p, 8.0f, LASER_HIT_H / WORLD_SCALE, outer);
-            renderer_rect(r, p, 3.0f, LASER_HIT_H / WORLD_SCALE - 8.0f, core);
+            renderer_rect(r, p, 8.0f, tune.laser_hit_h / WORLD_SCALE, outer);
+            renderer_rect(r, p, 3.0f, tune.laser_hit_h / WORLD_SCALE - 8.0f, core);
         } else if (b->kind == BULLET_DRONE) {
             renderer_rect(r, p, 3.0f, 18.0f, color_scale(color, 0.8f));   /* thinner, a little dimmer */
         } else if (b->vel.x == 0.0f) {

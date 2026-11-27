@@ -42,10 +42,6 @@ typedef struct Bullet {
 enum { BULLET_POOL_SIZE = 128 };   /* 128: room for the bosses' spirals and rings */
 
 /* Collision size of a bullet (a thin vertical box). */
-#define BULLET_HIT_W  (6.0f * WORLD_SCALE)
-#define BULLET_HIT_H (26.0f * WORLD_SCALE)
-#define LASER_HIT_W   (8.0f * WORLD_SCALE)   /* the laser bolt is longer */
-#define LASER_HIT_H  (64.0f * WORLD_SCALE)
 
 /* The collision box of 'b' (depends on its kind). */
 Vec2 bullet_hit_size(const Bullet *b);

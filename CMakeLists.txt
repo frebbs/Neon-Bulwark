@@ -39,6 +39,24 @@ find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 # and the tests link against it, so the tests exercise exactly the same code.
 # New .c files must be added to this list. Listing them explicitly (rather than
 # using a wildcard) is the recommended CMake practice.
+# --- Tuning (M15) -------------------------------------------------------------
+# data/tuning.cfg holds every gameplay number; tools/bake_tuning.py checks it
+# against src/game/tuning_list.h and writes it as C into the build folder, so
+# every build (Release too) plays the file's values. A typo stops the build.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(NEON_TUNING_VALUES ${CMAKE_CURRENT_BINARY_DIR}/generated/tuning_values.h)
+add_custom_command(
+        OUTPUT  ${NEON_TUNING_VALUES}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bake_tuning.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/game/tuning_list.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/tuning.cfg
+                ${NEON_TUNING_VALUES}
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tools/bake_tuning.py
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/game/tuning_list.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/data/tuning.cfg
+        COMMENT "Baking data/tuning.cfg"
+        VERBATIM)
+
 add_library(neon_core STATIC
         src/core/app.c
         src/core/rng.c
@@ -50,6 +68,8 @@ add_library(neon_core STATIC
         src/render/postfx.c
         src/render/neon.c
         src/render/font.c
+        src/game/tuning.c
+        ${NEON_TUNING_VALUES}
         src/game/world.c
         src/game/world_enemies.c
         src/game/world_hazards.c
@@ -110,9 +130,14 @@ add_library(neon_core STATIC
         src/audio/sfx.c
         src/audio/audio.c
         src/audio/music.c
+        src/audio/stb_vorbis_impl.c
         src/audio/wav.c
         src/audio/sound_events.c
 )
+target_include_directories(neon_core PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# Debug builds re-read the SOURCE tree's tuning file (F7), so an edit in
+# CLion can be tried at once, before a rebuild bakes it in.
+target_compile_definitions(neon_core PRIVATE $<$<CONFIG:Debug>:NEON_TUNING_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/tuning.cfg">)
 # PUBLIC: anything linking neon_core also gets these include paths and SDL3.
 # This lets us write #include "core/app.h" from anywhere under src/.
 target_include_directories(neon_core PUBLIC src)
@@ -171,10 +196,12 @@ add_dependencies(neon_replay neon_assets)
 
 # M14: no file or function may grow past the limits in CLAUDE.md
 # (tools/check_sizes.py prints any that do and fails).
-find_package(Python3 COMPONENTS Interpreter)
-if(Python3_FOUND)
-    add_test(NAME sizes COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sizes.py)
-endif()
+# M15: the bake refuses a broken tuning file (unknown name, missing values).
+add_test(NAME tuning_bake_rejects COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/bake_tuning.py
+         ${CMAKE_CURRENT_SOURCE_DIR}/src/game/tuning_list.h ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/tuning_bad.cfg
+         ${CMAKE_CURRENT_BINARY_DIR}/tuning_bad_out.h)
+set_tests_properties(tuning_bake_rejects PROPERTIES WILL_FAIL TRUE)
+add_test(NAME sizes COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_sizes.py)
 
 # M14: static analysis with the project's .clang-tidy (not part of the
 # normal build: it takes a minute). Run: cmake --build build --target tidy
@@ -185,6 +212,8 @@ if(CLANG_TIDY)
          ${CMAKE_CURRENT_SOURCE_DIR}/src/render/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/audio/*.c
          ${CMAKE_CURRENT_SOURCE_DIR}/src/systems/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/states/*.c
          ${CMAKE_CURRENT_SOURCE_DIR}/src/input/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.c)
+    # The vendored stb_vorbis is compiled in its own file: not ours to analyse.
+    list(FILTER NEON_TIDY_SOURCES EXCLUDE REGEX "stb_vorbis_impl\\.c$")
     add_custom_target(tidy
             # -include strings.h: under analysis SDL maps SDL_strcasecmp to strcasecmp
             COMMAND ${CLANG_TIDY} -p ${CMAKE_BINARY_DIR} --quiet --extra-arg=-includestrings.h ${NEON_TIDY_SOURCES}

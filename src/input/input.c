@@ -42,6 +42,7 @@ static const SDL_Scancode DEFAULT_KEYS[ACTION_COUNT][BINDINGS_PER_ACTION] = {
     [ACTION_DEV_LIVES]  = { SDL_SCANCODE_F9,     SDL_SCANCODE_UNKNOWN },
     [ACTION_DEV_SKIP]   = { SDL_SCANCODE_F10,    SDL_SCANCODE_UNKNOWN },
     [ACTION_DEV_UNLOCK] = { SDL_SCANCODE_F8,     SDL_SCANCODE_UNKNOWN },
+    [ACTION_DEV_TUNING] = { SDL_SCANCODE_F7,     SDL_SCANCODE_UNKNOWN },
 #endif
 };
 
@@ -68,6 +69,7 @@ static const SDL_GamepadButton DEFAULT_PADS[ACTION_COUNT][BINDINGS_PER_ACTION] =
     [ACTION_DEV_LIVES]  = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_DEV_SKIP]   = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
     [ACTION_DEV_UNLOCK] = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
+    [ACTION_DEV_TUNING] = { SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID },
 };
 
 /* Analog sticks rest slightly off-centre. Readings below this fraction of full
@@ -328,6 +330,7 @@ bool input_key_bindable(SDL_Scancode key)
     case SDL_SCANCODE_RETURN:      /* always "confirm" */
     case SDL_SCANCODE_KP_ENTER:
     case SDL_SCANCODE_BACKSPACE:   /* clears a binding on the controls screen */
+    case SDL_SCANCODE_F7:          /* dev: reload tuning (M15) */
     case SDL_SCANCODE_F8:          /* dev cheats */
     case SDL_SCANCODE_F9:
     case SDL_SCANCODE_F10:

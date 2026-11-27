@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/formation_draw.c: drawing the enemies
-
+ *
  * The vector shape of every enemy type, the sprite version with its
  * under-glow and banking, shields, health bars and the Teleporter's
  * ghost ring, and the small icons other screens use. Split out of
@@ -11,6 +11,7 @@
 #include <string.h>
 #include "render/neon.h"
 #include "game/formation_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 #define ELITE_CHARGE       0.5f    /* its core glows for this long before a burst           */
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
@@ -482,7 +483,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
             int   to    = e->tele_to - 1;
             Vec2  ghost = vec2_lerp(formation_slot_xy(f, to, formation_empty_slot_local(f, to), true),
                                     formation_slot_xy(f, to, formation_empty_slot_local(f, to), false), alpha);
-            float close = clampf(e->timer / TELEPORT_WARN, 0.0f, 1.0f);   /* 1 just chosen .. 0 jumping */
+            float close = clampf(e->timer / tune.teleport_warn, 0.0f, 1.0f);   /* 1 just chosen .. 0 jumping */
             float rad   = (18.0f + 26.0f * close) * WORLD_SCALE;
             Color gc    = color_with_alpha(enemy_color(ENEMY_TELEPORTER), 0.3f + 0.5f * (1.0f - close));
             enum { GHOST_N = 10 };
@@ -495,7 +496,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
         }
         if (e->type == ENEMY_ELITE && e->hp < enemy_max_hp(ENEMY_ELITE)) {
             /* Its health bar, just above it, once it's been hurt. */
-            float w  = ENEMY_HIT_W * ELITE_SIZE, y = p.y - ENEMY_HIT_H * ELITE_SIZE * 0.5f - 10.0f;
+            float w  = tune.enemy_hit_w * tune.elite_size, y = p.y - tune.enemy_hit_h * tune.elite_size * 0.5f - 10.0f;
             float hp = (float)e->hp / (float)enemy_max_hp(ENEMY_ELITE);
             renderer_rect(r, vec2(p.x, y), w, 5.0f, (Color){ 0.25f, 0.05f, 0.1f, 0.8f });
             renderer_rect(r, vec2(p.x - w * 0.5f * (1.0f - hp), y), w * hp, 5.0f, color_scale(enemy_color(ENEMY_ELITE), 1.4f));

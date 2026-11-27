@@ -33,7 +33,6 @@ typedef enum WeaponType {
 
 enum { WEAPON_MAX_LEVEL = 3 };
 
-#define WEAPON_TIME 12.0f   /* seconds a weapon power-up lasts (refilled on every pickup) */
 
 /* One weapon at one level. */
 typedef struct WeaponLevel {

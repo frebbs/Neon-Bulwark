@@ -14,6 +14,7 @@
 #include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* M11 living formations: row markers in the wave file, sliding rows that
  * go their own way and bounce, weaving rows, and a wave of only sliding
@@ -158,7 +159,7 @@ static void test_m11_enemies(void)
     const WaveDef *diamond = wave_set_get(&g_classic, 17);
     CHECK(diamond->cells[1][3] == WAVE_EMPTY && diamond->cells[1][4] == ENEMY_GUNNER &&
           diamond->cells[1][9] == ENEMY_GUNNER && diamond->cells[1][10] == WAVE_EMPTY);
-    CHECK(enemy_hit_size(ENEMY_ELITE).x > ENEMY_HIT_W);
+    CHECK(enemy_hit_size(ENEMY_ELITE).x > tune.enemy_hit_w);
     CHECK(enemy_score(ENEMY_KAMIKAZE, ENEMY_DIVING) == 2 * enemy_score(ENEMY_KAMIKAZE, ENEMY_IN_FORMATION));
     CHECK(enemy_score(ENEMY_ESCORT, ENEMY_DIVING) == 2 * enemy_score(ENEMY_ESCORT, ENEMY_IN_FORMATION));
     CHECK(enemy_dives(ENEMY_ESCORT) && enemy_dives(ENEMY_KAMIKAZE) && !enemy_dives(ENEMY_ELITE));
@@ -403,9 +404,9 @@ static void test_living_formations(void)
     bool dipped = false;
     for (int t = 0; t < GAME_TICK_RATE * 3; t++) {
         formation_update(&f, GAME_TICK_DT, false);   /* standing still: only the weave moves */
-        float bottom = formation_enemy_pos(&f, &f.enemies[FORMATION_COLS]).y + ENEMY_HIT_H * 0.5f;
+        float bottom = formation_enemy_pos(&f, &f.enemies[FORMATION_COLS]).y + tune.enemy_hit_h * 0.5f;
         CHECK(formation_lowest_y(&f) >= bottom - 0.01f);
-        if (bottom > f.origin.y + f.enemies[FORMATION_COLS].local.y + ENEMY_HIT_H * 0.5f + 5.0f) dipped = true;
+        if (bottom > f.origin.y + f.enemies[FORMATION_COLS].local.y + tune.enemy_hit_h * 0.5f + 5.0f) dipped = true;
     }
     CHECK(dipped);
 }
@@ -614,6 +615,7 @@ static void test_teleport_on_screen(void)
             if (w.phase != PHASE_PLAYING) break;
         }
     }
+    printf("  teleports: %d jumps, %d ticks off screen\n", jumps, worst_out);
     CHECK(jumps > 10 && worst_out == 0);
 }
 

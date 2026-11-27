@@ -21,3 +21,8 @@ Checks: >
   readability-duplicate-include,
   performance-*
 HeaderFilterRegex: 'src/(core|game|render|audio|systems|states|input|ui)/.*'
+# The vendored stb libraries are not ours to change.
+ExcludeHeaderFilterRegex: '.*third_party.*'
+# M15 (review T-02): a gate, not advice: any warning fails the tidy target.
+# Keep it at zero; a deliberate exception gets a NOLINT with its reason.
+WarningsAsErrors: '*'

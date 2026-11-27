@@ -15,6 +15,8 @@
 #include "core/paths.h"
 #include "render/texture.h"   /* texture_decode (M12: no GPU needed) */
 #include "game/art.h"
+#include "game/tuning.h"
+#include "systems/kvfile.h"
 #include "test_common.h"
 
 
@@ -518,6 +520,65 @@ static void test_review_fixes(void)
     CHECK(h->count == 1 && h->entries[0].score == 999999999 && h->entries[0].wave == 0);
 }
 
+/* M15: the tuning table. Every number has a unique name, a range that
+ * holds its baked value, and starts at that value; the file reader sets,
+ * clamps and ignores as documented, and tuning_reset puts it all back. */
+static void test_tuning(void)
+{
+    int numbers = 0;
+    for (int k = 0; k < tuning_count(); k++) {
+        const TuneInfo *i = tuning_info(k);
+        CHECK(i != NULL && i->key != NULL);
+        if (i->type == TUNE_SECTION) continue;
+        numbers++;
+        CHECK(i->doc != NULL && i->doc[0] != '\0');   /* every number says what it means */
+        CHECK(i->lo <= i->hi);
+        double v = (i->type == TUNE_FLOAT) ? (double)*(const float *)((const char *)&tune + i->offset)
+                                           : (double)*(const int *)((const char *)&tune + i->offset);
+        CHECK(v >= i->lo && v <= i->hi);
+        for (int j = k + 1; j < tuning_count(); j++) CHECK(SDL_strcmp(i->key, tuning_info(j)->key) != 0);
+    }
+    CHECK(numbers > 100 && tuning_is_baked(&tune));
+
+    static Tuning t;
+    tuning_reset(&t);
+    int set = tuning_parse(&t, "player_speed = 1200\nno_such_number = 5\nboss_core_damage = 999999\nwave_intro_time = fast\n");
+    CHECK(set == 2 && t.player_speed == 1200.0f && !tuning_is_baked(&t));
+    for (int k = 0; k < tuning_count(); k++) {
+        if (SDL_strcmp(tuning_info(k)->key, "boss_core_damage") == 0) CHECK(t.boss_core_damage == (int)tuning_info(k)->hi);   /* clamped to its max */
+    }
+    CHECK(t.wave_intro_time == tune.wave_intro_time);                                       /* not a number: unchanged */
+    tuning_reset(&t);
+    CHECK(tuning_is_baked(&t));
+}
+
+/* Review N-01: old saves are copied into an EMPTY new folder, and never
+ * over anything already there. Scratch folders next to the test. */
+static void test_save_migration(void)
+{
+    const char *old_dir = "migrate_old/", *new_dir = "migrate_new/";
+    SDL_CreateDirectory("migrate_old");
+    SDL_CreateDirectory("migrate_new");
+    SDL_RemovePath("migrate_new/save.cfg");
+    SDL_RemovePath("migrate_new/stats.cfg");
+    CHECK(SDL_SaveFile("migrate_old/save.cfg", "volume = 3\n", 11));
+    CHECK(SDL_SaveFile("migrate_old/stats.cfg", "kills = 9\n", 10));
+    CHECK(kv_migrate_folder(old_dir, new_dir) == 2);   /* both copied */
+    size_t len = 0;
+    char *copy = SDL_LoadFile("migrate_new/save.cfg", &len);
+    CHECK(copy != NULL && len == 11 && SDL_memcmp(copy, "volume = 3\n", 11) == 0);
+    SDL_free(copy);
+    CHECK(SDL_SaveFile("migrate_old/save.cfg", "volume = 7\n", 11));
+    CHECK(kv_migrate_folder(old_dir, new_dir) == 0);   /* the new folder has saves now: nothing copied */
+    copy = SDL_LoadFile("migrate_new/save.cfg", &len);
+    CHECK(copy != NULL && SDL_memcmp(copy, "volume = 3\n", 11) == 0);   /* not overwritten */
+    SDL_free(copy);
+    const char *files[] = { "migrate_old/save.cfg", "migrate_old/stats.cfg", "migrate_new/save.cfg", "migrate_new/stats.cfg" };
+    for (int i = 0; i < 4; i++) SDL_RemovePath(files[i]);
+    SDL_RemovePath("migrate_old");
+    SDL_RemovePath("migrate_new");
+}
+
 int main(void)
 {
     printf("test_systems\n");
@@ -531,5 +592,7 @@ int main(void)
     test_scores();
 
     test_review_fixes();
+    test_tuning();
+    test_save_migration();
     return test_finish();
 }

@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/enemy.c: what each enemy type is (sizes, hit points, scores, looks)
-
+ *
  * Small per-type lookups the rules and the drawing share: hit box, hit
  * points, points (double while diving), colour and sprite. Declared in
  * formation.h. Split out of formation.c in M14.
@@ -8,6 +8,7 @@
 
 #include "game/formation.h"
 #include "game/formation_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 static const Color ENEMY_COLORS[ENEMY_TYPE_COUNT] = {
     [ENEMY_RAY]       = { 0.35f, 1.0f, 0.45f, 1.0f },   /* neon green   */
@@ -57,16 +58,16 @@ bool enemy_dives(EnemyType type)
 
 Vec2 enemy_hit_size(EnemyType type)
 {
-    if (type == ENEMY_SPLITLING) return vec2(34.0f * WORLD_SCALE, 28.0f * WORLD_SCALE);
-    if (type == ENEMY_DRONE)     return vec2(40.0f * WORLD_SCALE, 30.0f * WORLD_SCALE);
-    if (type == ENEMY_ELITE)     return vec2(ENEMY_HIT_W * ELITE_SIZE, ENEMY_HIT_H * ELITE_SIZE);
-    return vec2(ENEMY_HIT_W, ENEMY_HIT_H);
+    if (type == ENEMY_SPLITLING) return vec2(tune.splitling_hit_w * WORLD_SCALE, tune.splitling_hit_h * WORLD_SCALE);
+    if (type == ENEMY_DRONE)     return vec2(tune.enemy_drone_hit_w * WORLD_SCALE, tune.enemy_drone_hit_h * WORLD_SCALE);
+    if (type == ENEMY_ELITE)     return vec2(tune.enemy_hit_w * tune.elite_size, tune.enemy_hit_h * tune.elite_size);
+    return vec2(tune.enemy_hit_w, tune.enemy_hit_h);
 }
 
 int enemy_max_hp(EnemyType type)
 {
-    if (type == ENEMY_SHIELDED) return 3;
-    if (type == ENEMY_ELITE)    return 10;
+    if (type == ENEMY_SHIELDED) return tune.enemy_shielded_hp;
+    if (type == ENEMY_ELITE)    return tune.enemy_elite_hp;
     return 1;
 }
 
@@ -75,19 +76,19 @@ static int base_score(EnemyType type)
 {
     /* A switch over an enum: with -Wall the compiler warns if we forget a case. */
     switch (type) {
-    case ENEMY_RAY:       return 10;
-    case ENEMY_HEX:       return 20;
-    case ENEMY_SHARD:     return 30;
-    case ENEMY_DIVER:     return 25;
-    case ENEMY_SHIELDED:  return 40;
-    case ENEMY_SPLITTER:  return 30;
-    case ENEMY_SPLITLING: return 15;
-    case ENEMY_GUNNER:    return 35;
-    case ENEMY_DRONE:     return 20;
-    case ENEMY_ESCORT:     return 30;
-    case ENEMY_TELEPORTER: return 40;
-    case ENEMY_KAMIKAZE:   return 35;
-    case ENEMY_ELITE:      return 300;
+    case ENEMY_RAY:       return tune.enemy_score_ray;
+    case ENEMY_HEX:       return tune.enemy_score_hex;
+    case ENEMY_SHARD:     return tune.enemy_score_shard;
+    case ENEMY_DIVER:     return tune.enemy_score_diver;
+    case ENEMY_SHIELDED:  return tune.enemy_score_shielded;
+    case ENEMY_SPLITTER:  return tune.enemy_score_splitter;
+    case ENEMY_SPLITLING: return tune.enemy_score_splitling;
+    case ENEMY_GUNNER:    return tune.enemy_score_gunner;
+    case ENEMY_DRONE:     return tune.enemy_score_drone;
+    case ENEMY_ESCORT:     return tune.enemy_score_escort;
+    case ENEMY_TELEPORTER: return tune.enemy_score_teleporter;
+    case ENEMY_KAMIKAZE:   return tune.enemy_score_kamikaze;
+    case ENEMY_ELITE:      return tune.enemy_score_elite;
     case ENEMY_TYPE_COUNT: break;
     }
     return 0;

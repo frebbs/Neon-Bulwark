@@ -7,6 +7,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 #define CARRIER_MARGIN 120.0f   /* starts and ends this far off the screen edge */
 
@@ -16,7 +17,7 @@ void carrier_launch(Carrier *c, float dir)
     c->active   = true;
     c->dir      = dir >= 0.0f ? 1.0f : -1.0f;
     c->hp       = CARRIER_HP;
-    c->pos      = vec2(c->dir > 0.0f ? -CARRIER_MARGIN : (float)GAME_WIDTH + CARRIER_MARGIN, CARRIER_Y);
+    c->pos      = vec2(c->dir > 0.0f ? -CARRIER_MARGIN : (float)GAME_WIDTH + CARRIER_MARGIN, tune.carrier_y);
     c->prev_pos = c->pos;
 }
 
@@ -26,8 +27,8 @@ bool carrier_update(Carrier *c, float dt)
     c->prev_pos = c->pos;
     c->anim    += dt;
     c->flash    = SDL_max(c->flash - dt, 0.0f);
-    c->pos.x   += c->dir * CARRIER_SPEED * dt;
-    c->pos.y    = CARRIER_Y + 6.0f * SDL_sinf(c->anim * 2.2f);   /* a slow float up and down */
+    c->pos.x   += c->dir * tune.carrier_speed * dt;
+    c->pos.y    = tune.carrier_y + 6.0f * SDL_sinf(c->anim * 2.2f);   /* a slow float up and down */
     bool gone = (c->dir > 0.0f) ? c->pos.x > (float)GAME_WIDTH + CARRIER_MARGIN : c->pos.x < -CARRIER_MARGIN;
     if (gone) {
         c->active = false;

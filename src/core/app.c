@@ -144,6 +144,7 @@ static bool open_window_and_gpu(App *app, const char *title)
  * means defaults. */
 static void load_progress(App *app)
 {
+    kv_migrate_old_saves();   /* review N-01: saves from before the rename (first start only) */
     /* Settings and hi-scores. A missing or damaged file just means defaults. */
     if (save_default_path(app->save_path, sizeof app->save_path)) {
         save_read_file(&app->save, app->save_path);

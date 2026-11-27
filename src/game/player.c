@@ -7,23 +7,16 @@
 #include <string.h>
 #include "core/config.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Tuning values. These will move to data files and difficulty profiles later. */
-#define DRONE_OFFSET_X        (78.0f * WORLD_SCALE)   /* drones fly this far either side of the ship */
-#define DRONE_FOLLOW          10.0f    /* how quickly they catch up (higher = tighter) */
-#define DRONE_FIRE_INTERVAL    0.55f   /* seconds between two drone volleys */
-#define DRONE_SHOT_SPEED    1400.0f
-#define DRONE_MAX_SHOTS        6       /* drone shots on screen at once */
-#define PLAYER_HALF_WIDTH      (44.0f * WORLD_SCALE)   /* keeps the ship fully on screen */
-#define PLAYER_Y              ((float)GAME_HEIGHT - 110.0f)
-#define TWIN_GAP              (14.0f * WORLD_SCALE)   /* M11 Juggernaut: half the gap between its twin shots */
 
 void player_init(Player *p, ShipType ship)
 {
     memset(p, 0, sizeof *p);
     p->ship     = ship;
     p->thrust   = 1.0f;
-    p->pos      = vec2((float)GAME_WIDTH * 0.5f, PLAYER_Y);
+    p->pos      = vec2((float)GAME_WIDTH * 0.5f, tune.player_y);
     p->prev_pos = p->pos;
     p->weapon       = WEAPON_BASIC;   /* already 0 from memset; said out loud for the reader */
     p->weapon_level = 1;
@@ -38,16 +31,16 @@ void player_launch_drones(Player *p)
             p->drone_pos[i]  = p->pos;
             p->drone_prev[i] = p->pos;
         }
-        p->drone_cooldown = 0.3f;
+        p->drone_cooldown = tune.player_drone_first_delay;
     }
-    p->drone_time = DRONE_TIME * p->mods.duration;
+    p->drone_time = tune.drone_time * p->mods.duration;
 }
 
 /* Where drone 'i' wants to be: beside the ship, a little lower. */
 static Vec2 drone_home(const Player *p, int i)
 {
     float side = (i == 0) ? -1.0f : 1.0f;
-    return vec2(p->pos.x + side * DRONE_OFFSET_X, p->pos.y + 10.0f);
+    return vec2(p->pos.x + side * tune.player_drone_offset_x, p->pos.y + tune.player_drone_offset_y);
 }
 
 /* Moves the drones after the ship and lets them fire. */
@@ -57,7 +50,7 @@ static void update_drones(Player *p, BulletPool *bullets, float dt)
     /* "Exponential smoothing": move a fixed FRACTION of the way to the
      * target each tick, so they lag behind the ship and catch up smoothly.
      * 1 - e^(-k dt) makes that fraction the same at any tick rate. */
-    float follow = 1.0f - SDL_expf(-DRONE_FOLLOW * dt);
+    float follow = 1.0f - SDL_expf(-tune.player_drone_follow * dt);
     for (int i = 0; i < PLAYER_DRONES; i++) {
         p->drone_prev[i] = p->drone_pos[i];
         p->drone_pos[i]  = vec2_lerp(p->drone_pos[i], drone_home(p, i), follow);
@@ -65,11 +58,11 @@ static void update_drones(Player *p, BulletPool *bullets, float dt)
     if (bullets == NULL) return;   /* not allowed to fire (wave intro): time stands still too */
     p->drone_time     -= dt;
     p->drone_cooldown -= dt;
-    if (p->drone_cooldown <= 0.0f && bullet_pool_count_kind(bullets, BULLET_DRONE) <= DRONE_MAX_SHOTS - PLAYER_DRONES) {
-        p->drone_cooldown = DRONE_FIRE_INTERVAL;
+    if (p->drone_cooldown <= 0.0f && bullet_pool_count_kind(bullets, BULLET_DRONE) <= tune.player_drone_max_shots - PLAYER_DRONES) {
+        p->drone_cooldown = tune.player_drone_fire_interval;
         for (int i = 0; i < PLAYER_DRONES; i++) {
-            Bullet *b = bullet_spawn(bullets, vec2(p->drone_pos[i].x, p->drone_pos[i].y - 16.0f),
-                                     vec2(0.0f, -DRONE_SHOT_SPEED));
+            Bullet *b = bullet_spawn(bullets, vec2(p->drone_pos[i].x, p->drone_pos[i].y - tune.player_drone_muzzle_up),
+                                     vec2(0.0f, -tune.player_drone_shot_speed));
             if (b == NULL) break;
             b->kind        = BULLET_DRONE;
             b->counts_miss = false;   /* the drones' misses aren't the player's */
@@ -89,7 +82,7 @@ void player_give_weapon(Player *p, WeaponType weapon)
         p->weapon       = weapon;
         p->weapon_level = 1;
     }
-    p->weapon_time = WEAPON_TIME * p->mods.duration;
+    p->weapon_time = tune.weapon_time * p->mods.duration;
 }
 
 bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
@@ -104,8 +97,8 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     }
 
     /* Movement: analog-friendly, since move_x can be anywhere from -1 to +1. */
-    p->pos.x += input->move_x * PLAYER_SPEED * p->mods.speed * dt;
-    p->pos.x  = clampf(p->pos.x, PLAYER_HALF_WIDTH, (float)GAME_WIDTH - PLAYER_HALF_WIDTH);
+    p->pos.x += input->move_x * tune.player_speed * p->mods.speed * dt;
+    p->pos.x  = clampf(p->pos.x, tune.player_half_width, (float)GAME_WIDTH - tune.player_half_width);
 
     update_drones(p, bullets, dt);
 
@@ -130,12 +123,12 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     const WeaponLevel *lv = weapon_level(p->weapon, p->weapon_level);
     bool trigger = lv->auto_fire ? input_down(input, ACTION_FIRE) : input_pressed(input, ACTION_FIRE);
     if (bullets != NULL && trigger && p->fire_cooldown <= 0.0f) {
-        Vec2 muzzle = vec2(p->pos.x, p->pos.y + PLAYER_MUZZLE_Y);
+        Vec2 muzzle = vec2(p->pos.x, p->pos.y + tune.player_muzzle_y);
         int extra = (p->weapon == WEAPON_BASIC) ? p->mods.extra_shots : 0;
         /* M11 Juggernaut: EVERY weapon fires twin volleys side by side
          * (twin rapid fire, two spread fans, two laser bolts). */
         int fired = ship_def(p->ship)->twin_shot
-                  ? weapon_fire_twin(p->weapon, p->weapon_level, bullets, muzzle, extra, TWIN_GAP)
+                  ? weapon_fire_twin(p->weapon, p->weapon_level, bullets, muzzle, extra, tune.twin_gap)
                   : weapon_fire(p->weapon, p->weapon_level, bullets, muzzle, extra);
         if (fired > 0) {
             p->fire_cooldown = lv->cooldown * p->mods.cooldown;

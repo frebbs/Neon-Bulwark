@@ -89,8 +89,11 @@ bool kv_write_file(const char *path, const char *text, size_t len)
         SDL_Log("Write failed (%s): %s", tmp_path, SDL_GetError());
         return false;
     }
-    /* Renaming is "atomic": the old file is replaced in one step, so it's
-     * either the old version or the new one, never a mix. */
+    /* Renaming is "atomic": the old file is replaced in one step, so a
+     * crash or a closed window mid-save leaves either the old version or the
+     * new one, never a mix. (Not a power cut: the new data isn't forced onto
+     * the disk first (no fsync), so right after a save a power cut can still
+     * lose it on some filesystems. TECH_DEBT TD-036.) */
     if (!SDL_RenamePath(tmp_path, path)) {
         SDL_Log("Write failed (rename to %s): %s", path, SDL_GetError());
         return false;
@@ -125,4 +128,50 @@ bool kv_appendf(char *buffer, size_t size, size_t *used, const char *fmt, ...)
     if (n < 0 || (size_t)n >= size - *used) return false;
     *used += (size_t)n;
     return true;
+}
+
+/* The files the game keeps in its pref folder. */
+static const char *const SAVE_FILES[] = { "save.cfg", "achievements.cfg", "stats.cfg", "scores.cfg" };
+enum { SAVE_FILE_COUNT = sizeof SAVE_FILES / sizeof SAVE_FILES[0] };
+
+int kv_migrate_folder(const char *old_dir, const char *new_dir)
+{
+    char from[1100], to[1100];
+    for (int i = 0; i < SAVE_FILE_COUNT; i++) {   /* anything already here: leave everything alone */
+        SDL_snprintf(to, sizeof to, "%s%s", new_dir, SAVE_FILES[i]);
+        if (SDL_GetPathInfo(to, NULL)) return 0;
+    }
+    int copied = 0;
+    for (int i = 0; i < SAVE_FILE_COUNT; i++) {
+        SDL_snprintf(from, sizeof from, "%s%s", old_dir, SAVE_FILES[i]);
+        SDL_snprintf(to, sizeof to, "%s%s", new_dir, SAVE_FILES[i]);
+        size_t len = 0;
+        void *data = SDL_LoadFile(from, &len);   /* NULL if it isn't there */
+        if (data == NULL) continue;
+        if (kv_write_file(to, data, len)) copied++;
+        SDL_free(data);   /* SDL_LoadFile's buffer is ours to free */
+    }
+    if (copied > 0) SDL_Log("Moved %d save file(s) over from %s", copied, old_dir);
+    return copied;
+}
+
+void kv_migrate_old_saves(void)
+{
+    /* The game was called Neon Invaders until 2026-11-26, and SDL keeps saves
+     * in a folder named after the game, so the rename left old saves (and
+     * the ships their achievements unlock) behind (review N-01). The old
+     * folder's path is worked out from the new one by name rather than
+     * asked from SDL, because SDL_GetPrefPath would CREATE it if missing. */
+    char *dir = SDL_GetPrefPath("neonbulwark", "neon-bulwark");
+    if (dir == NULL) return;
+    char old_dir[1100];
+    const char *at = SDL_strstr(dir, "neonbulwark");
+    const char *app = at ? SDL_strstr(at, "neon-bulwark") : NULL;
+    if (at != NULL && app != NULL) {
+        /* "<base>neonbulwark<sep>neon-bulwark<sep>" -> "<base>neoninvaders<sep>neon-invaders<sep>" */
+        SDL_snprintf(old_dir, sizeof old_dir, "%.*sneoninvaders%.*sneon-invaders%s",
+                     (int)(at - dir), dir, (int)(app - (at + 11)), at + 11, app + 12);
+        if (SDL_GetPathInfo(old_dir, NULL)) kv_migrate_folder(old_dir, dir);
+    }
+    SDL_free(dir);
 }

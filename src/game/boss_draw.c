@@ -12,6 +12,7 @@
 #include "game/boss_internal.h"   /* boss_aim_dir (M14: was a copy here) */
 
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 static const Color DEAD_COLOR = { 0.35f, 0.25f, 0.4f, 0.8f };   /* a destroyed part */
 static const Color WHITE      = { 2.0f, 2.0f, 2.0f, 1.0f };
@@ -273,7 +274,7 @@ static void draw_core(Renderer *r, const Boss *b, Vec2 cp, float radius)
 
 static void draw_warden_laser(const Boss *b, Renderer *r, float top, float ground_y)
 {
-    float hw = BOSS_LASER_WIDTH * 0.5f;
+    float hw = tune.boss_laser_width * 0.5f;
     if (b->laser == LASER_WARNING) {
         /* A thin flickering line and a mark on the ground: "it fires HERE". */
         bool on = r->style.reduce_flashing || ((int)(b->laser_timer * 16.0f) % 2) == 0;
@@ -287,8 +288,8 @@ static void draw_warden_laser(const Boss *b, Renderer *r, float top, float groun
         Color core = { 2.5f, 2.0f, 2.0f, 1.0f };
         if (r->style.reduce_flashing) core = color_scale(core, 0.55f);   /* no white-hot centre */
         float mid = (top + ground_y) * 0.5f, h = ground_y - top;
-        renderer_rect(r, vec2(b->laser_x, mid), BOSS_LASER_WIDTH, h, fill);
-        renderer_rect(r, vec2(b->laser_x, mid), BOSS_LASER_WIDTH * 0.3f, h, core);
+        renderer_rect(r, vec2(b->laser_x, mid), tune.boss_laser_width, h, fill);
+        renderer_rect(r, vec2(b->laser_x, mid), tune.boss_laser_width * 0.3f, h, core);
         neon_line(r, vec2(b->laser_x - hw, top), vec2(b->laser_x - hw, ground_y), 3.0f, edge);
         neon_line(r, vec2(b->laser_x + hw, top), vec2(b->laser_x + hw, ground_y), 3.0f, edge);
     }
@@ -315,8 +316,8 @@ static void draw_prism_beam(const Boss *b, Renderer *r, Vec2 origin, float reach
     Color fill = { 0.6f, 1.6f, 1.8f, 0.6f };
     Color core = { 2.0f, 2.5f, 2.5f, 1.0f };
     if (r->style.reduce_flashing) core = color_scale(core, 0.55f);
-    renderer_line(r, origin, end, BOSS_BEAM_WIDTH, fill);
-    renderer_line(r, origin, end, BOSS_BEAM_WIDTH * 0.3f, core);
+    renderer_line(r, origin, end, tune.boss_beam_width, fill);
+    renderer_line(r, origin, end, tune.boss_beam_width * 0.3f, core);
     renderer_glow(r, end, 40.0f, (Color){ 0.6f, 1.6f, 1.8f, 0.7f });   /* where it hits */
 }
 

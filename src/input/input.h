@@ -38,6 +38,7 @@ typedef enum Action {
     ACTION_DEV_LIVES,   /* toggle infinite lives */
     ACTION_DEV_SKIP,    /* jump to the next wave */
     ACTION_DEV_UNLOCK,  /* M11, on the title: every ship unlocked for this session */
+    ACTION_DEV_TUNING,  /* M15, in a game: re-read data/tuning.cfg (try a number before rebuilding) */
     ACTION_COUNT
 } Action;
 

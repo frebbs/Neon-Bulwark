@@ -5,6 +5,7 @@
 #include "game/wavegen.h"
 
 #include "core/rng.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* ---------------------------------------------------------------------------
  * Shapes (M11: formulas, so they fit any grid size from 10 x 5 to 14 x 7).
@@ -106,15 +107,15 @@ int wavegen_cost(EnemyType type)
 {
     switch (type) {
     case ENEMY_RAY:       return 1;
-    case ENEMY_HEX:       return 2;
-    case ENEMY_SHARD:     return 3;
-    case ENEMY_DIVER:     return 3;
-    case ENEMY_SPLITTER:  return 4;
-    case ENEMY_GUNNER:    return 5;
-    case ENEMY_SHIELDED:  return 5;
-    case ENEMY_ESCORT:     return 4;
-    case ENEMY_KAMIKAZE:   return 4;
-    case ENEMY_TELEPORTER: return 5;
+    case ENEMY_HEX:       return tune.wavegen_cost_hex;
+    case ENEMY_SHARD:     return tune.wavegen_cost_shard;
+    case ENEMY_DIVER:     return tune.wavegen_cost_diver;
+    case ENEMY_SPLITTER:  return tune.wavegen_cost_splitter;
+    case ENEMY_GUNNER:    return tune.wavegen_cost_gunner;
+    case ENEMY_SHIELDED:  return tune.wavegen_cost_shielded;
+    case ENEMY_ESCORT:     return tune.wavegen_cost_escort;
+    case ENEMY_KAMIKAZE:   return tune.wavegen_cost_kamikaze;
+    case ENEMY_TELEPORTER: return tune.wavegen_cost_teleporter;
     case ENEMY_ELITE:       /* placed by step 7, not bought */
     case ENEMY_SPLITLING:   /* only from Splitters */
     case ENEMY_DRONE:       /* only from bosses */
@@ -126,14 +127,14 @@ int wavegen_cost(EnemyType type)
 int wavegen_unlock_wave(EnemyType type)
 {
     switch (type) {
-    case ENEMY_DIVER:    return 2;
-    case ENEMY_SHIELDED: return 3;
-    case ENEMY_SPLITTER: return 5;   /* wave 4 is the first boss */
-    case ENEMY_GUNNER:   return 6;
-    case ENEMY_ESCORT:     return 7;    /* M11 stage 4 */
-    case ENEMY_TELEPORTER: return 9;    /* wave 8 is a boss */
-    case ENEMY_KAMIKAZE:   return 10;
-    case ENEMY_ELITE:      return 11;
+    case ENEMY_DIVER:    return tune.wavegen_unlock_diver;
+    case ENEMY_SHIELDED: return tune.wavegen_unlock_shielded;
+    case ENEMY_SPLITTER: return tune.wavegen_unlock_splitter;   /* wave 4 is the first boss */
+    case ENEMY_GUNNER:   return tune.wavegen_unlock_gunner;
+    case ENEMY_ESCORT:     return tune.wavegen_unlock_escort;    /* M11 stage 4 */
+    case ENEMY_TELEPORTER: return tune.wavegen_unlock_teleporter;    /* wave 8 is a boss */
+    case ENEMY_KAMIKAZE:   return tune.wavegen_unlock_kamikaze;
+    case ENEMY_ELITE:      return tune.wavegen_unlock_elite;
     default:             return 1;
     }
 }
@@ -175,7 +176,7 @@ void wavegen_pick_boss(Uint64 seed, int number, BossType *type, BossVariant *v)
     } else {
         rng_seed(&rng, seed, 0xB055u + (Uint64)number);
         *type = (BossType)rng_range(&rng, 0, BOSS_TYPE_COUNT);
-        *v = (rng_float01(&rng) < 0.75f) ? (BossVariant)rng_range(&rng, 1, BOSS_VARIANT_COUNT)
+        *v = (rng_float01(&rng) < tune.wavegen_boss_variant_chance) ? (BossVariant)rng_range(&rng, 1, BOSS_VARIANT_COUNT)
                                          : BOSS_VARIANT_STANDARD;
     }
 }
@@ -210,7 +211,7 @@ static void sort_rows_by_cost(EnemyType types[FORMATION_ROWS], const int row_cel
 
 WallLayout wavegen_wall_layout(Uint64 seed, int wave)
 {
-    const int sector = (SDL_max(wave, 1) - 1) / 2;
+    const int sector = (SDL_max(wave, 1) - 1) / tune.wavegen_sector_waves;
     /* Walk the sectors from the first: each pick is "anything but the
      * last one" (the last + 1 + 0..COUNT-2, wrapped round), so two sectors
      * in a row never look the same. A few hundred steps at most. */
@@ -249,8 +250,8 @@ typedef struct GenState {
  * easy start); later waves pick any shape. */
 static void gen_shape(GenState *g)
 {
-    g->grid_w = SDL_min(10 + g->f / 2, FORMATION_COLS);
-    g->grid_h = SDL_min(5 + g->f / 4, FORMATION_ROWS);
+    g->grid_w = SDL_min(tune.wavegen_grid_w_start + g->f / tune.wavegen_grid_w_every, FORMATION_COLS);
+    g->grid_h = SDL_min(tune.wavegen_grid_h_start + g->f / tune.wavegen_grid_h_every, FORMATION_ROWS);
     /* The shapes unlocked by now are a prefix of the table (it's in order
      * of 'from'), so pick from the first 'open' entries. */
     int open = 0;
@@ -258,7 +259,7 @@ static void gen_shape(GenState *g)
     const Shape *shape = &SHAPES[(g->wave == 1) ? 0 : rng_range(&g->rng, 0, open)];
     /* Later waves spread out: from the 5th formation wave the spacing
      * grows by 3.5% a wave, up to 1.3x (M11). */
-    g->out->spread = 1.0f + SDL_min(0.3f, 0.035f * (float)SDL_max(0, g->f - 3));
+    g->out->spread = 1.0f + SDL_min(tune.wavegen_spread_max, tune.wavegen_spread_step * (float)SDL_max(0, g->f - tune.wavegen_spread_from));
     for (int r = 0; r < g->grid_h; r++) {
         for (int c = 0; c < g->grid_w; c++) {
             g->in_shape[r][c] = shape->has(r, c, g->grid_w, g->grid_h);   /* call through the function pointer */
@@ -275,9 +276,9 @@ static void gen_shape(GenState *g)
  * they aren't simply easier. */
 static void gen_budget(GenState *g)
 {
-    float avg = SDL_min(1.3f + 0.3f * (float)g->f, 3.8f);
+    float avg = SDL_min(tune.wavegen_budget_start + tune.wavegen_budget_step * (float)g->f, tune.wavegen_budget_max);
     avg *= difficulty_profile(g->difficulty)->wavegen_budget;
-    avg += 0.8f * (1.0f - (float)g->cells / (float)(g->grid_w * g->grid_h));
+    avg += tune.wavegen_sparse_bonus * (1.0f - (float)g->cells / (float)(g->grid_w * g->grid_h));
     g->budget = (int)(avg * (float)g->cells + 0.5f);
 }
 
@@ -323,9 +324,9 @@ static void gen_fill_rows(GenState *g)
 {
     sort_rows_by_cost(g->types, g->row_cells);
     for (int r = 0; r < FORMATION_ROWS; r++) g->second[r] = g->types[r];
-    if (g->f >= 3) {
+    if (g->f >= tune.wavegen_mixed_from) {
         for (int r = 0; r < g->grid_h; r++) {
-            if (g->row_cells[r] < 4 || rng_float01(&g->rng) >= 0.3f) continue;
+            if (g->row_cells[r] < tune.wavegen_mixed_min_cells || rng_float01(&g->rng) >= tune.wavegen_mixed_chance) continue;
             EnemyType t = BUYABLE[rng_range(&g->rng, 0, BUYABLE_COUNT)];
             if (t == g->types[r] || wavegen_unlock_wave(t) > g->wave) continue;
             int extra = (wavegen_cost(t) - wavegen_cost(g->types[r])) * (g->row_cells[r] / 2);
@@ -354,7 +355,7 @@ static void gen_fill_rows(GenState *g)
 static void gen_row_moves(GenState *g)
 {
     WaveDef *out = g->out;
-    if (g->wave < 3 || rng_float01(&g->rng) >= SDL_min(0.25f + 0.06f * (float)(g->f - 2), 0.7f)) return;
+    if (g->wave < tune.wavegen_row_move_from || rng_float01(&g->rng) >= SDL_min(tune.wavegen_row_move_chance + tune.wavegen_row_move_chance_step * (float)(g->f - 2), tune.wavegen_row_move_chance_max)) return;
     int pattern = rng_range(&g->rng, 0, 4);
     int first = rng_range(&g->rng, 0, 2) == 0 ? -1 : 1;   /* which way the top row starts */
     for (int r = 0; r < g->grid_h; r++) {
@@ -371,7 +372,7 @@ static void gen_row_moves(GenState *g)
     } else if (pattern == 3) {
         int a = rng_range(&g->rng, 0, g->grid_h), b = (a + 1 + rng_range(&g->rng, 0, g->grid_h - 1)) % g->grid_h;
         out->row_move[a]  = ROW_SLIDE;
-        out->row_speed[a] = 1.5f * (float)first;
+        out->row_speed[a] = tune.wavegen_fast_row_speed * (float)first;
         out->row_move[b]  = ROW_WEAVE;
     }
 }
@@ -382,12 +383,12 @@ static void gen_row_moves(GenState *g)
 static void gen_modifiers(GenState *g)
 {
     WaveDef *out = g->out;
-    if (g->wave < 3) return;
+    if (g->wave < tune.wavegen_mod_from) return;
     float budget_scale = difficulty_profile(g->difficulty)->wavegen_budget;
-    float chance = SDL_min(0.3f + 0.04f * (float)(g->f - 2), 0.6f) * budget_scale;
+    float chance = SDL_min(tune.wavegen_mod_chance + tune.wavegen_mod_chance_step * (float)(g->f - 2), tune.wavegen_mod_chance_max) * budget_scale;
     int wanted = 0;
     if (rng_float01(&g->rng) < chance) wanted++;
-    if (wanted > 0 && g->f >= 6 && rng_float01(&g->rng) < 0.3f * budget_scale) wanted++;
+    if (wanted > 0 && g->f >= tune.wavegen_second_mod_from && rng_float01(&g->rng) < tune.wavegen_second_mod_chance * budget_scale) wanted++;
     /* Walls stage 2: from WAVEGEN_SHIFT_ALWAYS the walls always slide.
      * It counts as one of the (at most two) modifiers. */
     if (g->wave >= WAVEGEN_SHIFT_ALWAYS) {
@@ -414,8 +415,8 @@ static void gen_elites(GenState *g)
     int elite_from = wavegen_unlock_wave(ENEMY_ELITE);
     if (g->wave < elite_from) return;
     int elites = 0;
-    if (g->wave == elite_from || rng_float01(&g->rng) < SDL_min(0.3f + 0.03f * (float)(g->wave - elite_from), 0.6f)) elites = 1;
-    if (elites == 1 && g->f >= 12 && rng_float01(&g->rng) < 0.35f) elites = 2;
+    if (g->wave == elite_from || rng_float01(&g->rng) < SDL_min(tune.wavegen_elite_chance + tune.wavegen_elite_chance_step * (float)(g->wave - elite_from), tune.wavegen_elite_chance_max)) elites = 1;
+    if (elites == 1 && g->f >= tune.wavegen_two_elites_from && rng_float01(&g->rng) < tune.wavegen_two_elites_chance) elites = 2;
     int top = 0;
     while (top < FORMATION_ROWS && g->row_cells[top] == 0) top++;
     if (top >= FORMATION_ROWS || elites == 0) return;
@@ -476,7 +477,7 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     gen_elites(&g);      /* 7 */
     /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance that
      * grows from 25% to 50% of a meteor shower, an EMP or a solar flare. */
-    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&g.rng) < SDL_min(0.25f + 0.02f * (float)(wave - WAVEGEN_EVENT_FROM), 0.5f)) {
+    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&g.rng) < SDL_min(tune.wavegen_event_chance + tune.wavegen_event_chance_step * (float)(wave - WAVEGEN_EVENT_FROM), tune.wavegen_event_chance_max)) {
         out->event = (WaveEventType)rng_range(&g.rng, WEVENT_METEORS, WEVENT_COUNT);
     }
 }

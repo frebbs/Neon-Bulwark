@@ -86,7 +86,6 @@ typedef struct BossTypeInfo {
 /* The lowest point of the HUD's boss health bar and name: no boss art may
  * reach above this, even at the top of its hover bob (checked by a test). */
 #define BOSS_UI_BOTTOM   190.0f
-#define BOSS_BOB           10.0f   /* the hover bob: +- this many units */
 
 const BossTypeInfo *boss_type_info(BossType t);   /* WARDEN if out of range */
 BossType boss_type_from_key(const char *key);     /* BOSS_TYPE_COUNT if unknown */
@@ -155,8 +154,6 @@ typedef enum BossPart {
     BOSS_PART_TURRET,   /* either part (turret, bay or pod) */
 } BossPart;
 
-#define BOSS_LASER_WIDTH   (60.0f * WORLD_SCALE)   /* the Warden's beam: its width (and what it can hit) */
-#define BOSS_BEAM_WIDTH    (34.0f * WORLD_SCALE)   /* the Prism's sweeping beam */
 #define BOSS_SHIELD_SEGMENTS 12    /* the Bastion's ring: segments, of which some are gaps */
 
 typedef struct Boss {
@@ -231,7 +228,6 @@ void boss_update(Boss *b, float dt, Vec2 player, bool attack, float fire_rate,
  * the edges); the shield (Bastion) does nothing. '*damage' says how much
  * the core lost; '*destroyed' is true if the hit destroyed the part, or
  * the core (the boss then starts dying). */
-#define BOSS_CORE_DAMAGE 4
 BossPart boss_hit(Boss *b, Vec2 center, Vec2 size, bool *destroyed, int *damage);
 
 /* Direct damage to the core, not from a shot (the smart bomb, M9). Only

@@ -12,6 +12,7 @@
 #include "game/world.h"
 #include "core/paths.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Bombs and blasts: a blast catches a ship inside its ring (and not one far
  * away), bombs blow up on the ground, a shot bomb bursts harmlessly, a
@@ -527,7 +528,7 @@ static void test_wall_tiers(void)
     barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_GRID);
     const BarrierSegment *top = &b.segments[0][0 * BARRIER_MAX_COLS + 7];
     const BarrierSegment *low = &b.segments[0][3 * BARRIER_MAX_COLS + 7];
-    Vec2 tall = vec2(BULLET_HIT_W, (b.bottom - b.top) * 2.0f);   /* covers the whole column */
+    Vec2 tall = vec2(tune.bullet_hit_w, (b.bottom - b.top) * 2.0f);   /* covers the whole column */
     CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, true) == low);
     CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, false) == top);
     CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 1, true) == low && low->hp == 1);
@@ -678,15 +679,15 @@ static void test_wall_layouts(void)
      * standing wall never moves. */
     for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
         barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_AEGIS, (WallLayout)l, true);
-        CHECK(b.moving && b.shift_amp > 50.0f && b.shift_amp <= BARRIER_SHIFT_AMP);
+        CHECK(b.moving && b.shift_amp > 50.0f && b.shift_amp <= tune.barrier_shift_amp);
         const Vec2 start = b.segments[0][2 * BARRIER_MAX_COLS + 4].pos;
         const float gap = b.origin_x[b.wall_count - 1] - b.origin_x[0];
         float lo = 0.0f, hi = 0.0f;
-        for (int t = 0; t < (int)(BARRIER_SHIFT_PERIOD * (float)GAME_TICK_RATE); t++) {
+        for (int t = 0; t < (int)(tune.barrier_shift_period * (float)GAME_TICK_RATE); t++) {
             barriers_update(&b, GAME_TICK_DT);
             const int last = b.wall_count - 1;
-            CHECK(b.origin_x[0] - BARRIER_SEG_W * 0.5f >= BARRIER_SHIFT_MARGIN - 0.5f);
-            CHECK(b.origin_x[last] + (float)(b.cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f <= (float)GAME_WIDTH - BARRIER_SHIFT_MARGIN + 0.5f);
+            CHECK(b.origin_x[0] - BARRIER_SEG_W * 0.5f >= tune.barrier_shift_margin - 0.5f);
+            CHECK(b.origin_x[last] + (float)(b.cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f <= (float)GAME_WIDTH - tune.barrier_shift_margin + 0.5f);
             CHECK(SDL_fabsf((b.origin_x[last] - b.origin_x[0]) - gap) < 0.01f);   /* together: the gaps keep their size */
             CHECK(SDL_fabsf(b.shift - b.shift_prev) < 2.0f);                     /* a glide, never a jump */
             lo = SDL_min(lo, b.shift);
@@ -696,7 +697,7 @@ static void test_wall_layouts(void)
         CHECK(SDL_fabsf(b.segments[0][2 * BARRIER_MAX_COLS + 4].pos.x - (start.x + b.shift)) < 0.01f);   /* the cells moved too */
     }
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, true);
-    for (int t = 0; t < (int)(BARRIER_SHIFT_PERIOD * 0.25f * (float)GAME_TICK_RATE); t++) barriers_update(&b, GAME_TICK_DT);
+    for (int t = 0; t < (int)(tune.barrier_shift_period * 0.25f * (float)GAME_TICK_RATE); t++) barriers_update(&b, GAME_TICK_DT);
     const BarrierSegment *moved = &b.segments[0][2 * BARRIER_MAX_COLS + 6];
     CHECK(b.shift > b.shift_amp * 0.95f);
     CHECK(barriers_hit_box(&b, moved->pos, vec2(4.0f, 4.0f), 0, true) == moved);   /* found where it is now */

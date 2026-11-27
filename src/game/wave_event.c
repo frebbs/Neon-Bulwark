@@ -7,6 +7,7 @@
 #include <string.h>
 #include "core/config.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 static const char *const KEYS[WEVENT_COUNT]   = { "none", "meteors", "emp", "flare" };
 static const char *const TITLES[WEVENT_COUNT] = { "", "METEOR SHOWER", "EMP INCOMING", "SOLAR FLARE" };
@@ -59,16 +60,16 @@ static void spawn_meteor(WaveEvent *ev, float fall_speed, Rng *rng)
     for (int i = 0; i < METEOR_MAX; i++) {
         Meteor *m = &ev->meteors[i];
         if (m->alive) continue;
-        bool big = rng_float01(rng) < 0.35f;
-        float x  = rng_float_range(rng, 120.0f, (float)GAME_WIDTH - 120.0f);
+        bool big = rng_float01(rng) < tune.meteor_big_chance;
+        float x  = rng_float_range(rng, tune.meteor_spawn_margin, (float)GAME_WIDTH - tune.meteor_spawn_margin);
         *m = (Meteor){
             .alive  = true,
             .pos    = vec2(x, -60.0f),
             /* Leaning towards the middle, so none leaves by the side. */
-            .vel    = vec2((x < (float)GAME_WIDTH * 0.5f ? 1.0f : -1.0f) * rng_float_range(rng, 20.0f, 140.0f),
-                           rng_float_range(rng, 250.0f, 360.0f) * fall_speed),
-            .radius = (big ? 30.0f : 20.0f) * WORLD_SCALE,
-            .hp     = big ? 2 : 1,
+            .vel    = vec2((x < (float)GAME_WIDTH * 0.5f ? 1.0f : -1.0f) * rng_float_range(rng, tune.meteor_drift_min, tune.meteor_drift_max),
+                           rng_float_range(rng, tune.meteor_fall_min, tune.meteor_fall_max) * fall_speed),
+            .radius = (big ? tune.meteor_big_radius : tune.meteor_radius) * WORLD_SCALE,
+            .hp     = big ? tune.meteor_big_hp : tune.meteor_hp,
             .spin   = rng_float_range(rng, 0.0f, 6.28f),
         };
         m->prev_pos = m->pos;
@@ -92,14 +93,14 @@ int wave_event_update(WaveEvent *ev, float dt, float fall_speed, float ground_y,
     }
     if (ev->type == WEVENT_FLARE && ev->stage == WEV_ACTIVE) {
         ev->prev_flare_y = ev->flare_y;
-        ev->flare_y += (ground_y + FLARE_BAND) / FLARE_SWEEP_TIME * dt;
+        ev->flare_y += (ground_y + tune.flare_band) / tune.flare_sweep_time * dt;
     }
     if (ev->type == WEVENT_METEORS && ev->stage == WEV_ACTIVE && ev->to_spawn > 0) {
         ev->spawn_timer -= dt;
         if (ev->spawn_timer <= 0.0f) {
             spawn_meteor(ev, fall_speed, rng);
             ev->to_spawn--;
-            ev->spawn_timer = METEOR_SHOWER_TIME / (float)METEOR_COUNT * rng_float_range(rng, 0.5f, 1.5f);
+            ev->spawn_timer = tune.meteor_shower_time / (float)tune.meteor_count * rng_float_range(rng, tune.meteor_spawn_jitter_min, tune.meteor_spawn_jitter_max);
             /* ...but never so long that the rest can't come before the
              * shower ends (M14 review: a run of long gaps lost up to 3 of
              * the 14 rocks). */
@@ -115,19 +116,19 @@ int wave_event_update(WaveEvent *ev, float dt, float fall_speed, float ground_y,
     switch (ev->stage) {
     case WEV_WAITING:
         ev->stage = WEV_WARNING;
-        ev->timer = WEVENT_WARNING_TIME;
+        ev->timer = tune.wevent_warning_time;
         break;
     case WEV_WARNING:
         ev->stage = WEV_ACTIVE;
         if (ev->type == WEVENT_METEORS) {
-            ev->timer       = METEOR_SHOWER_TIME;
-            ev->to_spawn    = METEOR_COUNT;
+            ev->timer       = tune.meteor_shower_time;
+            ev->to_spawn    = tune.meteor_count;
             ev->spawn_timer = 0.0f;
         } else if (ev->type == WEVENT_EMP) {
-            ev->timer = EMP_TIME;
+            ev->timer = tune.emp_time;
         } else {
-            ev->timer   = FLARE_SWEEP_TIME;
-            ev->flare_y = ev->prev_flare_y = -FLARE_BAND;
+            ev->timer   = tune.flare_sweep_time;
+            ev->flare_y = ev->prev_flare_y = -tune.flare_band;
         }
         break;
     case WEV_ACTIVE:
@@ -186,7 +187,7 @@ void wave_event_draw(const WaveEvent *ev, Renderer *r, const Art *art, float alp
              * line, and heat shimmer: thin wavy lines rising off its front. */
             for (int k = 0; k < 5; k++) {
                 float x = (float)GAME_WIDTH * ((float)k + 0.5f) / 5.0f;
-                renderer_sprite(r, dot, vec2(x, y - FLARE_BAND * 0.4f), (float)GAME_WIDTH * 0.45f, FLARE_BAND * 2.2f, 0.0f, c);
+                renderer_sprite(r, dot, vec2(x, y - tune.flare_band * 0.4f), (float)GAME_WIDTH * 0.45f, tune.flare_band * 2.2f, 0.0f, c);
             }
             for (int k = 0; k < 9; k++) {
                 float x0 = 100.0f + (float)k * 215.0f, sway = 14.0f * SDL_sinf(ev->stage_time * 9.0f + (float)k * 1.7f);
@@ -194,7 +195,7 @@ void wave_event_draw(const WaveEvent *ev, Renderer *r, const Art *art, float alp
                           color_with_alpha(FLARE_COLOR, soft ? 0.12f : 0.25f));
             }
         } else {
-            renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, y - FLARE_BAND * 0.5f), (float)GAME_WIDTH + 80.0f, FLARE_BAND, c);
+            renderer_rect(r, vec2((float)GAME_WIDTH * 0.5f, y - tune.flare_band * 0.5f), (float)GAME_WIDTH + 80.0f, tune.flare_band, c);
         }
         neon_line(r, vec2(-40.0f, y), vec2((float)GAME_WIDTH + 40.0f, y), 4.0f, color_with_alpha(FLARE_COLOR, soft ? 0.5f : 0.9f));
     }

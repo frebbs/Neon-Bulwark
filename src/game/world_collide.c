@@ -1,6 +1,6 @@
 /* =============================================================================
  * game/world_collide.c: shots against everything
-
+ *
  * The player's shots (moving, trails, misses) against enemies, the boss,
  * hazards, the carrier and the walls; enemy shots against the walls and
  * the ship; the hit effects and the debris of broken wall cells. Split
@@ -10,11 +10,8 @@
 #include "game/world.h"
 #include "core/config.h"
 #include "game/world_internal.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define MISSILE_SCORE          25
-#define MINE_SCORE             20
-#define METEOR_SCORE          25      /* M11: a small meteor shot down... */
-#define METEOR_BIG_SCORE      50      /* ...and a big one */
 
 static const Color SPARK_ORANGE = { 1.0f, 0.6f, 0.2f, 1.0f };
 static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
@@ -98,7 +95,7 @@ static void use_shot(Bullet *b, bool laser)
 /* Player shots can shoot down enemy shots (sparks where the two met). */
 static void hit_enemy_shots(World *w, Bullet *b, Vec2 bullet_size, bool laser)
 {
-    const Vec2 shot_size = vec2(BULLET_HIT_W, BULLET_HIT_H);   /* enemy shots are always this size */
+    const Vec2 shot_size = vec2(tune.bullet_hit_w, tune.bullet_hit_h);   /* enemy shots are always this size */
     for (int j = 0; j < BULLET_POOL_SIZE; j++) {
         Bullet *eb = &w->enemy_bullets.items[j];
         if (eb->alive && aabb_overlap(b->pos, bullet_size, eb->pos, shot_size)) {
@@ -110,7 +107,7 @@ static void hit_enemy_shots(World *w, Bullet *b, Vec2 bullet_size, bool laser)
             world_add_trauma(w, 0.12f);
             use_shot(b, laser);
             eb->alive = false;
-            world_add_score(w, 5);
+            world_add_score(w, tune.shot_clash_score);
             return;
         }
     }
@@ -130,7 +127,7 @@ static void hit_hazards(World *w, Bullet *b, Vec2 bullet_size, bool laser)
             world_add_trauma(w, 0.12f);
             use_shot(b, laser);
             bomb->alive = false;
-            world_add_score(w, 10);
+            world_add_score(w, tune.bomb_shot_score);
             break;
         }
     }
@@ -145,7 +142,7 @@ static void hit_hazards(World *w, Bullet *b, Vec2 bullet_size, bool laser)
             world_add_trauma(w, 0.12f);
             use_shot(b, laser);
             m->alive = false;
-            world_add_score(w, MISSILE_SCORE);
+            world_add_score(w, tune.missile_score);
         }
     }
     const Vec2 mine_size = vec2(MINE_HIT_SIZE, MINE_HIT_SIZE);
@@ -154,7 +151,7 @@ static void hit_hazards(World *w, Bullet *b, Vec2 bullet_size, bool laser)
         if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, mine_size)) {
             world_emit(w, EVT_BOMB_SHOT, 2, m->pos.x);
             use_shot(b, laser);
-            world_add_score(w, MINE_SCORE);
+            world_add_score(w, tune.mine_score);
             world_explode_mine(w, m);
         }
     }
@@ -175,7 +172,7 @@ static void hit_meteors(World *w, Bullet *b, Vec2 bullet_size, bool laser)
         m->alive = false;
         particles_explosion(&w->particles, m->pos, METEOR_SPARKS);
         world_emit(w, EVT_METEOR_DESTROYED, big ? 1 : 0, m->pos.x);
-        world_add_score(w, big ? METEOR_BIG_SCORE : METEOR_SCORE);
+        world_add_score(w, big ? tune.meteor_big_score : tune.meteor_score);
     }
 }
 
@@ -255,8 +252,8 @@ bool world_collide_enemy_bullets(World *w)
      * (Walls/feature: before, the early return here let shots fly through
      * the walls for the 2 s after every respawn.) */
     const bool vulnerable = w->player.invuln_timer <= 0.0f;
-    const Vec2 bullet_size = vec2(BULLET_HIT_W, BULLET_HIT_H);
-    const Vec2 player_size = vec2(PLAYER_HIT_W, PLAYER_HIT_H);
+    const Vec2 bullet_size = vec2(tune.bullet_hit_w, tune.bullet_hit_h);
+    const Vec2 player_size = vec2(tune.player_hit_w, tune.player_hit_h);
 
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->enemy_bullets.items[i];

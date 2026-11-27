@@ -155,6 +155,11 @@ bindings, score tables), `achievements`, `wavegen` (wave file, generator, modes,
 `bosses`. A twelfth, `sizes`, fails if a file or function grows past the limits in CLAUDE.md
 (`tools/check_sizes.py`).
 
+**Tuning the game (M15):** every gameplay number (speeds, timers, chances, sizes, scores) is in
+[data/tuning.cfg](data/tuning.cfg), with what it means. Change a value and rebuild: every build,
+Release too, plays the file's numbers (the build stops with a message if a name or value is wrong).
+In a Debug build, **F7** re-reads the file while playing, to try a number before rebuilding.
+
 Two more tools (not part of the normal build):
 
 ```sh

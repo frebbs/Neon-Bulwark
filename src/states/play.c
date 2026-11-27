@@ -9,6 +9,36 @@
 #include "states/state.h"
 
 #include "core/app.h"
+#include "game/tuning.h"   /* F7: reload the tuning file (Debug) */
+
+#ifdef NEON_DEV_CHEATS
+/* Developer keys (Debug builds only, see CMakeLists.txt): infinite lives,
+ * skip a wave, and (M15) F7 re-reads data/tuning.cfg. */
+static void update_dev_keys(App *app)
+{
+    /* Developer cheats (Debug builds only, see CMakeLists.txt). The App keeps
+     * the infinite-lives switch so it survives starting a new game; the World
+     * is told about it every tick. */
+    if (input_pressed(&app->input, ACTION_DEV_LIVES)) {
+        app->dev_infinite_lives = !app->dev_infinite_lives;
+        SDL_Log("Dev cheat: infinite lives %s", app->dev_infinite_lives ? "ON" : "OFF");
+    }
+    if (app->world.cheat_infinite_lives != app->dev_infinite_lives) {
+        world_cheat_set_infinite_lives(&app->world, app->dev_infinite_lives);
+    }
+#ifdef NEON_TUNING_FILE
+    /* M15: try new numbers without rebuilding. The values apply at once; a
+     * rebuild bakes the file into every build anyway. */
+    if (input_pressed(&app->input, ACTION_DEV_TUNING)) {
+        tuning_load_file(&tune, NEON_TUNING_FILE);
+    }
+#endif
+    if (input_pressed(&app->input, ACTION_DEV_SKIP)) {
+        world_cheat_skip_wave(&app->world);
+        SDL_Log("Dev cheat: skipped to wave %d", app->world.wave);
+    }
+}
+#endif
 
 /* Boss music while a boss is on screen (flying in, fighting or blowing up),
  * the normal game music otherwise. app_play_music does nothing if that
@@ -62,20 +92,7 @@ static void play_update(App *app, float dt)
     }
 
 #ifdef NEON_DEV_CHEATS
-    /* Developer cheats (Debug builds only, see CMakeLists.txt). The App keeps
-     * the infinite-lives switch so it survives starting a new game; the World
-     * is told about it every tick. */
-    if (input_pressed(&app->input, ACTION_DEV_LIVES)) {
-        app->dev_infinite_lives = !app->dev_infinite_lives;
-        SDL_Log("Dev cheat: infinite lives %s", app->dev_infinite_lives ? "ON" : "OFF");
-    }
-    if (app->world.cheat_infinite_lives != app->dev_infinite_lives) {
-        world_cheat_set_infinite_lives(&app->world, app->dev_infinite_lives);
-    }
-    if (input_pressed(&app->input, ACTION_DEV_SKIP)) {
-        world_cheat_skip_wave(&app->world);
-        SDL_Log("Dev cheat: skipped to wave %d", app->world.wave);
-    }
+    update_dev_keys(app);
 #endif
 
     /* Accessibility (M10 stage 5). The speed setting can change in the pause

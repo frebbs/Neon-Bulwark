@@ -13,6 +13,11 @@ the number.
 A function is found the simple way the code is written here: a line that
 starts with a non-space character and ends in ')' (the signature), followed
 by a line that is just '{', up to the next line that is just '}'.
+
+KNOWN LIMIT (review T-03): only that house style is seen. A function with its
+'{' on the signature line, a one-line function, or one made by a macro is
+invisible to this check and could grow past the limit unnoticed. Keep to the
+house style (see CLAUDE.md) and the check keeps working.
 """
 import pathlib
 import sys

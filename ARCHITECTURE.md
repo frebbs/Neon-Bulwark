@@ -498,6 +498,36 @@ and `METEOR_COUNT` moved into headers.
 <= 80. `.clang-tidy` + the `tidy` target (clean on our code; the few deliberate exceptions carry a NOLINT with
 the reason). `neon_replay` (tools/replay.c) for refactors.
 
+## Tuning (M15)
+
+The game's "config manager": every gameplay number in one file, `data/tuning.cfg` (445 values: speeds,
+timers, chances, counts, sizes, scores, per area).
+- `src/game/tuning_list.h`: an X-macro list, one line per number: `TF(name, min, max, "meaning")` (float) or
+  `TI(...)` (int), grouped by `TSECTION("...")`. Included three times: `tuning.h` makes the `Tuning` struct
+  (one field each), `tuning.c` the name/range table (`TuneInfo`: key, type, offsetof, lo, hi, doc).
+- `tools/bake_tuning.py` (a build step, CMake custom command): checks `data/tuning.cfg` against the list (every
+  name present once, known, a number of the right kind, inside min..max; else the build stops with the line) and
+  writes `<build>/generated/tuning_values.h` (`TV(name, value)` lines). `tuning.c` includes it twice: as the
+  initial value of the global `Tuning tune` and as `BAKED` (for `tuning_reset` / `tuning_is_baked`). So every
+  build (Release too) and every test plays the file's values, with no start-up call and nothing read at run time.
+- Debug builds only: `NEON_TUNING_FILE` (the source tree's data/tuning.cfg) and `ACTION_DEV_TUNING` (F7, in
+  `states/play.c` `update_dev_keys`) call `tuning_load_file`: values are clamped, unknown names logged.
+- Rules read `tune.<name>`. Values were moved with `neon_replay` proving each step changed nothing (the same
+  fingerprint before and after). Not moved yet (next milestone): per-type tables (difficulty profiles, boss types and
+  variants, wall tiers, ships, weapons, upgrades), "feel" numbers (screen shake, music intensity, warp), HUD/menu
+  layout, and 10 numbers that share a line with another one.
+- Review round (2026-11-27): tests no longer repeat tuned numbers (player speed, slow-mo factor, boss / turret /
+  carrier / medal / drone / 1-UP / bonus scores read `tune.`); retunes of 22 values (some by hand, 16 at random,
+  +-10%) found brittle tests, made robust: the Warden-laser test stands under the warning line, the Bastion shot
+  starts just below the ring, the achievements bot session holds enemy fire, the campaign guard judges the worst
+  wave by its average, the demo-bot miss limit is 20% (about 12% today). A Teleporter's target slot is checked
+  again at the jump (the row may have slid it off screen). The upgrade cards also take the fixed menu keys
+  (review F-01). stb_vorbis is compiled in `audio/stb_vorbis_impl.c` (music.c sees its header part only), so the
+  `tidy` target, now a gate (`WarningsAsErrors: '*'`), skips vendored code. First start after the rename copies
+  old saves from the Neon Invaders folder into an empty Neon Bulwark one (`kv_migrate_old_saves`, review N-01).
+- Tests: `test_tuning` (test_systems: unique names, every value inside its range and documented, starts baked;
+  parse sets / clamps / ignores; reset), ctest `tuning_bake_rejects` (the bake refuses tests/data/tuning_bad.cfg).
+
 ## Build
 
 - CMake, C17, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes` on all targets.

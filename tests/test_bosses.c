@@ -17,6 +17,7 @@
 #include "game/wave.h"
 #include "game/boss_internal.h"   /* white-box: boss_add_arc (M14) */
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 
 
@@ -198,7 +199,10 @@ static void test_bastion_shield(void)
     for (int k = 0; k < 2; k++) {
         int hp = w.boss.hp;
         Vec2 core = boss_core_pos(&w.boss);
-        Bullet *b = bullet_spawn(&w.player_bullets, vec2(core.x, core.y + 200.0f), vec2(0.0f, -1500.0f));
+        /* From just below the ring, so it arrives in a couple of ticks,
+         * before the patrolling boss moves away (M15 review: from further
+         * down it could miss, depending on the boss's timers). */
+        Bullet *b = bullet_spawn(&w.player_bullets, vec2(core.x, core.y + 70.0f), vec2(0.0f, -1500.0f));
         bool blocked = false;
         for (int s = 0; s < 20 && b->alive; s++) {
             w.boss.shield_angle = angles[k];
@@ -207,7 +211,7 @@ static void test_bastion_shield(void)
             blocked = blocked || saw(&w, EVT_BOSS_ARMOR_HIT, 1);
         }
         if (k == 0) CHECK(blocked && w.boss.hp == hp);       /* a solid segment */
-        else        CHECK(!blocked && w.boss.hp == hp - BOSS_CORE_DAMAGE);  /* through the gap to the core */
+        else        CHECK(!blocked && w.boss.hp == hp - tune.boss_core_damage);  /* through the gap to the core */
     }
 }
 
@@ -417,7 +421,7 @@ static void test_drones(void)
         tick(&w, &in);
         killed = saw(&w, EVT_ENEMY_KILLED, ENEMY_DRONE);
     }
-    CHECK(killed && w.score == score + 20);
+    CHECK(killed && w.score == score + tune.enemy_score_drone);
 }
 
 /* Classic: each boss once, in its own boss wave. */
@@ -446,7 +450,7 @@ static void test_classic_bosses(void)
  * core are left out: those stop at the part / core instead. */
 static void test_hit_outline(void)
 {
-    const Vec2 shot = vec2(BULLET_HIT_W, BULLET_HIT_H);
+    const Vec2 shot = vec2(tune.bullet_hit_w, tune.bullet_hit_h);
     int checked = 0;
     for (int t = 0; t < BOSS_TYPE_COUNT; t++) {
         Boss b;
@@ -489,8 +493,8 @@ static void test_boss_sizes(void)
 {
     for (int t = 0; t < BOSS_TYPE_COUNT; t++) {
         const BossTypeInfo *info = boss_type_info((BossType)t);
-        float top = info->hover_y - BOSS_BOB - info->art_top;
-        float bottom = info->hover_y + BOSS_BOB + info->bottom;
+        float top = info->hover_y - tune.boss_bob - info->art_top;
+        float bottom = info->hover_y + tune.boss_bob + info->bottom;
         if (top < BOSS_UI_BOTTOM) printf("  %s reaches up to y %.0f\n", info->name, (double)top);
         CHECK(top >= BOSS_UI_BOTTOM);
         CHECK(bottom < WORLD_BARRIER_Y - 150.0f);

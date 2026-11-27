@@ -123,8 +123,6 @@ enum {
 };
 
 /* Collision size of a normal enemy (Splitlings are smaller: enemy_hit_size). */
-#define ENEMY_HIT_W (60.0f * WORLD_SCALE)
-#define ENEMY_HIT_H (44.0f * WORLD_SCALE)
 
 /* How a row of the grid moves (M11 "living formations"). */
 typedef enum RowMove {

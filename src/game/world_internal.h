@@ -37,9 +37,7 @@ void world_boss_defeated(World *w);
  * functions each file offers the others.
  * --------------------------------------------------------------------------- */
 
-#define HITSTOP_PLAYER_DEATH 8       /* ticks frozen (8/60 s = 0.13 s) */
 #define CENTER_X ((float)GAME_WIDTH * 0.5f)
-#define BOMB_MAX_FALL       520.0f   /* terminal speed, x the difficulty's bullet speed */
 
 /* --- in game/world.c --- */
 /* Fills in an event with a snapshot of the game right now. A "compound

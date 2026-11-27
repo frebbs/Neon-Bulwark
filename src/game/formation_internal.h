@@ -11,14 +11,7 @@
 #include "game/formation.h"
 #include "core/config.h"   /* WORLD_SCALE */
 
-#define CELL_W            (110.0f * WORLD_SCALE)   /* horizontal spacing between enemies */
-#define SCREEN_MARGIN      40.0f   /* how close to the screen edge they come */
 /* Drones. */
-#define DRONE_FALL        125.0f   /* steady downward speed */
-#define TELEPORT_WARN      0.7f    /* seconds of shimmer (and a ghost at the new slot) before a jump */
-#define TELEPORT_MIN       3.0f    /* seconds between jumps: at least...                    */
-#define TELEPORT_MAX       6.0f    /* ...and at most                                        */
-#define ELITE_SIZE         1.7f    /* an Elite is this much bigger than a normal enemy      */
 
 /* --- in game/formation.c --- */
 /* The row and column of a GRID enemy, from where it sits in the array.

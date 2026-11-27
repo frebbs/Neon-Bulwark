@@ -9,6 +9,7 @@
 #include "game/world.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 static const Color LABEL  = { 0.3f, 0.85f, 1.0f, 0.75f };
 /* Kept below 1.0: neon_line doubles it, and near-white text bloomed too much. */
@@ -131,7 +132,7 @@ static void draw_weapon(const Player *p, Renderer *r)
         renderer_triangle(r, vec2(c.x, c.y - h), vec2(c.x + w, c.y), vec2(c.x, c.y + h), pip);
         renderer_triangle(r, vec2(c.x, c.y - h), vec2(c.x - w, c.y), vec2(c.x, c.y + h), pip);
     }
-    float left = SDL_min(p->weapon_time / (WEAPON_TIME * p->mods.duration), 1.0f);   /* 1 = full .. 0 = empty */
+    float left = SDL_min(p->weapon_time / (tune.weapon_time * p->mods.duration), 1.0f);   /* 1 = full .. 0 = empty */
     float rate  = r->style.reduce_flashing ? 4.0f : 6.0f;   /* slower with reduce flashing */
     bool  blink = p->weapon_time < 3.0f && ((int)(p->weapon_time * rate) % 2) == 1;
     if (!blink) {
@@ -192,8 +193,8 @@ static void draw_active(const struct World *w, Renderer *r)
     float x = from_centre((float)GAME_WIDTH * 0.5f - 230.0f, s);   /* tags laid out left to right from here */
     struct { bool on; PickupType type; float left; } tags[3] = {
         { w->player.shield,           PICKUP_SHIELD, -1.0f },
-        { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / (DRONE_TIME * w->player.mods.duration) },
-        { w->slowmo_time > 0.0f,       PICKUP_SLOWMO, w->slowmo_time / (SLOWMO_TIME * w->player.mods.duration) },
+        { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / (tune.drone_time * w->player.mods.duration) },
+        { w->slowmo_time > 0.0f,       PICKUP_SLOWMO, w->slowmo_time / (tune.slowmo_time * w->player.mods.duration) },
     };
     for (int i = 0; i < 3; i++) {
         if (!tags[i].on) continue;
