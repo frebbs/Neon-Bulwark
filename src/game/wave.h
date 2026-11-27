@@ -25,6 +25,8 @@
  *     event = meteors          <- M11, optional: meteors, emp or flare during the wave
  *     entry = sides            <- M11, optional: how the enemies fly in:
  *                                 sides, top, loop, cross (none = already there)
+ *     layout = bulwark         <- optional (walls stage 2): standard, outposts,
+ *                                 bulwark or citadel
  *     walls = phase            <- optional: the wall tier (grid, reinforced,
  *                                 phase, aegis); without it, by wave number
  *   (a row shorter than the wave's widest is centred under it)
@@ -68,7 +70,8 @@ enum {
     WAVE_MOD_NO_COVER   = 1u << 2,   /* NO COVER: no barriers this wave */
     WAVE_MOD_DIVE_STORM = 1u << 3,   /* DIVE STORM: Divers peel off twice as often, more at once */
     WAVE_MOD_LOW        = 1u << 4,   /* LOW ORBIT: the formation starts two rows lower */
-    WAVE_MOD_COUNT      = 5,         /* how many there are (not a flag) */
+    WAVE_MOD_SHIFT      = 1u << 5,   /* SHIFTING COVER (walls stage 2): the walls slide side to side */
+    WAVE_MOD_COUNT      = 6,         /* how many there are (not a flag) */
 };
 #define WAVE_MOD_BONUS 0.5f          /* +50% wave-clear bonus per modifier */
 #define WAVE_SPREAD_MAX 1.35f        /* the widest spacing a wave may ask for */
@@ -102,6 +105,7 @@ typedef struct WaveDef {
     EntryStyle entry;         /* M11: how the enemies fly in (ENTRY_NONE = already in place) */
     WaveEventType event;      /* M11: a meteor shower, EMP or solar flare during the wave (WEVENT_NONE: none) */
     WallTier  walls;          /* the wall tier; WALL_AUTO (0) = by wave number (wall_tier_for_wave) */
+    WallLayout layout;        /* walls stage 2: how the walls stand (0 = the tier's STANDARD set-up) */
     BossType    boss_type;    /* WAVE_BOSS: which boss */
     BossVariant boss_variant; /* WAVE_BOSS: and which twist on it */
 } WaveDef;

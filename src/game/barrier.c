@@ -20,11 +20,17 @@
  * Shapes
  *
  * '#' = a cell, '.' = empty. Each row is a string, top row first; all rows
- * of one shape have the same length (its width in cells, <= 20). They are
+ * of one shape have the same length (its width in cells, <= BARRIER_MAX_COLS). They are
  * static const, so they live in read-only memory and cost nothing per wall.
  * --------------------------------------------------------------------------- */
 
-typedef enum WallShape { SHAPE_ARCH, SHAPE_CHEVRON, SHAPE_BUNKER, SHAPE_DOME, SHAPE_FORTRESS, SHAPE_COUNT } WallShape;
+typedef enum WallShape {
+    SHAPE_ARCH, SHAPE_CHEVRON, SHAPE_BUNKER, SHAPE_DOME, SHAPE_FORTRESS,
+    /* Stage 2: a SMALL and a LARGE shape for each tier (the layouts). */
+    SHAPE_POST, SHAPE_LONG_ARCH, SHAPE_PILLBOX, SHAPE_BUNKER_LINE,
+    SHAPE_MINI_DOME, SHAPE_WIDE_DOME, SHAPE_TOWER, SHAPE_GREAT_FORTRESS,
+    SHAPE_COUNT
+} WallShape;
 
 /* const char *const: the pointers can't be changed and neither can the
  * characters they point at. */
@@ -69,6 +75,70 @@ static const char *const SHAPES[SHAPE_COUNT][BARRIER_ROWS] = {
         "#######......#######",
         "######........######",
     },
+    [SHAPE_POST] = {   /* stage 2, Grid SMALL: a little arch (8) */
+        "..####..",
+        ".######.",
+        "########",
+        "########",
+        "###..###",
+        "##....##",
+    },
+    [SHAPE_LONG_ARCH] = {   /* stage 2, Grid LARGE: a long arch on three legs (24) */
+        "...##################...",
+        ".######################.",
+        "########################",
+        "########################",
+        "#####....######....#####",
+        "####......####......####",
+    },
+    [SHAPE_PILLBOX] = {   /* stage 2, Reinforced SMALL: a pillbox with firing slits (8) */
+        "..####..",
+        "########",
+        "##.##.##",
+        "########",
+        "########",
+        "###..###",
+    },
+    [SHAPE_BUNKER_LINE] = {   /* stage 2, Reinforced LARGE: a long bunker with two slits (24) */
+        "....################....",
+        "..####################..",
+        "########.######.########",
+        "########.######.########",
+        "########################",
+        "####......####......####",
+    },
+    [SHAPE_MINI_DOME] = {   /* stage 2, Phase SMALL: a tiny dome (7) */
+        "..###..",
+        ".#####.",
+        "#######",
+        "#######",
+        "##...##",
+        "#.....#",
+    },
+    [SHAPE_WIDE_DOME] = {   /* stage 2, Phase LARGE: a wide dome on three feet (22) */
+        ".......########.......",
+        "....##############....",
+        "..##################..",
+        "######################",
+        "######....##....######",
+        "####......##......####",
+    },
+    [SHAPE_TOWER] = {   /* stage 2, Aegis SMALL: a watchtower with battlements (9) */
+        "##.###.##",
+        "#########",
+        "#########",
+        "#########",
+        "###...###",
+        "##.....##",
+    },
+    [SHAPE_GREAT_FORTRESS] = {   /* stage 2, Aegis LARGE: a great fortress (26) */
+        "..####..####..####..####..",
+        "##########################",
+        "##########################",
+        "##########################",
+        "########..........########",
+        "#######............#######",
+    },
 };
 
 /* ---------------------------------------------------------------------------
@@ -108,6 +178,53 @@ static const WallShape TIER_SHAPES[WALL_TIER_COUNT][BARRIER_MAX_WALLS] = {
     [WALL_AEGIS]      = { SHAPE_FORTRESS, SHAPE_FORTRESS, SHAPE_FORTRESS },
 };
 
+/* Stage 2: each tier's shape for each wall SIZE (the layouts ask for sizes,
+ * so every tier keeps its own look in every layout). */
+static const WallShape SIZE_SHAPES[WALL_TIER_COUNT][WALL_SIZE_COUNT] = {
+    [WALL_GRID]       = { SHAPE_POST,      SHAPE_ARCH,     SHAPE_LONG_ARCH },
+    [WALL_REINFORCED] = { SHAPE_PILLBOX,   SHAPE_BUNKER,   SHAPE_BUNKER_LINE },
+    [WALL_PHASE]      = { SHAPE_MINI_DOME, SHAPE_DOME,     SHAPE_WIDE_DOME },
+    [WALL_AEGIS]      = { SHAPE_TOWER,     SHAPE_FORTRESS, SHAPE_GREAT_FORTRESS },
+};
+
+/* Stage 2: the layouts (chosen: "layout + a small twist each").
+ * A blast_scale of 1 and regen_time of 0 mean "no change". */
+static const WallLayoutInfo LAYOUTS[WALL_LAYOUT_COUNT] = {
+    [WALL_LAYOUT_STANDARD] = {
+        .name = "STANDARD", .key = "standard", .twist = "", .walls = 0,
+        .blast_scale = 1.0f,
+    },
+    [WALL_LAYOUT_OUTPOSTS] = {
+        .name = "OUTPOSTS", .key = "outposts", .twist = "SIX SMALL POSTS - TOUGHER CELLS", .walls = 6,
+        .sizes = { WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL },
+        .hp_bonus = 1, .blast_scale = 1.0f,
+    },
+    [WALL_LAYOUT_BULWARK] = {
+        .name = "BULWARK", .key = "bulwark", .twist = "TWO GREAT WALLS - SMALLER BLAST HOLES", .walls = 2,
+        .sizes = { WALL_LARGE, WALL_LARGE },
+        .blast_scale = 0.75f,
+    },
+    [WALL_LAYOUT_CITADEL] = {
+        .name = "CITADEL", .key = "citadel", .twist = "THE WALLS REBUILD THEMSELVES", .walls = 3,
+        .sizes = { WALL_MEDIUM, WALL_LARGE, WALL_MEDIUM },
+        .blast_scale = 1.0f, .regen_time = 2.5f,
+    },
+};
+
+const WallLayoutInfo *wall_layout_info(WallLayout layout)
+{
+    if (layout < 0 || layout >= WALL_LAYOUT_COUNT) layout = WALL_LAYOUT_STANDARD;
+    return &LAYOUTS[layout];
+}
+
+WallLayout wall_layout_from_key(const char *key)
+{
+    for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
+        if (SDL_strcasecmp(key, LAYOUTS[l].key) == 0) return (WallLayout)l;
+    }
+    return WALL_LAYOUT_COUNT;
+}
+
 const WallTierInfo *wall_tier_info(WallTier tier)
 {
     if (tier <= WALL_AUTO || tier >= WALL_TIER_COUNT) tier = WALL_GRID;
@@ -140,19 +257,49 @@ const WallTierInfo *barriers_info(const Barriers *b)
  * Building
  * --------------------------------------------------------------------------- */
 
+/* Moves every wall (and every cell in it) so the row sits 'shift' units
+ * from where it was built. Only the change since the last call is added,
+ * so positions never drift from repeated rounding of a sine. */
+static void shift_to(Barriers *b, float shift)
+{
+    const float dx = shift - b->shift;
+    b->shift = shift;
+    for (int w = 0; w < b->wall_count; w++) {
+        b->origin_x[w] += dx;   /* cell_range divides by the grid from here */
+        for (int i = 0; i < BARRIER_CELLS; i++) b->segments[w][i].pos.x += dx;
+    }
+}
+
+/* Where the swing is 't' seconds after the walls were built. */
+static float swing_at(const Barriers *b, float t)
+{
+    return b->shift_amp * SDL_sinf(t * (2.0f * SDL_PI_F / BARRIER_SHIFT_PERIOD));
+}
+
 void barriers_reset(Barriers *b, float y, int hp, WallTier tier)
+{
+    barriers_build(b, y, hp, tier, WALL_LAYOUT_STANDARD, false);
+}
+
+void barriers_build(Barriers *b, float y, int hp, WallTier tier, WallLayout layout, bool moving)
 {
     memset(b, 0, sizeof *b);
     const WallTierInfo *info = wall_tier_info(tier);
-    b->tier       = (tier > WALL_AUTO && tier < WALL_TIER_COUNT) ? tier : WALL_GRID;
-    b->max_hp     = SDL_max(hp, 1) + info->hp_bonus;
-    b->wall_count = info->walls;
+    const WallLayoutInfo *lay = wall_layout_info(layout);
+    b->tier        = (tier > WALL_AUTO && tier < WALL_TIER_COUNT) ? tier : WALL_GRID;
+    b->layout      = (layout > WALL_LAYOUT_STANDARD && layout < WALL_LAYOUT_COUNT) ? layout : WALL_LAYOUT_STANDARD;
+    b->max_hp      = SDL_max(hp, 1) + info->hp_bonus + lay->hp_bonus;
+    b->blast_scale = info->blast_scale * lay->blast_scale;
+    b->regen_time  = lay->regen_time;
+    /* STANDARD (walls 0) keeps the tier's own count and shapes. */
+    b->wall_count  = (lay->walls > 0) ? lay->walls : info->walls;
     b->origin_y   = y - (float)(BARRIER_ROWS - 1) * 0.5f * BARRIER_STEP_Y;
     const float half_height = (float)(BARRIER_ROWS - 1) * 0.5f * BARRIER_STEP_Y + BARRIER_SEG_H * 0.5f;
     b->top    = y - half_height;
     b->bottom = y + half_height;
     for (int w = 0; w < b->wall_count; w++) {
-        const char *const *shape = SHAPES[TIER_SHAPES[b->tier][w]];   /* an array of row strings */
+        WallShape id = (lay->walls > 0) ? SIZE_SHAPES[b->tier][lay->sizes[w]] : TIER_SHAPES[b->tier][w];
+        const char *const *shape = SHAPES[id];   /* an array of row strings */
         int cols = (int)strlen(shape[0]);
         b->cols[w] = cols;
         /* Walls evenly spaced: at 1/(n+1), 2/(n+1)... of the screen width. */
@@ -162,10 +309,29 @@ void barriers_reset(Barriers *b, float y, int hp, WallTier tier)
             for (int col = 0; col < cols; col++) {
                 BarrierSegment *s = &b->segments[w][row * BARRIER_MAX_COLS + col];
                 s->pos = vec2(b->origin_x[w] + (float)col * BARRIER_STEP_X, b->origin_y + (float)row * BARRIER_STEP_Y);
+                b->solid[w][row * BARRIER_MAX_COLS + col] = (shape[row][col] == '#');
                 s->hp  = (shape[row][col] == '#') ? b->max_hp : 0;
             }
         }
     }
+    /* Sliding: as far as the nearer screen edge allows, up to the full
+     * swing. The walls are evenly spread, so both ends are about the same. */
+    b->moving = moving && b->wall_count > 0;
+    if (b->moving) {
+        const int last = b->wall_count - 1;
+        float left  = b->origin_x[0] - BARRIER_SEG_W * 0.5f;
+        float right = b->origin_x[last] + (float)(b->cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f;
+        float room  = SDL_min(left, (float)GAME_WIDTH - right) - BARRIER_SHIFT_MARGIN;
+        b->shift_amp = clampf(room, 0.0f, BARRIER_SHIFT_AMP);
+    }
+}
+
+void barriers_set_move_time(Barriers *b, float t)
+{
+    if (!b->moving) return;
+    b->move_time = t;
+    shift_to(b, swing_at(b, t));
+    b->shift_prev = b->shift;   /* a jump, not a glide: nothing to blend from */
 }
 
 /* ---------------------------------------------------------------------------
@@ -251,7 +417,7 @@ int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size)
 
 int barriers_erase_circle(Barriers *b, Vec2 center, float radius)
 {
-    radius *= barriers_info(b)->blast_scale;
+    radius *= b->blast_scale;   /* tier x layout (0 for "no walls": outside_band says no) */
     if (outside_band(b, center, radius * 2.0f)) return 0;
     int removed = 0;
     for (int w = 0; w < b->wall_count; w++) {
@@ -307,6 +473,36 @@ int barriers_alive_count(const Barriers *b)
     return n;
 }
 
+/* Is cell (row, col) of wall w there and alive? Outside the grid = no. */
+static bool alive_at(const Barriers *b, int w, int row, int col)
+{
+    if (row < 0 || row >= BARRIER_ROWS || col < 0 || col >= b->cols[w]) return false;
+    return b->segments[w][row * BARRIER_MAX_COLS + col].hp > 0;
+}
+
+/* CITADEL: grows one lost cell of wall 'w' back. Only a cell that belongs
+ * to the shape and touches a living cell (walls grow from what's left, not
+ * out of thin air). The search starts somewhere different every time (a
+ * step of 37, which shares no factor with the cell count's usual sizes), so
+ * the wall heals all over rather than always in its top-left corner. */
+static void regrow_one(Barriers *b, int w)
+{
+    const int cols = b->cols[w], n = cols * BARRIER_ROWS;
+    const int start = (int)((b->regen_count * 37u) % (unsigned)n);
+    for (int k = 0; k < n; k++) {
+        int j = (start + k) % n, row = j / cols, col = j % cols;
+        int index = row * BARRIER_MAX_COLS + col;
+        BarrierSegment *s = &b->segments[w][index];
+        if (!b->solid[w][index] || s->hp > 0) continue;
+        if (!alive_at(b, w, row - 1, col) && !alive_at(b, w, row + 1, col) &&
+            !alive_at(b, w, row, col - 1) && !alive_at(b, w, row, col + 1)) continue;
+        s->hp    = b->max_hp;
+        s->flash = FLASH_TIME;   /* a blink as it appears */
+        b->regen_count++;
+        return;
+    }
+}
+
 void barriers_update(Barriers *b, float dt)
 {
     b->time += dt;
@@ -315,6 +511,18 @@ void barriers_update(Barriers *b, float dt)
             BarrierSegment *s = &b->segments[w][i];
             s->flash = SDL_max(s->flash - dt, 0.0f);
         }
+        if (b->regen_time > 0.0f) {
+            b->regen_clock[w] += dt;
+            if (b->regen_clock[w] >= b->regen_time) {
+                b->regen_clock[w] -= b->regen_time;
+                regrow_one(b, w);
+            }
+        }
+    }
+    b->shift_prev = b->shift;
+    if (b->moving) {
+        b->move_time += dt;
+        shift_to(b, swing_at(b, b->move_time));
     }
 }
 
@@ -332,13 +540,6 @@ static unsigned cell_hash(int wall, int index)
     h *= 0x5bd1e995u;
     h ^= h >> 15;
     return h & 1023u;
-}
-
-/* Is cell (row, col) of wall w there and alive? Outside the grid = no. */
-static bool alive_at(const Barriers *b, int w, int row, int col)
-{
-    if (row < 0 || row >= BARRIER_ROWS || col < 0 || col >= b->cols[w]) return false;
-    return b->segments[w][row * BARRIER_MAX_COLS + col].hp > 0;
 }
 
 /* How bright each tier's pattern makes the cell at 'p' (around 1). */
@@ -371,7 +572,7 @@ static float tier_pattern(WallTier tier, Vec2 p, int row, float t)
     }
 }
 
-void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick)
+void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick, float alpha)
 {
     if (b->wall_count == 0) return;
     const WallTierInfo *info = barriers_info(b);
@@ -381,6 +582,9 @@ void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick)
      * that follows every notch and hole. */
     const float ex = hw + BARRIER_GAP * 0.5f, ey = hh + BARRIER_GAP * 0.5f;
     const Color crack = { 0.02f, 0.0f, 0.04f, 0.85f };
+    /* Sliding walls: the cells hold this tick's position; draw them where
+     * they were part-way since the last tick (0 for walls standing still). */
+    const float glide = lerpf(b->shift_prev, b->shift, alpha) - b->shift;
 
     for (int w = 0; w < b->wall_count; w++) {
         for (int row = 0; row < BARRIER_ROWS; row++) {
@@ -417,11 +621,11 @@ void barriers_draw(const Barriers *b, Renderer *r, Uint64 tick)
                  * the cells only show where damage has carved them out. */
                 Color fill = c;
                 fill.a *= 0.4f;   /* see-through inside, so the rim carries the glow */
-                renderer_rect(r, s->pos, BARRIER_STEP_X, BARRIER_STEP_Y, fill);
+                renderer_rect(r, vec2(s->pos.x + glide, s->pos.y), BARRIER_STEP_X, BARRIER_STEP_Y, fill);
 
                 /* Rim: only the edges that face an empty cell or the outside. */
                 Color rim = color_scale(c, 1.15f);
-                Vec2 p = s->pos;
+                Vec2 p = vec2(s->pos.x + glide, s->pos.y);
                 if (!alive_at(b, w, row - 1, col)) neon_line(r, vec2(p.x - ex, p.y - ey), vec2(p.x + ex, p.y - ey), 1.6f, rim);
                 if (!alive_at(b, w, row + 1, col)) neon_line(r, vec2(p.x - ex, p.y + ey), vec2(p.x + ex, p.y + ey), 1.6f, rim);
                 if (!alive_at(b, w, row, col - 1)) neon_line(r, vec2(p.x - ex, p.y - ey), vec2(p.x - ex, p.y + ey), 1.6f, rim);

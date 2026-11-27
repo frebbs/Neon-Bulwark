@@ -21,6 +21,7 @@ static const struct { const char *name, *key; } MODS[WAVE_MOD_COUNT] = {
     { "NO COVER",   "nocover" },
     { "DIVE STORM", "divestorm" },
     { "LOW ORBIT",  "low" },
+    { "SHIFTING COVER", "shifting" },   /* walls stage 2 */
 };
 
 const char *wave_mod_name(int index) { return (index >= 0 && index < WAVE_MOD_COUNT) ? MODS[index].name : "?"; }
@@ -203,6 +204,13 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
             SDL_Log("Waves: unknown walls '%s' (grid, reinforced, phase or aegis)", value);
         } else {
             ps->current->walls = tier;
+        }
+    } else if (strcmp(key, "layout") == 0) {   /* walls stage 2 */
+        WallLayout layout = wall_layout_from_key(value);
+        if (layout == WALL_LAYOUT_COUNT) {
+            SDL_Log("Waves: unknown layout '%s' (standard, outposts, bulwark or citadel)", value);
+        } else {
+            ps->current->layout = layout;
         }
     } else if (strcmp(key, "modifiers") == 0) {
         /* A comma-separated list: "fast, barrage". strstr finds a key
