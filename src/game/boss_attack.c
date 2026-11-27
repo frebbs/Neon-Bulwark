@@ -1,6 +1,6 @@
-3/* =============================================================================
+/* =============================================================================
  * game/boss_attack.c: the bosses' weapons and attack scripts
-
+ *
  * Small weapon builders (an aimed shot, a fan, an arc with a gap, drones,
  * mines, missiles) and one ATTACK SCRIPT per boss type that decides, each
  * tick, what to fire. Everything is written into a BossActions list; the
