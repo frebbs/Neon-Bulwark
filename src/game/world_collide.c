@@ -61,7 +61,7 @@ void world_update_player_bullets(World *w, float dt)
  * EVT_BARRIER_HIT value: 0 = player shot, 1 = enemy shot. */
 static void barrier_hit_effects(World *w, const BarrierSegment *seg, int who)
 {
-    particles_sparks(&w->particles, seg->pos, SPARK_GREEN, seg->hp > 0 ? 5 : 12, who == 0 ? 1.0f : -1.0f);
+    particles_sparks(&w->particles, seg->pos, SPARK_GREEN, seg->hp > 0 ? tune.fx_sparks_wall_hit : tune.fx_sparks_wall_break, who == 0 ? 1.0f : -1.0f);
     world_emit(w, EVT_BARRIER_HIT, who, seg->pos.x);
     if (seg->hp == 0) {
         world_emit(w, EVT_BARRIER_BROKEN, 1, seg->pos.x);
@@ -77,7 +77,7 @@ void world_wall_debris(World *w)
 {
     Barriers *b = &w->barriers;
     const Color color = barriers_info(b)->color;
-    int chips = (b->broken_count > 40) ? 1 : 2;
+    int chips = (b->broken_count > tune.fx_wall_chip_busy) ? 1 : 2;
     for (int i = 0; i < b->broken_count; i++) {
         particles_debris(&w->particles, b->broken[i], color, chips);
     }
@@ -101,10 +101,10 @@ static void hit_enemy_shots(World *w, Bullet *b, Vec2 bullet_size, bool laser)
         if (eb->alive && aabb_overlap(b->pos, bullet_size, eb->pos, shot_size)) {
             /* Sparks where the two shots met (halfway between them). */
             Vec2 mid = vec2_lerp(b->pos, eb->pos, 0.5f);
-            particles_sparks(&w->particles, mid, SPARK_ORANGE, 8, 0.0f);
-            particles_sparks(&w->particles, mid, SPARK_CYAN, 6, 0.0f);
+            particles_sparks(&w->particles, mid, SPARK_ORANGE, tune.fx_sparks_clash_orange, 0.0f);
+            particles_sparks(&w->particles, mid, SPARK_CYAN, tune.fx_sparks_clash_cyan, 0.0f);
             world_emit(w, EVT_SHOT_CLASH, 0, mid.x);
-            world_add_trauma(w, 0.12f);
+            world_add_trauma(w, tune.shake_shot_down);
             use_shot(b, laser);
             eb->alive = false;
             world_add_score(w, tune.shot_clash_score);
@@ -118,13 +118,13 @@ static void hit_enemy_shots(World *w, Bullet *b, Vec2 bullet_size, bool laser)
  * they're far away). */
 static void hit_hazards(World *w, Bullet *b, Vec2 bullet_size, bool laser)
 {
-    const Vec2 bomb_size = vec2(BOMB_HIT_SIZE, BOMB_HIT_SIZE);
+    const Vec2 bomb_size = vec2((tune.bomb_hit_size * WORLD_SCALE), (tune.bomb_hit_size * WORLD_SCALE));
     for (int j = 0; j < BOMB_MAX; j++) {
         Bomb *bomb = &w->hazards.bombs[j];
         if (bomb->alive && aabb_overlap(b->pos, bullet_size, bomb->pos, bomb_size)) {
-            particles_sparks(&w->particles, bomb->pos, SPARK_PINK, 12, 0.0f);
+            particles_sparks(&w->particles, bomb->pos, SPARK_PINK, tune.fx_sparks_bomb_shot, 0.0f);
             world_emit(w, EVT_BOMB_SHOT, 0, bomb->pos.x);   /* its own event: "Bullet Ballet" counts enemy SHOTS only */
-            world_add_trauma(w, 0.12f);
+            world_add_trauma(w, tune.shake_shot_down);
             use_shot(b, laser);
             bomb->alive = false;
             world_add_score(w, tune.bomb_shot_score);
@@ -133,19 +133,19 @@ static void hit_hazards(World *w, Bullet *b, Vec2 bullet_size, bool laser)
     }
     if (!b->alive) return;
 
-    const Vec2 missile_size = vec2(MISSILE_HIT_SIZE, MISSILE_HIT_SIZE);
+    const Vec2 missile_size = vec2((tune.missile_hit_size * WORLD_SCALE), (tune.missile_hit_size * WORLD_SCALE));
     for (int j = 0; j < MISSILE_MAX && b->alive; j++) {
         Missile *m = &w->hazards.missiles[j];
         if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, missile_size)) {
-            particles_sparks(&w->particles, m->pos, SPARK_PINK, 12, 0.0f);
+            particles_sparks(&w->particles, m->pos, SPARK_PINK, tune.fx_sparks_missile_shot, 0.0f);
             world_emit(w, EVT_BOMB_SHOT, 1, m->pos.x);
-            world_add_trauma(w, 0.12f);
+            world_add_trauma(w, tune.shake_shot_down);
             use_shot(b, laser);
             m->alive = false;
             world_add_score(w, tune.missile_score);
         }
     }
-    const Vec2 mine_size = vec2(MINE_HIT_SIZE, MINE_HIT_SIZE);
+    const Vec2 mine_size = vec2((tune.mine_hit_size * WORLD_SCALE), (tune.mine_hit_size * WORLD_SCALE));
     for (int j = 0; j < MINE_MAX && b->alive; j++) {
         Mine *m = &w->hazards.mines[j];
         if (m->alive && aabb_overlap(b->pos, bullet_size, m->pos, mine_size)) {
@@ -165,7 +165,7 @@ static void hit_meteors(World *w, Bullet *b, Vec2 bullet_size, bool laser)
         if (!m->alive || !aabb_overlap(b->pos, bullet_size, m->pos, vec2(m->radius * 2.0f, m->radius * 2.0f))) continue;
         use_shot(b, laser);
         if (--m->hp > 0) {
-            particles_sparks(&w->particles, m->pos, METEOR_SPARKS, 8, 0.0f);
+            particles_sparks(&w->particles, m->pos, METEOR_SPARKS, tune.fx_sparks_meteor_hit, 0.0f);
             continue;
         }
         bool big = m->radius > 25.0f * WORLD_SCALE;
@@ -198,9 +198,9 @@ static void hit_enemies(World *w, Bullet *b, Vec2 bullet_size)
         EnemyState state = e->state;   /* read before the hit: formation_hit may kill it */
         if (!formation_hit(&w->formation, e)) {
             /* Only the shield took it. */
-            particles_sparks(&w->particles, vec2(enemy_pos.x, enemy_pos.y + 20.0f), SPARK_CYAN, 8, 1.0f);
+            particles_sparks(&w->particles, vec2(enemy_pos.x, enemy_pos.y + tune.fx_shield_hit_y), SPARK_CYAN, tune.fx_sparks_shield_hit, 1.0f);
             world_emit(w, EVT_ENEMY_DAMAGED, (int)e->type, enemy_pos.x);
-            world_add_trauma(w, 0.08f);
+            world_add_trauma(w, tune.shake_shield_hit);
             return;
         }
         world_enemy_destroyed(w, e, enemy_pos, state, true);
@@ -265,7 +265,7 @@ bool world_collide_enemy_bullets(World *w)
             continue;
         }
         if (b->pos.y > WORLD_GROUND_Y) {          /* bullets fizzle at the ground line */
-            particles_sparks(&w->particles, vec2(b->pos.x, WORLD_GROUND_Y), SPARK_ORANGE, 6, -1.0f);
+            particles_sparks(&w->particles, vec2(b->pos.x, WORLD_GROUND_Y), SPARK_ORANGE, tune.fx_sparks_bullet_fizzle, -1.0f);
             world_emit(w, EVT_BULLET_FIZZLE, 0, b->pos.x);
             b->alive = false;
             continue;

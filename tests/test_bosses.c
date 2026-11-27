@@ -495,8 +495,8 @@ static void test_boss_sizes(void)
         const BossTypeInfo *info = boss_type_info((BossType)t);
         float top = info->hover_y - tune.boss_bob - info->art_top;
         float bottom = info->hover_y + tune.boss_bob + info->bottom;
-        if (top < BOSS_UI_BOTTOM) printf("  %s reaches up to y %.0f\n", info->name, (double)top);
-        CHECK(top >= BOSS_UI_BOTTOM);
+        if (top < tune.hud_boss_ui_bottom) printf("  %s reaches up to y %.0f\n", info->name, (double)top);
+        CHECK(top >= tune.hud_boss_ui_bottom);
         CHECK(bottom < WORLD_BARRIER_Y - 150.0f);
         CHECK(info->scale > 0.5f && info->scale <= 1.0f);
         /* In place (fighting) by the end of the 1.8 s wave intro. */

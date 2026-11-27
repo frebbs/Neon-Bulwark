@@ -24,6 +24,7 @@
 #include "core/app.h"
 #include "core/config.h"
 #include "render/font.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 /* The rows: the rebindable actions in screen order, then two buttons. */
 static const Action ROWS[] = {
@@ -196,7 +197,7 @@ static void controls_draw(App *app, float alpha)
     Renderer *r = &app->renderer;
     const float cx = (float)GAME_WIDTH * 0.5f;
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
-    font_draw_text(r, "CONTROLS", vec2(cx, 130.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "CONTROLS", vec2(cx, tune.controls_heading_y), tune.controls_heading_size, FONT_ALIGN_CENTER, HEADING);
 
     /* Each action row: its label, and both keys as the value, the selected
      * slot of the selected row in < >, or "PRESS A KEY" while listening. */
@@ -221,16 +222,16 @@ static void controls_draw(App *app, float alpha)
     items[ITEM_DEVICE] = (MenuItemView){ .label = "DEVICE", .value = app->screens.controls.pad ? "< GAMEPAD >" : "< KEYBOARD >" };
     items[ITEM_RESET] = (MenuItemView){ .label = "RESET DEFAULTS" };
     items[ITEM_BACK]  = (MenuItemView){ .label = "BACK" };
-    menu_draw(&app->screens.controls.menu, r, items, 230.0f, 1100.0f, app->ui_time);
+    menu_draw(&app->screens.controls.menu, r, items, tune.controls_menu_y, tune.controls_menu_width, app->ui_time);
 
     const char *hint;
     if (app->screens.controls.listening && app->screens.controls.pad) hint = "PRESS THE NEW BUTTON   B: CANCEL   BACK: EMPTY";
     else if (app->screens.controls.listening)                 hint = "PRESS THE NEW KEY   ESC: CANCEL   BACKSPACE: EMPTY";
     else                                              hint = "UP / DOWN: ACTION   LEFT / RIGHT: SLOT   ENTER: CHANGE   ESC: BACK";
-    font_draw_text(r, hint, vec2(cx, 1014.0f), 22.0f, FONT_ALIGN_CENTER, app->screens.controls.listening ? LISTEN : HINT_COLOR);
+    font_draw_text(r, hint, vec2(cx, tune.controls_hint_y), tune.controls_hint_size, FONT_ALIGN_CENTER, app->screens.controls.listening ? LISTEN : HINT_COLOR);
     font_draw_text(r, app->screens.controls.pad ? "B START AND GUIDE ALWAYS WORK THE MENUS   THE STICK ALWAYS MOVES"
                                         : "MENU KEYS ARROWS ENTER ESC ALWAYS WORK",
-                   vec2(cx, 972.0f), 18.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+                   vec2(cx, tune.controls_note_y), tune.controls_note_size, FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
 const StateDef STATE_DEF_CONTROLS = {

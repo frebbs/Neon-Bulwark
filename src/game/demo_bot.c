@@ -9,11 +9,8 @@
 #include "core/config.h"
 #include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define LOOK_AHEAD    1.0f     /* seconds of danger it considers */
 #define SHIP_HALF     (tune.player_hit_w * 0.5f + 14.0f)   /* its own half width, plus a safety margin */
-#define STEP          30.0f    /* spacing of the spots it compares */
 #define STEPS         20       /* spots each side of the ship (+-600 units) */
-#define PANIC         2.5f     /* danger where it stands that makes it re-think at once */
 
 void demo_bot_init(DemoBot *bot, Uint64 seed)
 {
@@ -84,7 +81,7 @@ bool demo_bot_lane_blocked(const World *w, float x)
  * threat arriving before the ship could even get to 'x' counts double. */
 static float threat(float x, float ship_x, float hit_x, float half, float t)
 {
-    if (t < tune.bot_threat_past || t > LOOK_AHEAD) return 0.0f;
+    if (t < tune.bot_threat_past || t > tune.bot_look_ahead) return 0.0f;
     if (SDL_fabsf(hit_x - x) >= half + SHIP_HALF) return 0.0f;
     float danger = 1.0f / (SDL_max(t, 0.0f) + tune.bot_threat_soften);
     float travel = SDL_fabsf(x - ship_x) / tune.player_speed;   /* seconds to get to x */
@@ -147,7 +144,7 @@ float demo_bot_danger(const World *w, float x)
     }
     for (int i = 0; i < BLAST_MAX; i++) {                  /* blasts still growing */
         const Blast *b = &w->hazards.blasts[i];
-        if (b->alive && b->age < BLAST_GROW_TIME) danger += threat(x, ship_x, b->pos.x, b->radius, 0.0f);
+        if (b->alive && b->age < tune.blast_grow_time) danger += threat(x, ship_x, b->pos.x, b->radius, 0.0f);
     }
     for (int i = 0; i < FORMATION_CAPACITY; i++) {         /* divers, Splitlings and drones in flight */
         const Enemy *e = &w->formation.enemies[i];
@@ -176,7 +173,7 @@ float demo_bot_danger(const World *w, float x)
         } else if (boss->type == BOSS_PRISM && boss->laser == LASER_FIRING) {
             /* Where the sweeping beam meets the ship's height. */
             float hit = boss->pos.x + SDL_tanf(boss->beam_angle) * (ship_y - boss->pos.y);
-            danger += threat(x, ship_x, hit, 70.0f, tune.bot_beam_time);
+            danger += threat(x, ship_x, hit, tune.bot_prism_beam_half, tune.bot_beam_time);
         }
     }
     return danger;
@@ -262,7 +259,7 @@ static void plan(DemoBot *bot, const World *w)
     const float capsule = capsule_x(w);
     float best_x = ship_x, best_cost = 1e9f;
     for (int k = -STEPS; k <= STEPS; k++) {
-        float x = ship_x + (float)k * STEP;
+        float x = ship_x + (float)k * tune.bot_step;
         if (x < tune.player_hit_w || x > (float)GAME_WIDTH - tune.player_hit_w) continue;
         float cost = demo_bot_danger(w, x) * tune.bot_danger_weight
                    - demo_bot_shot_value(w, x) * tune.bot_shot_weight * bot->eagerness
@@ -282,11 +279,11 @@ static void plan(DemoBot *bot, const World *w)
     }
     /* Nothing to shoot anywhere and nothing to fear? Sometimes wander a bit. */
     if (best_cost > -1.0f && rng_float01(&bot->rng) < tune.bot_wander_chance) {
-        best_x = SDL_clamp(ship_x + rng_float_range(&bot->rng, -250.0f, 250.0f),
+        best_x = SDL_clamp(ship_x + rng_float_range(&bot->rng, -tune.bot_wander_range, tune.bot_wander_range),
                            tune.player_hit_w, (float)GAME_WIDTH - tune.player_hit_w);
     }
     bot->goal_x      = best_x;
-    bot->aim_wobble  = rng_float_range(&bot->rng, -5.0f, 5.0f);
+    bot->aim_wobble  = rng_float_range(&bot->rng, -tune.bot_aim_wobble, tune.bot_aim_wobble);
     bot->think_timer = rng_range(&bot->rng, tune.bot_think_min, tune.bot_think_max);   /* 0.1 - 0.27 s until it re-thinks */
 }
 
@@ -309,7 +306,7 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
     if (w->phase == PHASE_UPGRADE) {
         /* "Read" the cards, maybe look at another one or two, then take it. */
         if (w->phase_time < 0.1f) {
-            bot->pick_wait  = rng_float_range(&bot->rng, 1.0f, tune.bot_pick_wait_max);
+            bot->pick_wait  = rng_float_range(&bot->rng, tune.bot_pick_wait_min, tune.bot_pick_wait_max);
             bot->pick_moves = rng_range(&bot->rng, 0, tune.bot_pick_moves_max);
         }
         if (w->phase_time > bot->pick_wait * 0.5f && bot->pick_moves > 0 && bot->ticks % tune.bot_pick_move_ticks == 0) {
@@ -322,7 +319,7 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
         /* Re-think when the timer runs out, or straight away if it's
          * getting hot where it stands (after a short "startle" delay). */
         bot->think_timer--;
-        if (bot->think_timer <= 0 || (demo_bot_danger(w, ship_x) > PANIC && bot->think_timer > tune.bot_startle_min)) {
+        if (bot->think_timer <= 0 || (demo_bot_danger(w, ship_x) > tune.bot_panic && bot->think_timer > tune.bot_startle_min)) {
             if (bot->think_timer <= 0) plan(bot, w);
             else bot->think_timer = rng_range(&bot->rng, tune.bot_react_min, tune.bot_react_max);   /* reacts in 1-3 ticks */
         }

@@ -6,8 +6,8 @@
 
 #include "core/app.h"
 #include "core/config.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
-#define STATE_FADE_TIME 0.35f   /* seconds a new screen takes to fade in from black */
 
 /* StateId -> its definition. An array of POINTERS to the StateDef structs
  * defined in title.c, play.c, pause.c, settings.c and achievements.c. */
@@ -67,7 +67,7 @@ void state_reset(App *app, StateId id)
 
 void state_update(App *app, float dt)
 {
-    app->states.fade = SDL_max(app->states.fade - dt / STATE_FADE_TIME, 0.0f);
+    app->states.fade = SDL_max(app->states.fade - dt / tune.screen_fade_time, 0.0f);
     StateId top = state_top(&app->states);
     if (top != STATE_COUNT) {
         DEFS[top]->update(app, dt);

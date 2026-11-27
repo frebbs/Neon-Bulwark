@@ -9,7 +9,6 @@
 #include "render/neon.h"
 #include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define CARRIER_MARGIN 120.0f   /* starts and ends this far off the screen edge */
 
 void carrier_launch(Carrier *c, float dir)
 {
@@ -17,7 +16,7 @@ void carrier_launch(Carrier *c, float dir)
     c->active   = true;
     c->dir      = dir >= 0.0f ? 1.0f : -1.0f;
     c->hp       = CARRIER_HP;
-    c->pos      = vec2(c->dir > 0.0f ? -CARRIER_MARGIN : (float)GAME_WIDTH + CARRIER_MARGIN, tune.carrier_y);
+    c->pos      = vec2(c->dir > 0.0f ? -tune.carrier_margin : (float)GAME_WIDTH + tune.carrier_margin, tune.carrier_y);
     c->prev_pos = c->pos;
 }
 
@@ -28,8 +27,8 @@ bool carrier_update(Carrier *c, float dt)
     c->anim    += dt;
     c->flash    = SDL_max(c->flash - dt, 0.0f);
     c->pos.x   += c->dir * tune.carrier_speed * dt;
-    c->pos.y    = tune.carrier_y + 6.0f * SDL_sinf(c->anim * 2.2f);   /* a slow float up and down */
-    bool gone = (c->dir > 0.0f) ? c->pos.x > (float)GAME_WIDTH + CARRIER_MARGIN : c->pos.x < -CARRIER_MARGIN;
+    c->pos.y    = tune.carrier_y + tune.carrier_bob * SDL_sinf(c->anim * tune.carrier_bob_rate);   /* a slow float up and down */
+    bool gone = (c->dir > 0.0f) ? c->pos.x > (float)GAME_WIDTH + tune.carrier_margin : c->pos.x < -tune.carrier_margin;
     if (gone) {
         c->active = false;
         return true;
@@ -41,7 +40,7 @@ bool carrier_hit(Carrier *c)
 {
     if (!c->active) return false;
     c->hp--;
-    c->flash = 0.1f;
+    c->flash = tune.carrier_flash_time;
     if (c->hp <= 0) {
         c->active = false;
         return true;
@@ -60,8 +59,8 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
     const Texture *tex = art_get(art, ART_CARRIER);
     if (tex != NULL) {
         float w = 160.0f, h = w * (float)tex->height / (float)tex->width;
-        float hit  = r->style.reduce_flashing ? 1.9f : 3.0f;   /* softer with reduce flashing */
-        float glow = c->flash > 0.0f ? hit : 1.4f + 0.15f * SDL_sinf(c->anim * 6.0f);
+        float hit  = r->style.reduce_flashing ? tune.carrier_hit_glow_reduced : tune.carrier_hit_glow;   /* softer with reduce flashing */
+        float glow = c->flash > 0.0f ? hit : tune.carrier_glow_base + tune.carrier_glow_pulse * SDL_sinf(c->anim * tune.carrier_pulse_speed);
         renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ glow, glow, glow, 1.0f });
         renderer_reset_scale(r);
         return;
@@ -84,14 +83,14 @@ void carrier_draw(const Carrier *c, Renderer *r, const Art *art, float alpha)
 
     /* Running lights along the hull, chasing in its flying direction. */
     for (int i = 0; i < 5; i++) {
-        float phase = c->anim * 8.0f - (float)i * c->dir;
+        float phase = c->anim * tune.carrier_light_speed - (float)i * c->dir;
         float on = 0.5f + 0.5f * SDL_sinf(phase);
         Color light = { 1.0f * on + 0.2f, 0.35f * on + 0.1f, 0.9f * on + 0.2f, 1.0f };
-        renderer_rect(r, vec2(o.x - 36.0f + (float)i * 18.0f, o.y), 6.0f, 4.0f, color_scale(light, 1.6f));
+        renderer_rect(r, vec2(o.x - 36.0f + (float)i * 18.0f, o.y), 6.0f, 4.0f, color_scale(light, tune.carrier_light_brightness));
     }
 
     /* The cargo bay: a pulsing capsule shape hanging under the hull. */
-    float pulse = 0.7f + 0.3f * SDL_sinf(c->anim * 6.0f);
+    float pulse = tune.carrier_bay_pulse_base + tune.carrier_bay_pulse_amp * SDL_sinf(c->anim * tune.carrier_pulse_speed);
     const Vec2 bay[6] = {
         { -16.0f, 22.0f }, { -10.0f, 16.0f }, { 10.0f, 16.0f },
         {  16.0f, 22.0f }, {  10.0f, 28.0f }, { -10.0f, 28.0f },

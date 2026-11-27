@@ -33,7 +33,7 @@ static void update_kamikaze(Formation *f, Enemy *e, float dt)
     if (e->timer > 0.0f) {
         e->timer -= dt;
         Vec2 slot = formation_slot_at(f, e, false);
-        float shake = 4.0f * SDL_sinf(f->anim_time * 60.0f);   /* a fast jitter */
+        float shake = tune.kamikaze_shake * SDL_sinf(f->anim_time * tune.kamikaze_shake_rate);   /* a fast jitter */
         e->pos = vec2(slot.x + shake, slot.y);
         if (e->timer <= 0.0f) {
             /* Lock on: the direction to the ship, as a unit vector. */
@@ -100,7 +100,7 @@ void formation_update_mover(Formation *f, Enemy *e, float dt, bool moving)
          * target_x. Velocity changes by acceleration x dt, position by
          * velocity x dt: simple "Euler integration". */
         e->vel.y = SDL_min(e->vel.y + tune.dive_gravity * s * dt, tune.dive_max_fall * s);
-        e->vel.x += clampf((e->target_x - e->pos.x) * tune.dive_steer, -700.0f, 700.0f) * s * dt;
+        e->vel.x += clampf((e->target_x - e->pos.x) * tune.dive_steer, -tune.dive_steer_accel_max, tune.dive_steer_accel_max) * s * dt;
         e->vel.x  = clampf(e->vel.x, -tune.dive_max_side * s, tune.dive_max_side * s);
         e->pos    = vec2_add(e->pos, vec2_scale(e->vel, dt));
         go_home_if_off_bottom(e);
@@ -124,7 +124,7 @@ void formation_update_mover(Formation *f, Enemy *e, float dt, bool moving)
         if (e->type == ENEMY_DRONE) {
             /* Home in sideways on the ship, falling steadily, with a little weave. */
             float want = (f->drone_target_x - e->pos.x) * tune.enemy_drone_steer + tune.enemy_drone_weave * SDL_sinf(f->anim_time * tune.enemy_drone_weave_rate + e->pos.y * tune.enemy_drone_weave_phase);
-            e->vel.x += clampf(want - e->vel.x, -600.0f * dt, 600.0f * dt);
+            e->vel.x += clampf(want - e->vel.x, -tune.enemy_drone_turn * dt, tune.enemy_drone_turn * dt);
             e->vel.x  = clampf(e->vel.x, -tune.enemy_drone_max_side * s, tune.enemy_drone_max_side * s);
             e->vel.y  = tune.enemy_drone_fall * s;
         }

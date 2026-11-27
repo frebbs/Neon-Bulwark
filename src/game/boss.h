@@ -85,7 +85,6 @@ typedef struct BossTypeInfo {
 
 /* The lowest point of the HUD's boss health bar and name: no boss art may
  * reach above this, even at the top of its hover bob (checked by a test). */
-#define BOSS_UI_BOTTOM   190.0f
 
 const BossTypeInfo *boss_type_info(BossType t);   /* WARDEN if out of range */
 BossType boss_type_from_key(const char *key);     /* BOSS_TYPE_COUNT if unknown */

@@ -9,14 +9,10 @@
 #include "core/math.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
-#define SLIDE_TIME  0.35f   /* seconds to slide in (and out) */
-#define HOLD_TIME   3.2f    /* seconds fully visible */
-#define TOTAL_TIME  (SLIDE_TIME + HOLD_TIME + SLIDE_TIME)
+#define TOTAL_TIME  (tune.toast_slide_time + tune.toast_hold_time + tune.toast_slide_time)
 
-#define PANEL_W     760.0f
-#define PANEL_H     124.0f
-#define PANEL_TOP   18.0f   /* top edge when fully in */
 
 static const Color PANEL_FILL = { 0.02f, 0.01f, 0.06f, 0.95f };
 static const Color FRAME      = { 1.0f, 0.25f, 0.8f, 1.0f };
@@ -60,12 +56,12 @@ bool toast_update(Toast *t, float dt)
 static float slide_amount(float time)
 {
     float x;
-    if (time < SLIDE_TIME) {
-        x = time / SLIDE_TIME;
-    } else if (time < SLIDE_TIME + HOLD_TIME) {
+    if (time < tune.toast_slide_time) {
+        x = time / tune.toast_slide_time;
+    } else if (time < tune.toast_slide_time + tune.toast_hold_time) {
         x = 1.0f;
     } else {
-        x = (TOTAL_TIME - time) / SLIDE_TIME;
+        x = (TOTAL_TIME - time) / tune.toast_slide_time;
     }
     x = clampf(x, 0.0f, 1.0f);
     float inv = 1.0f - x;
@@ -79,21 +75,21 @@ void toast_draw(const Toast *t, Renderer *r, float ui_time)
     }
     const float cx = (float)GAME_WIDTH * 0.5f;
     /* Slide from fully above the screen (top = -PANEL_H) to PANEL_TOP. */
-    float top = lerpf(-PANEL_H - 10.0f, PANEL_TOP, slide_amount(t->time));
-    Vec2 center = vec2(cx, top + PANEL_H * 0.5f);
+    float top = lerpf(-tune.toast_height - tune.toast_hidden_margin, tune.toast_top, slide_amount(t->time));
+    Vec2 center = vec2(cx, top + tune.toast_height * 0.5f);
 
-    renderer_rect(r, center, PANEL_W, PANEL_H, PANEL_FILL);
+    renderer_rect(r, center, tune.toast_width, tune.toast_height, PANEL_FILL);
 
     /* Neon frame: flashes bright when it arrives, then pulses gently. */
-    float flash = SDL_max(0.0f, 1.0f - t->time / 0.6f);
-    if (r->style.reduce_flashing) flash *= 0.25f;   /* accessibility: a gentle arrival */
-    float pulse = 0.85f + 0.15f * SDL_sinf(ui_time * 5.0f);
-    Color frame = color_scale(FRAME, pulse + flash * 0.8f);
-    const float hw = PANEL_W * 0.5f, hh = PANEL_H * 0.5f;
+    float flash = SDL_max(0.0f, 1.0f - t->time / tune.toast_flash_time);
+    if (r->style.reduce_flashing) flash *= tune.toast_flash_reduced;   /* accessibility: a gentle arrival */
+    float pulse = tune.toast_pulse_base + tune.toast_pulse_amp * SDL_sinf(ui_time * tune.toast_pulse_speed);
+    Color frame = color_scale(FRAME, pulse + flash * tune.toast_flash_strength);
+    const float hw = tune.toast_width * 0.5f, hh = tune.toast_height * 0.5f;
     const Vec2 corners[4] = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } };
-    neon_poly(r, corners, 4, center, 3.0f, frame);
+    neon_poly(r, corners, 4, center, tune.toast_frame_width, frame);
 
-    font_draw_text(r, "ACHIEVEMENT UNLOCKED", vec2(cx, top + 18.0f), 22.0f,
+    font_draw_text(r, "ACHIEVEMENT UNLOCKED", vec2(cx, top + tune.toast_header_y), tune.toast_header_size,
                    FONT_ALIGN_CENTER, HEADER);
-    font_draw_text(r, t->texts[0], vec2(cx, top + 56.0f), 46.0f, FONT_ALIGN_CENTER, NAME);
+    font_draw_text(r, t->texts[0], vec2(cx, top + tune.toast_name_y), tune.toast_name_size, FONT_ALIGN_CENTER, NAME);
 }

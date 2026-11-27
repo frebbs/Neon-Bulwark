@@ -6,6 +6,7 @@
 
 #include <string.h>   /* memset */
 #include "core/math.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { BINDINGS_PER_ACTION = INPUT_KEYS_PER_ACTION };
 
@@ -74,7 +75,6 @@ static const SDL_GamepadButton DEFAULT_PADS[ACTION_COUNT][BINDINGS_PER_ACTION] =
 
 /* Analog sticks rest slightly off-centre. Readings below this fraction of full
  * travel count as zero, so the ship doesn't drift. */
-#define STICK_DEADZONE 0.20f
 
 void input_init(Input *input)
 {
@@ -186,11 +186,11 @@ static float read_stick(SDL_Gamepad *pad, SDL_GamepadAxis axis)
      * converts before dividing, giving a fractional result. */
     float v = (float)SDL_GetGamepadAxis(pad, axis) / 32767.0f;
     float magnitude = v < 0.0f ? -v : v;
-    if (magnitude < STICK_DEADZONE) {
+    if (magnitude < tune.input_stick_deadzone) {
         return 0.0f;
     }
     float sign = v < 0.0f ? -1.0f : 1.0f;
-    return sign * clampf((magnitude - STICK_DEADZONE) / (1.0f - STICK_DEADZONE), 0.0f, 1.0f);
+    return sign * clampf((magnitude - tune.input_stick_deadzone) / (1.0f - tune.input_stick_deadzone), 0.0f, 1.0f);
 }
 
 void input_update(Input *input)

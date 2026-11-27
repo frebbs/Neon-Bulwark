@@ -18,6 +18,7 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "game/pickup.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 /* What picture a row has. */
 typedef enum RowPic { PIC_NONE, PIC_ART, PIC_PICKUP, PIC_ENEMY } RowPic;
@@ -137,30 +138,30 @@ static void keys_text(const Input *in, Action a, char *out, size_t size)
 static void draw_row(App *app, const HelpRow *row, float y)
 {
     Renderer *r = &app->renderer;
-    const float pic_x = 470.0f, text_x = 560.0f;
+    const float pic_x = tune.help_pic_x, text_x = tune.help_text_x;
     if (row->pic == PIC_PICKUP) {
-        pickup_draw_icon(r, &app->art, (PickupType)row->id, vec2(pic_x, y + 20.0f), 56.0f, 1.6f);
+        pickup_draw_icon(r, &app->art, (PickupType)row->id, vec2(pic_x, y + tune.help_picture_dy), tune.help_pickup_size, tune.help_pickup_scale);
     } else if (row->pic == PIC_ENEMY) {
         /* Its sprite like the other enemies' rows, or its vector shape (vector graphics). */
         const Texture *tex = art_get(&app->art, enemy_art((EnemyType)row->id));
         if (tex != NULL) {
             float aspect = (float)tex->width / (float)tex->height;
-            float w = aspect >= 1.0f ? 80.0f : 80.0f * aspect, h = aspect >= 1.0f ? 80.0f / aspect : 80.0f;
-            renderer_sprite(r, tex, vec2(pic_x, y + 20.0f), w, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
+            float w = aspect >= 1.0f ? tune.help_picture_box : tune.help_picture_box * aspect, h = aspect >= 1.0f ? tune.help_picture_box / aspect : tune.help_picture_box;
+            renderer_sprite(r, tex, vec2(pic_x, y + tune.help_picture_dy), w, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
         } else {
-            formation_draw_icon(r, (EnemyType)row->id, vec2(pic_x, y + 20.0f), row->id == ENEMY_ELITE ? 0.95f : 1.3f, app->ui_time);
+            formation_draw_icon(r, (EnemyType)row->id, vec2(pic_x, y + tune.help_picture_dy), row->id == ENEMY_ELITE ? tune.help_elite_icon_scale : tune.help_enemy_icon_scale, app->ui_time);
         }
     } else if (row->pic == PIC_ART) {
         const Texture *tex = art_get(&app->art, (ArtId)row->id);
         if (tex != NULL) {
             float aspect = (float)tex->width / (float)tex->height;
-            float w = aspect >= 1.0f ? 80.0f : 80.0f * aspect, h = aspect >= 1.0f ? 80.0f / aspect : 80.0f;
-            renderer_sprite(r, tex, vec2(pic_x, y + 20.0f), w, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
+            float w = aspect >= 1.0f ? tune.help_picture_box : tune.help_picture_box * aspect, h = aspect >= 1.0f ? tune.help_picture_box / aspect : tune.help_picture_box;
+            renderer_sprite(r, tex, vec2(pic_x, y + tune.help_picture_dy), w, h, 0.0f, (Color){ 1.3f, 1.3f, 1.3f, 1.0f });
         }
     }
-    font_draw_text(r, row->line1, vec2(text_x, y), 26.0f, FONT_ALIGN_LEFT, LINE1);
+    font_draw_text(r, row->line1, vec2(text_x, y), tune.help_line1_size, FONT_ALIGN_LEFT, LINE1);
     if (row->line2 != NULL) {
-        font_draw_text(r, row->line2, vec2(text_x, y + 36.0f), 18.0f, FONT_ALIGN_LEFT, LINE2);
+        font_draw_text(r, row->line2, vec2(text_x, y + tune.help_line2_dy), tune.help_line2_size, FONT_ALIGN_LEFT, LINE2);
     }
 }
 
@@ -171,9 +172,9 @@ static void help_draw(App *app, float alpha)
     const float cx = (float)GAME_WIDTH * 0.5f;
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
     const HelpPage *page = &PAGES[app->screens.help.page];
-    font_draw_text(r, page->title, vec2(cx, 120.0f), 60.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, page->title, vec2(cx, tune.help_heading_y), tune.help_heading_size, FONT_ALIGN_CENTER, HEADING);
 
-    const float top = 250.0f, step = 100.0f;
+    const float top = tune.help_rows_top, step = tune.help_row_step;
     if (app->screens.help.page == 0) {
         /* The basics, with the player's real keys (they may have rebound them). */
         static char k[4][64];
@@ -208,8 +209,8 @@ static void help_draw(App *app, float alpha)
 
     char footer[64];
     snprintf(footer, sizeof footer, "<  PAGE %d / %d  >", app->screens.help.page + 1, HELP_PAGES);
-    font_draw_text(r, footer, vec2(cx, 960.0f), 26.0f, FONT_ALIGN_CENTER, LINE1);
-    font_draw_text(r, "LEFT / RIGHT: TURN PAGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f, FONT_ALIGN_CENTER, HINT_COLOR);
+    font_draw_text(r, footer, vec2(cx, tune.help_footer_y), tune.help_footer_size, FONT_ALIGN_CENTER, LINE1);
+    font_draw_text(r, "LEFT / RIGHT: TURN PAGE   ESC: BACK", vec2(cx, tune.help_hint_y), tune.help_hint_size, FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
 const StateDef STATE_DEF_HELP = {

@@ -5,6 +5,7 @@
 #include "game/space.h"
 
 #include "core/config.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 /* A tiny integer hash (the same as world_draw.c's): 0, 1, 2... in,
  * well-scrambled numbers out. Unsigned overflow wraps, which C allows. */
@@ -37,9 +38,6 @@ static const StarLayer LAYERS[3] = {
     {  54, 1.00f, 4.4f, 7.4f, 1.00f, 0.045f },
 };
 
-#define PLANET_SPEED   0.24f    /* planets drift this fraction of the near stars' speed: ~10 units/s cruising,
-                                 * so one crosses the screen in about two waves (faster in a warp) */
-#define MENU_PLANET_PERIOD 2000.0f  /* the menus: planet-space units from one planet to the next */
 #define DUST_COUNT     36
 
 void space_init(SpaceView *s)
@@ -53,11 +51,11 @@ void space_update(SpaceView *s, float dt, float target, float ship_x, SpaceMood 
     s->prev_sway   = s->sway;
     /* Ease towards the target speed: fast enough to feel like a jump, slow
      * enough not to snap ("exponential smoothing", as the drones use). */
-    float k = 1.0f - SDL_expf(-4.0f * dt);
+    float k = 1.0f - SDL_expf(-tune.space_speed_ease * dt);
     s->speed += (target - s->speed) * k;
-    s->travel += s->speed * SPACE_BASE_SPEED * dt;
+    s->travel += s->speed * tune.space_base_speed * dt;
     float want_sway = ship_x - (float)GAME_WIDTH * 0.5f;
-    s->sway += (want_sway - s->sway) * (1.0f - SDL_expf(-2.0f * dt));
+    s->sway += (want_sway - s->sway) * (1.0f - SDL_expf(-tune.space_sway_ease * dt));
     s->time += dt;
     s->mood  = mood;
 }
@@ -65,9 +63,9 @@ void space_update(SpaceView *s, float dt, float target, float ship_x, SpaceMood 
 float space_warp_curve(float t)
 {
     /* Up over 0.5 s, hold, down by 1.6 s (the intro is 1.8 s): a smooth hump. */
-    const float peak = 24.0f;
-    if (t <= 0.0f || t >= 1.6f) return 1.0f;
-    float u = t < 0.5f ? t / 0.5f : (t < 0.9f ? 1.0f : 1.0f - (t - 0.9f) / 0.7f);
+    const float peak = tune.space_warp_peak;
+    if (t <= 0.0f || t >= tune.space_warp_end) return 1.0f;
+    float u = t < tune.space_warp_rise ? t / tune.space_warp_rise : (t < tune.space_warp_hold_end ? 1.0f : 1.0f - (t - tune.space_warp_hold_end) / tune.space_warp_fall);
     u = u * u * (3.0f - 2.0f * u);   /* smoothstep */
     return 1.0f + (peak - 1.0f) * u;
 }
@@ -76,17 +74,17 @@ SpaceView space_menu_view(float seconds)
 {
     SpaceView s;
     space_init(&s);
-    s.speed = 0.6f;
-    s.travel = s.prev_travel = seconds * SPACE_BASE_SPEED * 0.6f;
+    s.speed = tune.space_menu_speed;
+    s.travel = s.prev_travel = seconds * tune.space_base_speed * tune.space_menu_speed;
     s.time = seconds;
     s.mood = SPACE_CALM;
     /* The menus have no waves: a new planet every MENU_PLANET_PERIOD. */
-    float p = s.travel * PLANET_SPEED;
-    int   k = (int)(p / MENU_PLANET_PERIOD);
+    float p = s.travel * tune.space_planet_speed;
+    int   k = (int)(p / tune.space_menu_planet_period);
     s.sector = k;
-    s.sector_start = (float)k * MENU_PLANET_PERIOD;
+    s.sector_start = (float)k * tune.space_menu_planet_period;
     s.prev_sector = k - 1;   /* -1 for the first: none */
-    s.prev_sector_start = (float)(k - 1) * MENU_PLANET_PERIOD;
+    s.prev_sector_start = (float)(k - 1) * tune.space_menu_planet_period;
     return s;
 }
 
@@ -109,7 +107,7 @@ static float wrapf(float v, float range)
 
 static void draw_stars(const SpaceView *s, Renderer *r, const Texture *dot, float travel, float sway)
 {
-    const float W = (float)GAME_WIDTH, H = (float)GAME_HEIGHT, margin = 80.0f;
+    const float W = (float)GAME_WIDTH, H = (float)GAME_HEIGHT, margin = tune.space_star_margin;
     /* Warp streaks: the faster we go, the longer each star is drawn. */
     float streak = SDL_max(s->speed - 2.0f, 0.0f);
     Color tint_mood = (s->mood == SPACE_BOSS) ? (Color){ 1.0f, 0.75f, 0.7f, 1.0f } : (Color){ 1.0f, 1.0f, 1.0f, 1.0f };
@@ -120,7 +118,7 @@ static void draw_stars(const SpaceView *s, Renderer *r, const Texture *dot, floa
             float x = wrapf(hash01(h) * W - sway * L->parallax, W);
             float y = wrapf(hash01(h ^ 0x9e3779b9u) * (H + margin) + travel * L->speed, H + margin) - margin * 0.5f;
             float size = L->size_min + (L->size_max - L->size_min) * hash01(h ^ 0x85ebca6bu);
-            float twinkle = 0.65f + 0.35f * SDL_sinf(s->time * (1.0f + 2.0f * hash01(h ^ 0xc2b2ae35u)) + hash01(h) * 6.28f);
+            float twinkle = tune.space_twinkle_base + tune.space_twinkle_amp * SDL_sinf(s->time * (1.0f + 2.0f * hash01(h ^ 0xc2b2ae35u)) + hash01(h) * 6.28f);
             Color c = star_colour(h);
             c.r *= tint_mood.r; c.g *= tint_mood.g; c.b *= tint_mood.b;
             c.a = L->bright * twinkle;
@@ -139,7 +137,7 @@ static void draw_stars(const SpaceView *s, Renderer *r, const Texture *dot, floa
  * one streaks across the upper sky for 0.7 s. All from hashes of the slot. */
 static void draw_shooting_stars(const SpaceView *s, Renderer *r)
 {
-    const float slot_len = 6.0f, life = 0.7f;
+    const float slot_len = tune.space_shooting_star_slot, life = tune.space_shooting_star_life;
     int slot = (int)(s->time / slot_len);
     for (int k = slot - 1; k <= slot; k++) {
         if (k < 0) continue;
@@ -166,12 +164,12 @@ static void draw_shooting_stars(const SpaceView *s, Renderer *r)
 static void draw_comets(const SpaceView *s, Renderer *r, const Texture *dot)
 {
     if (dot == NULL) return;
-    const float slot_len = 90.0f, life = 30.0f;
+    const float slot_len = tune.space_comet_slot, life = tune.space_comet_life;
     int slot = (int)(s->time / slot_len);
     for (int k = slot - 1; k <= slot; k++) {
         if (k < 0) continue;
         Uint32 h = hash_u32((Uint32)k * 40503u + 7777u);
-        if (hash01(h) > 0.55f) continue;
+        if (hash01(h) > tune.space_comet_skip) continue;
         float start = (float)k * slot_len + 5.0f + hash01(h ^ 1u) * (slot_len - life - 10.0f);
         float t = (s->time - start) / life;
         if (t < 0.0f || t > 1.0f) continue;
@@ -221,7 +219,7 @@ void space_set_sector(SpaceView *s, int sector)
     s->prev_sector       = s->sector;
     s->prev_sector_start = s->sector_start;
     s->sector            = sector;
-    s->sector_start      = s->travel * PLANET_SPEED;
+    s->sector_start      = s->travel * tune.space_planet_speed;
 }
 
 int space_planets_wanted(const SpaceView *s, ArtId out[3])
@@ -239,7 +237,7 @@ int space_planets_wanted(const SpaceView *s, ArtId out[3])
 static void draw_planet(const SpaceView *s, Renderer *r, const Art *art, float travel)
 {
     if (art == NULL) return;
-    float p = travel * PLANET_SPEED;
+    float p = travel * tune.space_planet_speed;
     const int   sectors[2] = { s->prev_sector, s->sector };
     const float starts[2]  = { s->prev_sector_start, s->sector_start };
     for (int i = 0; i < 2; i++) {
@@ -252,8 +250,8 @@ static void draw_planet(const SpaceView *s, Renderer *r, const Art *art, float t
         const Texture *tex = art_get(art, id);
         if (tex == NULL) continue;
         float a = art_fade_in(art, id);
-        float x_shift = -s->sway * 0.006f;                 /* the farthest thing: barely any parallax */
-        float dim = (s->mood == SPACE_BOSS) ? 0.34f : 0.45f;   /* a backdrop, never brighter than the action */
+        float x_shift = -s->sway * tune.space_planet_parallax;                 /* the farthest thing: barely any parallax */
+        float dim = (s->mood == SPACE_BOSS) ? tune.space_planet_dim_boss : tune.space_planet_dim;   /* a backdrop, never brighter than the action */
         renderer_sprite(r, tex, vec2(x + x_shift, y), size, size, 0.0f, (Color){ dim, dim, dim * 1.05f, a });
     }
 }

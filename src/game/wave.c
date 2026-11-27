@@ -7,6 +7,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "systems/kvfile.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 const char *game_mode_name(GameMode mode)
 {
@@ -226,7 +227,7 @@ static void on_entry(void *ctx, const char *section, const char *key, const char
         /* A decimal number: SDL_atof reads "1.25" (0 if it isn't one). */
         float s = (float)SDL_atof(value);
         if (!(s >= 1.0f)) s = 1.0f;   /* M14: also catches "nan" (every comparison with NaN is false), which clamp lets through */
-        ps->current->spread = SDL_clamp(s, 1.0f, WAVE_SPREAD_MAX);
+        ps->current->spread = SDL_clamp(s, 1.0f, tune.wave_spread_max);
     } else if (strcmp(key, "event") == 0) {
         WaveEventType type = wave_event_from_key(value);
         if (type == WEVENT_COUNT) {

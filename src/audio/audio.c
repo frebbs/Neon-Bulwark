@@ -6,6 +6,7 @@
 
 #include <string.h>   /* memset */
 #include "audio/wav.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 /* Generated samples are normalised loud (-18 dBFS RMS); this brings them
  * near the synth sounds' level, so the per-sound volumes in world.c suit
@@ -57,8 +58,8 @@ void audio_mix(Audio *a, float *out, int frames)
         const float  scale   = a->music_volume / 32768.0f;   /* 16-bit -> -1..1, then volume */
         /* The intensity glides a little every FRAME (not every chunk), so even
          * a fast change is a smooth ramp: one frame's step is 1 / (rate x time). */
-        const float  up   = 1.0f / ((float)AUDIO_SAMPLE_RATE * AUDIO_INTENSITY_RISE);
-        const float  down = 1.0f / ((float)AUDIO_SAMPLE_RATE * AUDIO_INTENSITY_FALL);
+        const float  up   = 1.0f / ((float)AUDIO_SAMPLE_RATE * tune.music_intensity_rise);
+        const float  down = 1.0f / ((float)AUDIO_SAMPLE_RATE * tune.music_intensity_fall);
         for (int i = 0; i < frames; i++) {
             if (a->music_pos >= length) a->music_pos = 0;
             float full_l = (float)m->frames[a->music_pos * 2 + 0];
@@ -184,7 +185,7 @@ void audio_play(Audio *a, SfxId id, float volume, float pan)
     /* Equal-power panning: as the sound moves right, the left gain follows
      * a cosine and the right a sine, so it sounds equally loud everywhere.
      * Pan is scaled by 0.6 so nothing is ever completely in one ear. */
-    float p     = SDL_clamp(pan, -1.0f, 1.0f) * 0.6f;
+    float p     = SDL_clamp(pan, -1.0f, 1.0f) * tune.audio_pan_width;
     float angle = (p + 1.0f) * (SDL_PI_F * 0.25f);   /* 0 .. pi/2 */
     float gain_l = SDL_cosf(angle) * volume;
     float gain_r = SDL_sinf(angle) * volume;

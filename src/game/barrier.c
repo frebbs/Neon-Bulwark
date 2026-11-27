@@ -15,7 +15,6 @@
 #include "render/neon.h"
 #include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define FLASH_TIME 0.12f
 
 /* ---------------------------------------------------------------------------
  * Shapes
@@ -148,28 +147,40 @@ static const char *const SHAPES[SHAPE_COUNT][BARRIER_ROWS] = {
 
 /* A designated initialiser per tier ([WALL_GRID] = {...}), so the table
  * can't get out of step with the enum. Index 0 (WALL_AUTO) stays zeroed. */
-static const WallTierInfo TIERS[WALL_TIER_COUNT] = {
+static WallTierInfo TIERS[WALL_TIER_COUNT] = {
     [WALL_GRID] = {
-        .name = "GRID", .key = "grid", .first_wave = 1, .walls = 4,
-        .hp_bonus = 0, .blast_scale = 1.0f, .march_scale = 1.0f,
+        .name = "GRID", .key = "grid",
         .color = { 0.2f, 1.0f, 0.65f, 1.0f }, .hurt = { 1.0f, 0.25f, 0.6f, 1.0f },
     },
     [WALL_REINFORCED] = {
-        .name = "REINFORCED", .key = "reinforced", .first_wave = 6, .walls = 4,
-        .hp_bonus = 1, .blast_scale = 0.75f, .march_scale = 1.0f,
+        .name = "REINFORCED", .key = "reinforced",
         .color = { 1.0f, 0.3f, 0.85f, 1.0f }, .hurt = { 0.9f, 0.15f, 0.2f, 1.0f },
     },
     [WALL_PHASE] = {
-        .name = "PHASE", .key = "phase", .first_wave = 12, .walls = 5,
-        .hp_bonus = 1, .blast_scale = 0.75f, .march_scale = 1.0f, .one_way = true,
+        .name = "PHASE", .key = "phase", .one_way = true,
         .color = { 0.6f, 0.45f, 1.0f, 1.0f }, .hurt = { 0.3f, 0.2f, 0.7f, 1.0f },
     },
     [WALL_AEGIS] = {
-        .name = "AEGIS", .key = "aegis", .first_wave = 18, .walls = 3,
-        .hp_bonus = 2, .blast_scale = 0.6f, .march_scale = 0.6f, .one_way = true, .blocks_lasers = true,
+        .name = "AEGIS", .key = "aegis", .one_way = true, .blocks_lasers = true,
         .color = { 1.0f, 0.82f, 0.4f, 1.0f }, .hurt = { 1.0f, 0.4f, 0.1f, 1.0f },
     },
 };
+
+/* M16: a row of TIERS with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const WallTierInfo *TIERS_row(int i)
+{
+    WallTierInfo *p = &TIERS[i];
+    const int k = i - WALL_GRID;   /* its column in the tuning file */
+    p->first_wave = tune.wall_tier_first_wave[k];
+    p->walls = tune.wall_tier_walls[k];
+    p->hp_bonus = tune.wall_tier_hp_bonus[k];
+    p->blast_scale = tune.wall_tier_blast_scale[k];
+    p->march_scale = tune.wall_tier_march_scale[k];
+    return p;
+}
+
 
 /* Which shape each wall of a tier gets, left to right. */
 static const WallShape TIER_SHAPES[WALL_TIER_COUNT][BARRIER_MAX_WALLS] = {
@@ -190,38 +201,47 @@ static const WallShape SIZE_SHAPES[WALL_TIER_COUNT][WALL_SIZE_COUNT] = {
 
 /* Stage 2: the layouts (chosen: "layout + a small twist each").
  * A blast_scale of 1 and regen_time of 0 mean "no change". */
-static const WallLayoutInfo LAYOUTS[WALL_LAYOUT_COUNT] = {
-    [WALL_LAYOUT_STANDARD] = {
-        .name = "STANDARD", .key = "standard", .twist = "", .walls = 0,
-        .blast_scale = 1.0f,
-    },
+static WallLayoutInfo LAYOUTS[WALL_LAYOUT_COUNT] = {
+    [WALL_LAYOUT_STANDARD] = { .name = "STANDARD", .key = "standard", .twist = "" },
     [WALL_LAYOUT_OUTPOSTS] = {
-        .name = "OUTPOSTS", .key = "outposts", .twist = "SIX SMALL POSTS - TOUGHER CELLS", .walls = 6,
+        .name = "OUTPOSTS", .key = "outposts", .twist = "SIX SMALL POSTS - TOUGHER CELLS",
         .sizes = { WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL, WALL_SMALL },
-        .hp_bonus = 1, .blast_scale = 1.0f,
     },
     [WALL_LAYOUT_BULWARK] = {
-        .name = "BULWARK", .key = "bulwark", .twist = "TWO GREAT WALLS - SMALLER BLAST HOLES", .walls = 2,
+        .name = "BULWARK", .key = "bulwark", .twist = "TWO GREAT WALLS - SMALLER BLAST HOLES",
         .sizes = { WALL_LARGE, WALL_LARGE },
-        .blast_scale = 0.75f,
     },
     [WALL_LAYOUT_CITADEL] = {
-        .name = "CITADEL", .key = "citadel", .twist = "THE WALLS REBUILD THEMSELVES", .walls = 3,
+        .name = "CITADEL", .key = "citadel", .twist = "THE WALLS REBUILD THEMSELVES",
         .sizes = { WALL_MEDIUM, WALL_LARGE, WALL_MEDIUM },
-        .blast_scale = 1.0f, .regen_time = 2.5f,
     },
 };
+
+/* M16: a row of LAYOUTS with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const WallLayoutInfo *LAYOUTS_row(int i)
+{
+    WallLayoutInfo *p = &LAYOUTS[i];
+    const int k = i;   /* its column in the tuning file */
+    p->walls = tune.wall_layout_walls[k];
+    p->blast_scale = tune.wall_layout_blast_scale[k];
+    p->hp_bonus = tune.wall_layout_hp_bonus[k];
+    p->regen_time = tune.wall_layout_regen_time[k];
+    return p;
+}
+
 
 const WallLayoutInfo *wall_layout_info(WallLayout layout)
 {
     if (layout < 0 || layout >= WALL_LAYOUT_COUNT) layout = WALL_LAYOUT_STANDARD;
-    return &LAYOUTS[layout];
+    return LAYOUTS_row(layout);
 }
 
 WallLayout wall_layout_from_key(const char *key)
 {
     for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
-        if (SDL_strcasecmp(key, LAYOUTS[l].key) == 0) return (WallLayout)l;
+        if (SDL_strcasecmp(key, (*LAYOUTS_row(l)).key) == 0) return (WallLayout)l;
     }
     return WALL_LAYOUT_COUNT;
 }
@@ -229,14 +249,14 @@ WallLayout wall_layout_from_key(const char *key)
 const WallTierInfo *wall_tier_info(WallTier tier)
 {
     if (tier <= WALL_AUTO || tier >= WALL_TIER_COUNT) tier = WALL_GRID;
-    return &TIERS[tier];
+    return TIERS_row(tier);
 }
 
 WallTier wall_tier_for_wave(int wave)
 {
     WallTier best = WALL_GRID;
     for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
-        if (wave >= TIERS[t].first_wave) best = (WallTier)t;
+        if (wave >= (*TIERS_row(t)).first_wave) best = (WallTier)t;
     }
     return best;
 }
@@ -244,7 +264,7 @@ WallTier wall_tier_for_wave(int wave)
 WallTier wall_tier_from_key(const char *key)
 {
     for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
-        if (SDL_strcasecmp(key, TIERS[t].key) == 0) return (WallTier)t;
+        if (SDL_strcasecmp(key, (*TIERS_row(t)).key) == 0) return (WallTier)t;
     }
     return WALL_TIER_COUNT;
 }
@@ -414,7 +434,7 @@ BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage
                   center.x + size.x * 0.5f, center.y + size.y * 0.5f, visit_hit, &h);
     if (h.best != NULL && damage > 0) {
         h.best->hp    = SDL_max(h.best->hp - damage, 0);
-        h.best->flash = FLASH_TIME;
+        h.best->flash = tune.wall_flash_time;
         if (h.best->hp == 0) note_broken(b, h.best);
     }
     return h.best;
@@ -517,7 +537,7 @@ static void regrow_one(Barriers *b, int w)
         if (!alive_at(b, w, row - 1, col) && !alive_at(b, w, row + 1, col) &&
             !alive_at(b, w, row, col - 1) && !alive_at(b, w, row, col + 1)) continue;
         s->hp    = b->max_hp;
-        s->flash = FLASH_TIME;   /* a blink as it appears */
+        s->flash = tune.wall_flash_time;   /* a blink as it appears */
         b->regen_count++;
         return;
     }

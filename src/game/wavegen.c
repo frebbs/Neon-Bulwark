@@ -391,7 +391,7 @@ static void gen_modifiers(GenState *g)
     if (wanted > 0 && g->f >= tune.wavegen_second_mod_from && rng_float01(&g->rng) < tune.wavegen_second_mod_chance * budget_scale) wanted++;
     /* Walls stage 2: from WAVEGEN_SHIFT_ALWAYS the walls always slide.
      * It counts as one of the (at most two) modifiers. */
-    if (g->wave >= WAVEGEN_SHIFT_ALWAYS) {
+    if (g->wave >= tune.wavegen_shift_always) {
         out->modifiers |= WAVE_MOD_SHIFT;
         wanted = SDL_max(wanted, 1);
     }
@@ -401,7 +401,7 @@ static void gen_modifiers(GenState *g)
         unsigned flag = 1u << rng_range(&g->rng, 0, WAVE_MOD_COUNT);
         if (flag == WAVE_MOD_DIVE_STORM && !g->has_divers) continue;
         /* Sliding walls need walls: never with NO COVER, either way round. */
-        if (flag == WAVE_MOD_SHIFT && (g->wave < WAVEGEN_SHIFT_FROM || (out->modifiers & WAVE_MOD_NO_COVER))) continue;
+        if (flag == WAVE_MOD_SHIFT && (g->wave < tune.wavegen_shift_from || (out->modifiers & WAVE_MOD_NO_COVER))) continue;
         if (flag == WAVE_MOD_NO_COVER && (out->modifiers & WAVE_MOD_SHIFT)) continue;
         out->modifiers |= flag;
     }
@@ -477,7 +477,7 @@ void wavegen_build(WaveDef *out, Uint64 seed, int wave, Difficulty difficulty)
     gen_elites(&g);      /* 7 */
     /* 8. A wave event (M11 stage 6): from WAVEGEN_EVENT_FROM, a chance that
      * grows from 25% to 50% of a meteor shower, an EMP or a solar flare. */
-    if (wave >= WAVEGEN_EVENT_FROM && rng_float01(&g.rng) < SDL_min(tune.wavegen_event_chance + tune.wavegen_event_chance_step * (float)(wave - WAVEGEN_EVENT_FROM), tune.wavegen_event_chance_max)) {
+    if (wave >= tune.wavegen_event_from && rng_float01(&g.rng) < SDL_min(tune.wavegen_event_chance + tune.wavegen_event_chance_step * (float)(wave - tune.wavegen_event_from), tune.wavegen_event_chance_max)) {
         out->event = (WaveEventType)rng_range(&g.rng, WEVENT_METEORS, WEVENT_COUNT);
     }
 }

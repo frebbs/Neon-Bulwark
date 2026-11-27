@@ -15,12 +15,18 @@ import re
 import sys
 
 LIST_LINE = re.compile(r'^\s*(TF|TI)\(\s*(\w+)\s*,\s*([-\d.e]+)f?\s*,\s*([-\d.e]+)f?\s*,', re.M)
+# M16: per-type rows, TFA(name, count, min, max, ...) / TIA(...)
+ARRAY_LINE = re.compile(r'^\s*(TFA|TIA)\(\s*(\w+)\s*,\s*(\d+)\s*,\s*([-\d.e]+)f?\s*,\s*([-\d.e]+)f?\s*,', re.M)
 
 
 def main():
     list_path, cfg_path, out_path = map(pathlib.Path, sys.argv[1:4])
-    spec = {m.group(2): (m.group(1), float(m.group(3)), float(m.group(4)))
-            for m in LIST_LINE.finditer(list_path.read_text(encoding="utf-8"))}
+    text_list = list_path.read_text(encoding="utf-8")
+    # name -> (kind "TF"/"TI", min, max, count; count 0 = a single number)
+    spec = {m.group(2): (m.group(1), float(m.group(3)), float(m.group(4)), 0)
+            for m in LIST_LINE.finditer(text_list)}
+    for m in ARRAY_LINE.finditer(text_list):
+        spec[m.group(2)] = (m.group(1)[:2], float(m.group(4)), float(m.group(5)), int(m.group(3)))
     values, errors = {}, []
     for n, line in enumerate(cfg_path.read_text(encoding="utf-8").splitlines(), 1):
         line = line.split("#", 1)[0].strip()
@@ -33,17 +39,27 @@ def main():
         if name not in spec:
             errors.append(f"{cfg_path}:{n}: unknown name '{name}' (not in {list_path.name})")
             continue
-        kind, lo, hi = spec[name]
-        try:
-            value = float(text) if kind == "TF" else int(text)
-        except ValueError:
-            errors.append(f"{cfg_path}:{n}: {name} = {text} is not a{'' if kind == 'TF' else ' whole'} number")
+        kind, lo, hi, count = spec[name]
+        parts = text.split()
+        if len(parts) != max(count, 1):
+            errors.append(f"{cfg_path}:{n}: {name} needs {max(count, 1)} number(s), has {len(parts)}")
             continue
-        if not lo <= value <= hi:
-            errors.append(f"{cfg_path}:{n}: {name} = {text} is outside {lo:g} .. {hi:g}")
+        out, bad = [], False
+        for part in parts:
+            try:
+                value = float(part) if kind == "TF" else int(part)
+            except ValueError:
+                errors.append(f"{cfg_path}:{n}: {name}: {part} is not a{'' if kind == 'TF' else ' whole'} number")
+                bad = True
+                continue
+            if not lo <= value <= hi:
+                errors.append(f"{cfg_path}:{n}: {name}: {part} is outside {lo:g} .. {hi:g}")
+            out.append(part if kind == "TI" else (part if any(c in part for c in ".e") else part + ".0") + "f")
+        if bad:
+            continue
         if name in values:
             errors.append(f"{cfg_path}:{n}: {name} is set twice")
-        values[name] = text if kind == "TI" else (text if any(c in text for c in ".e") else text + ".0") + "f"
+        values[name] = out[0] if count == 0 else "{ " + ", ".join(out) + " }"
     for name in spec:
         if name not in values:
             errors.append(f"{cfg_path}: no value for '{name}' (add '{name} = ...')")

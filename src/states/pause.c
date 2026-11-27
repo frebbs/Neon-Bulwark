@@ -11,6 +11,7 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { ITEM_RESUME, ITEM_SETTINGS, ITEM_QUIT, ITEM_COUNT };
 
@@ -63,16 +64,16 @@ static void pause_draw(App *app, float alpha)
     const Color dim = { 0.0f, 0.0f, 0.0f, 0.5f };
     renderer_rect(r, vec2(cx, (float)GAME_HEIGHT * 0.5f), (float)GAME_WIDTH, (float)GAME_HEIGHT, dim);
 
-    const float top = 270.0f, bottom = 700.0f, half_w = 420.0f;
-    neon_panel(r, vec2(cx, (top + bottom) * 0.5f), vec2(half_w * 2.0f, bottom - top), FRAME, 0.95f);   /* M12: the shared panel */
+    const float top = tune.pause_panel_top, bottom = tune.pause_panel_bottom, half_w = tune.pause_panel_half_width;
+    neon_panel(r, vec2(cx, (top + bottom) * 0.5f), vec2(half_w * 2.0f, bottom - top), FRAME, tune.pause_panel_fill_alpha);   /* M12: the shared panel */
 
-    font_draw_text(r, "PAUSED", vec2(cx, 310.0f), 90.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "PAUSED", vec2(cx, tune.pause_heading_y), tune.pause_heading_size, FONT_ALIGN_CENTER, HEADING);
     const MenuItemView items[ITEM_COUNT] = {
         [ITEM_RESUME]   = { .label = "RESUME" },
         [ITEM_SETTINGS] = { .label = "SETTINGS" },
         [ITEM_QUIT]     = { .label = "QUIT TO TITLE" },
     };
-    menu_draw(&app->screens.pause.menu, r, items, 470.0f, 0.0f, app->ui_time);
+    menu_draw(&app->screens.pause.menu, r, items, tune.pause_menu_y, 0.0f, app->ui_time);
 }
 
 const StateDef STATE_DEF_PAUSE = {

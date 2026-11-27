@@ -5,6 +5,10 @@
  * under-glow and banking, shields, health bars and the Teleporter's
  * ghost ring, and the small icons other screens use. Split out of
  * formation.c in M14.
+ *
+ * M16 (the tuning file): the corner points and sizes of each enemy's outline are drawing coordinates in design units. These numbers are ART, not tuning, so they
+ * stay here rather than in data/tuning.cfg (shapes and
+ * synth sounds are designed, not balanced).
  * ============================================================================= */
 
 #include "game/formation.h"
@@ -13,7 +17,6 @@
 #include "game/formation_internal.h"
 #include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
-#define ELITE_CHARGE       0.5f    /* its core glows for this long before a burst           */
 static const Color SHIELD_COLOR = { 0.3f, 0.9f, 1.0f, 1.0f };
 /* On-screen width of each enemy sprite in logical units (the hitbox is
  * ENEMY_HIT_W x ENEMY_HIT_H and doesn't change). The height follows from
@@ -460,7 +463,7 @@ void formation_draw(const Formation *f, Renderer *r, const Art *art, float alpha
 
         float charge = 0.0f;
         if (e->type == ENEMY_ELITE && e->state == ENEMY_IN_FORMATION) {
-            charge = clampf(1.0f - e->timer / ELITE_CHARGE, 0.0f, 1.0f);   /* 0 until the last ELITE_CHARGE seconds */
+            charge = clampf(1.0f - e->timer / tune.elite_charge_glow, 0.0f, 1.0f);   /* 0 until the last ELITE_CHARGE seconds */
         }
         if (e->type == ENEMY_TELEPORTER && e->tele_to > 0) {
             /* About to jump: it flickers (a soft shimmer with reduce flashing). */

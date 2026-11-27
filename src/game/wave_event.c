@@ -64,7 +64,7 @@ static void spawn_meteor(WaveEvent *ev, float fall_speed, Rng *rng)
         float x  = rng_float_range(rng, tune.meteor_spawn_margin, (float)GAME_WIDTH - tune.meteor_spawn_margin);
         *m = (Meteor){
             .alive  = true,
-            .pos    = vec2(x, -60.0f),
+            .pos    = vec2(x, -tune.meteor_spawn_above),
             /* Leaning towards the middle, so none leaves by the side. */
             .vel    = vec2((x < (float)GAME_WIDTH * 0.5f ? 1.0f : -1.0f) * rng_float_range(rng, tune.meteor_drift_min, tune.meteor_drift_max),
                            rng_float_range(rng, tune.meteor_fall_min, tune.meteor_fall_max) * fall_speed),

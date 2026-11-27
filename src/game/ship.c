@@ -3,31 +3,43 @@
  * ============================================================================= */
 
 #include "game/ship.h"
+#include "game/tuning.h"   /* tune.*: the gameplay numbers */
 
-static const ShipDef SHIPS[SHIP_COUNT] = {
+static ShipDef SHIPS[SHIP_COUNT] = {
     [SHIP_VANGUARD] = {
         .name = "VANGUARD", .about = "BALANCED ALL-ROUNDER",
-        .speed = 1.0f, .cooldown = 1.0f, .lives_delta = 0,
         .unlock_id = NULL, .unlock_text = "",
         .color = { 0.1f, 0.95f, 1.0f, 1.0f },
     },
     [SHIP_STRIDER] = {
         .name = "STRIDER", .about = "FAST. QUICK GUN. ONE LIFE LESS",
-        .speed = 1.3f, .cooldown = 0.8f, .lives_delta = -1,
         .unlock_id = "first_boss", .unlock_text = "DEFEAT A BOSS TO UNLOCK",
         .color = { 0.4f, 1.0f, 0.45f, 1.0f },
     },
     [SHIP_JUGGERNAUT] = {
-        .name = "JUGGERNAUT", .about = "SLOW. TWIN SHOTS. WAVE SHIELD",
-        .speed = 0.8f, .cooldown = 1.0f, .lives_delta = 0, .twin_shot = true, .wave_shield = true,
+        .name = "JUGGERNAUT", .about = "SLOW. TWIN SHOTS. WAVE SHIELD", .twin_shot = true, .wave_shield = true,
         .unlock_id = "wave_15", .unlock_text = "CLEAR WAVE 15 TO UNLOCK",
         .color = { 1.0f, 0.6f, 0.15f, 1.0f },
     },
 };
 
+/* M16: a row of SHIPS with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const ShipDef *SHIPS_row(int i)
+{
+    ShipDef *p = &SHIPS[i];
+    const int k = i;   /* its column in the tuning file */
+    p->speed = tune.ship_speed[k];
+    p->cooldown = tune.ship_cooldown[k];
+    p->lives_delta = tune.ship_lives_delta[k];
+    return p;
+}
+
+
 const ShipDef *ship_def(ShipType type)
 {
-    return &SHIPS[(type >= 0 && type < SHIP_COUNT) ? type : SHIP_VANGUARD];
+    return SHIPS_row((type >= 0 && type < SHIP_COUNT) ? type : SHIP_VANGUARD);
 }
 
 /* A triangle given as offsets from 'o', times 's'. */

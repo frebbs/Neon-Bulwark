@@ -20,6 +20,7 @@
 #include "core/app.h"
 #include "core/config.h"
 #include "render/font.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { ITEM_FLASHING, ITEM_COLOUR, ITEM_SPEED, ITEM_AUTOFIRE, ITEM_HUD, ITEM_SHAKE, ITEM_BACK, ITEM_COUNT };
 
@@ -118,7 +119,7 @@ static void access_draw(App *app, float alpha)
     const float cx = (float)GAME_WIDTH * 0.5f;
 
     world_draw_backdrop(r, &app->art, app->ui_ticks, alpha);
-    font_draw_text(r, "ACCESSIBILITY", vec2(cx, 130.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "ACCESSIBILITY", vec2(cx, tune.access_heading_y), tune.access_heading_size, FONT_ALIGN_CENTER, HEADING);
 
     char speed[16];
     snprintf(speed, sizeof speed, "< %d%% >", save_speed_percent(s->game_speed));
@@ -131,10 +132,10 @@ static void access_draw(App *app, float alpha)
         [ITEM_SHAKE]    = { "SCREEN SHAKE",    NULL, s->shake, SAVE_SHAKE_STEPS },
         [ITEM_BACK]     = { "BACK",            NULL, 0, 0 },
     };
-    menu_draw(&app->screens.access.menu, r, items, 300.0f, 900.0f, app->ui_time);
+    menu_draw(&app->screens.access.menu, r, items, tune.access_menu_y, tune.access_menu_width, app->ui_time);
 
-    font_draw_text(r, INFO[app->screens.access.menu.selected], vec2(cx, 840.0f), 24.0f, FONT_ALIGN_CENTER, INFO_COLOR);
-    font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, 1010.0f), 22.0f,
+    font_draw_text(r, INFO[app->screens.access.menu.selected], vec2(cx, tune.access_info_y), tune.access_info_size, FONT_ALIGN_CENTER, INFO_COLOR);
+    font_draw_text(r, "LEFT / RIGHT: CHANGE   ESC: BACK", vec2(cx, tune.access_hint_y), tune.access_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 

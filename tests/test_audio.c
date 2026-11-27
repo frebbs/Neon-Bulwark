@@ -16,6 +16,7 @@
 #include "audio/wav.h"
 #include "audio/audio.h"
 #include "test_common.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 /* M14 review: a smart bomb starts dozens of explosions in one tick. At most
  * AUDIO_SAME_START copies of one sound may start together, and an
@@ -170,7 +171,7 @@ int main(void)
             }
             float full_level = out[0];
             CHECK(full_level > calm_level * 3.0f);                 /* 300 vs 60 x 1.33 */
-            CHECK(SDL_fabsf((float)frames_to_full / (float)AUDIO_SAMPLE_RATE - AUDIO_INTENSITY_RISE) < 0.02f);
+            CHECK(SDL_fabsf((float)frames_to_full / (float)AUDIO_SAMPLE_RATE - tune.music_intensity_rise) < 0.02f);
             CHECK(biggest_step < (full_level - calm_level) / 1000.0f);   /* a smooth ramp, no jump */
             a.music_target = 0.0f;
             int frames_to_calm = 0;
@@ -178,7 +179,7 @@ int main(void)
                 audio_mix(&a, out, 480);
                 frames_to_calm += 480;
             }
-            CHECK(SDL_fabsf((float)frames_to_calm / (float)AUDIO_SAMPLE_RATE - AUDIO_INTENSITY_FALL) < 0.02f);
+            CHECK(SDL_fabsf((float)frames_to_calm / (float)AUDIO_SAMPLE_RATE - tune.music_intensity_fall) < 0.02f);
             CHECK(SDL_fabsf(out[2 * 479] - calm_level) < 1e-4f);   /* the LAST frame: the glide ended mid-chunk */
             /* The calm layer's gain against the full track, before the soft clip. */
             printf("  music layers: calm %.4f -> full %.4f in %.2f s, back in %.2f s\n", (double)calm_level,

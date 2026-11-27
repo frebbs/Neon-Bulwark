@@ -36,7 +36,9 @@ typedef struct SfxDef {
 } SfxDef;
 
 /* Designated initialisers ([SFX_X] = ...) tie each entry to its enum value,
- * so the table can't get out of order. Unmentioned fields are zero. */
+ * so the table can't get out of order. Unmentioned fields are zero.
+ * M16: these are the sounds' designs (waveforms, pitches, envelopes), not
+ * tuning, so they stay here rather than in data/tuning.cfg. */
 static const SfxDef SFX_DEFS[SFX_COUNT] = {
     [SFX_PLAYER_SHOT] = { .layer_count = 1, .layers = {
         { .wave = WAVE_SQUARE, .freq_start = 1400, .freq_end = 350, .duration = 0.11f,

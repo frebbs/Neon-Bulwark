@@ -21,24 +21,36 @@ typedef struct PickupInfo {
     bool        special;  /* stored for later (true) or acts when caught (false) */
 } PickupInfo;
 
-static const PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
-    [PICKUP_RAPID]  = { "RAPID",  'R', { 1.0f, 0.85f, 0.15f, 1.0f }, WEAPON_RAPID,  16, false },   /* amber   */
-    [PICKUP_SPREAD] = { "SPREAD", 'S', { 0.3f, 1.0f, 0.35f, 1.0f },  WEAPON_SPREAD, 16, false },   /* green   */
-    [PICKUP_LASER]  = { "LASER",  'L', { 1.0f, 0.3f, 0.95f, 1.0f },  WEAPON_LASER,  14, false },   /* magenta */
-    [PICKUP_SHIELD] = { "SHIELD", 'O', { 0.35f, 0.55f, 1.0f, 1.0f }, WEAPON_BASIC,  12, true },   /* blue: a bubble */
-    [PICKUP_DRONES] = { "DRONES", 'D', { 0.3f, 0.9f, 1.0f, 1.0f },   WEAPON_BASIC,  10, true },   /* sky     */
-    [PICKUP_BOMB]   = { "BOMB",   'B', { 1.0f, 0.3f, 0.2f, 1.0f },   WEAPON_BASIC,   5, true },   /* red: grows on later waves (M11) */
-    [PICKUP_SLOWMO] = { "SLOW-MO", 'T', { 0.7f, 0.4f, 1.0f, 1.0f },  WEAPON_BASIC,  10, true },   /* violet: T for time */
-    [PICKUP_REPAIR] = { "REPAIR", 'W', { 0.9f, 0.95f, 0.9f, 1.0f },  WEAPON_BASIC,   8, true },   /* white: W for walls */
+static PickupInfo PICKUP_INFO[PICKUP_TYPE_COUNT] = {
+    [PICKUP_RAPID] = { .name = "RAPID", .letter = 'R', .color = { 1.0f, 0.85f, 0.15f, 1.0f }, .weapon = WEAPON_RAPID, .special = false },   /* amber   */
+    [PICKUP_SPREAD] = { .name = "SPREAD", .letter = 'S', .color = { 0.3f, 1.0f, 0.35f, 1.0f }, .weapon = WEAPON_SPREAD, .special = false },   /* green   */
+    [PICKUP_LASER] = { .name = "LASER", .letter = 'L', .color = { 1.0f, 0.3f, 0.95f, 1.0f }, .weapon = WEAPON_LASER, .special = false },   /* magenta */
+    [PICKUP_SHIELD] = { .name = "SHIELD", .letter = 'O', .color = { 0.35f, 0.55f, 1.0f, 1.0f }, .weapon = WEAPON_BASIC, .special = true },   /* blue: a bubble */
+    [PICKUP_DRONES] = { .name = "DRONES", .letter = 'D', .color = { 0.3f, 0.9f, 1.0f, 1.0f }, .weapon = WEAPON_BASIC, .special = true },   /* sky     */
+    [PICKUP_BOMB] = { .name = "BOMB", .letter = 'B', .color = { 1.0f, 0.3f, 0.2f, 1.0f }, .weapon = WEAPON_BASIC, .special = true },   /* red: grows on later waves (M11) */
+    [PICKUP_SLOWMO] = { .name = "SLOW-MO", .letter = 'T', .color = { 0.7f, 0.4f, 1.0f, 1.0f }, .weapon = WEAPON_BASIC, .special = true },   /* violet: T for time */
+    [PICKUP_REPAIR] = { .name = "REPAIR", .letter = 'W', .color = { 0.9f, 0.95f, 0.9f, 1.0f }, .weapon = WEAPON_BASIC, .special = true },   /* white: W for walls */
     /* Weight 1 of about 95: roughly one capsule in a hundred is a 1-UP. */
-    [PICKUP_ONE_UP] = { "1-UP",   '1', { 1.0f, 0.4f, 0.7f, 1.0f },   WEAPON_BASIC,   1, false },   /* pink    */
-    [PICKUP_MEDAL]  = { "MEDAL",  '*', { 1.0f, 0.85f, 0.35f, 1.0f }, WEAPON_BASIC,   0, false },   /* gold    */
+    [PICKUP_ONE_UP] = { .name = "1-UP", .letter = '1', .color = { 1.0f, 0.4f, 0.7f, 1.0f }, .weapon = WEAPON_BASIC, .special = false },   /* pink    */
+    [PICKUP_MEDAL] = { .name = "MEDAL", .letter = '*', .color = { 1.0f, 0.85f, 0.35f, 1.0f }, .weapon = WEAPON_BASIC, .special = false },   /* gold    */
 };
+
+/* M16: a row of PICKUP_INFO with its numbers filled in from the tuning file
+ * (data/tuning.cfg), so the code never reads a stale copy. Every use of the
+ * table goes through here. */
+static const PickupInfo *PICKUP_INFO_row(int i)
+{
+    PickupInfo *p = &PICKUP_INFO[i];
+    const int k = i;   /* its column in the tuning file */
+    p->weight = tune.pickup_weight[k];
+    return p;
+}
+
 
 /* Out-of-range types (a bug) read row 0 instead of memory past the table. */
 static const PickupInfo *info(PickupType type)
 {
-    return &PICKUP_INFO[(type >= 0 && type < PICKUP_TYPE_COUNT) ? type : 0];
+    return PICKUP_INFO_row((type >= 0 && type < PICKUP_TYPE_COUNT) ? type : 0);
 }
 
 const char *pickup_name(PickupType type)   { return info(type)->name; }
@@ -50,7 +62,7 @@ bool        pickup_is_special(PickupType type) { return info(type)->special; }
 PickupType pickup_for_weapon(WeaponType weapon)
 {
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
-        if (weapon != WEAPON_BASIC && PICKUP_INFO[t].weapon == weapon) return (PickupType)t;
+        if (weapon != WEAPON_BASIC && (*PICKUP_INFO_row(t)).weapon == weapon) return (PickupType)t;
     }
     return PICKUP_TYPE_COUNT;
 }
@@ -89,7 +101,7 @@ int pickups_update(Pickups *p, float dt, float ground_y)
              * The sway is a VELOCITY (cosine), so the capsule drifts no
              * more than about 14 units either side of where it dropped. */
             c->pos.y += tune.pickup_fall_speed * dt;
-            c->pos.x += SDL_cosf(c->age * tune.pickup_sway_rate) * 42.0f * dt;
+            c->pos.x += SDL_cosf(c->age * tune.pickup_sway_rate) * tune.pickup_sway_speed * dt;
             if (c->pos.y > rest_y) c->pos.y = rest_y;
         } else if (c->type == PICKUP_MEDAL) {
             c->alive = false;      /* a medal on the ground is a missed medal */
@@ -124,23 +136,9 @@ int pickups_count(const Pickups *p)
 
 float pickup_drop_chance(EnemyType type)
 {
-    /* Indexed by EnemyType. Tough enemies (more hits, more danger) pay more. */
-    static const float CHANCE[ENEMY_TYPE_COUNT] = {
-        [ENEMY_RAY]       = 0.030f,
-        [ENEMY_HEX]       = 0.035f,
-        [ENEMY_SHARD]     = 0.040f,
-        [ENEMY_DIVER]     = 0.060f,
-        [ENEMY_SHIELDED]  = 0.080f,
-        [ENEMY_SPLITTER]  = 0.050f,
-        [ENEMY_SPLITLING] = 0.020f,
-        [ENEMY_GUNNER]    = 0.070f,
-        [ENEMY_DRONE]     = 0.030f,
-        [ENEMY_ESCORT]     = 0.050f,
-        [ENEMY_TELEPORTER] = 0.070f,
-        [ENEMY_KAMIKAZE]   = 0.050f,
-        [ENEMY_ELITE]      = 1.0f,     /* always: the World drops one for it directly */
-    };
-    return (type >= 0 && type < ENEMY_TYPE_COUNT) ? CHANCE[type] : 0.0f;
+    /* Indexed by EnemyType (data/tuning.cfg: pickup_drop_chance, M16). Tough
+     * enemies (more hits, more danger) pay more; an Elite always drops one. */
+    return (type >= 0 && type < ENEMY_TYPE_COUNT) ? tune.pickup_drop_chance[type] : 0.0f;
 }
 
 int pickup_weight(PickupType type)
@@ -150,7 +148,7 @@ int pickup_weight(PickupType type)
 
 PickupType pickup_choose(Rng *rng)
 {
-    return pickup_choose_bomb_weight(rng, PICKUP_INFO[PICKUP_BOMB].weight);
+    return pickup_choose_bomb_weight(rng, (*PICKUP_INFO_row(PICKUP_BOMB)).weight);
 }
 
 PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight)
@@ -162,7 +160,7 @@ PickupType pickup_choose_bomb_weight(Rng *rng, int bomb_weight)
     int weights[PICKUP_TYPE_COUNT];
     int total = 0;
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
-        weights[t] = (t == PICKUP_BOMB) ? SDL_max(bomb_weight, 0) : PICKUP_INFO[t].weight;
+        weights[t] = (t == PICKUP_BOMB) ? SDL_max(bomb_weight, 0) : (*PICKUP_INFO_row(t)).weight;
         total += weights[t];
     }
     int roll = rng_range(rng, 0, total);
@@ -214,7 +212,6 @@ static void draw_ring(Renderer *r, Vec2 c, float radius, Color col)
 }
 
 /* The capsule's drawn size at design scale (the catch box is PICKUP_SIZE). */
-#define PICKUP_DRAW_SIZE 44.0f
 
 /* Sprite mode (M9 stage 5): the generated icon in a pulsing ring of its
  * colour (the ring keeps every capsule reading as "pick me up", whatever
@@ -227,13 +224,13 @@ static void draw_pickup_sprite(Renderer *r, const Art *art, const Pickup *c, Vec
         float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
         renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
     } else {
-        draw_ring(r, o, PICKUP_DRAW_SIZE * 0.74f, color_with_alpha(line, 0.8f));
-        pickup_draw_icon(r, art, c->type, o, PICKUP_DRAW_SIZE * 1.1f, 2.0f * pulse);
+        draw_ring(r, o, tune.pickup_draw_size * 0.74f, color_with_alpha(line, 0.8f));
+        pickup_draw_icon(r, art, c->type, o, tune.pickup_draw_size * 1.1f, 2.0f * pulse);
         /* M12: a glint running round the ring, like light catching a
          * turning capsule. */
         const Texture *dot = art_dot(art);
         if (dot != NULL) {
-            float a = c->age * 3.2f, rad = PICKUP_DRAW_SIZE * 0.74f;
+            float a = c->age * 3.2f, rad = tune.pickup_draw_size * 0.74f;
             Vec2  g = vec2(o.x + SDL_cosf(a) * rad, o.y + SDL_sinf(a) * rad);
             renderer_sprite(r, dot, g, 16.0f, 16.0f, 0.0f, (Color){ 2.0f, 2.0f, 2.0f, 0.8f });
             renderer_sprite(r, dot, g, 34.0f, 34.0f, 0.0f, color_with_alpha(col, 0.35f));
@@ -257,7 +254,7 @@ static void draw_medal_gem(Renderer *r, const Pickup *c, Vec2 o, Color line, Col
  * corners, listed clockwise from the left point. */
 static void draw_capsule(Renderer *r, const Pickup *c, Vec2 o, Color line, Color fill)
 {
-    const float hw = PICKUP_DRAW_SIZE * 0.62f, hh = PICKUP_DRAW_SIZE * 0.42f, cut = PICKUP_DRAW_SIZE * 0.28f;
+    const float hw = tune.pickup_draw_size * 0.62f, hh = tune.pickup_draw_size * 0.42f, cut = tune.pickup_draw_size * 0.28f;
     Vec2 pts[6] = {
         { o.x - hw,       o.y },
         { o.x - hw + cut, o.y - hh },

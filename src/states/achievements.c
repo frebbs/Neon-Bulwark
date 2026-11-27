@@ -15,13 +15,10 @@
 #include "core/config.h"
 #include "render/font.h"
 #include "render/neon.h"
+#include "game/tuning.h"   /* tune.*: the tuned numbers */
 
 enum { VISIBLE_ROWS = 8 };
 
-#define LIST_TOP    250.0f
-#define ROW_HEIGHT  92.0f
-#define ROW_WIDTH   1300.0f
-#define BAR_WIDTH   260.0f
 
 static const Color HEADING     = { 1.0f, 0.25f, 0.8f, 1.0f };
 static const Color SUB_COLOR   = { 0.3f, 0.85f, 1.0f, 0.8f };
@@ -82,19 +79,19 @@ static void draw_stats(App *app)
 {
     Renderer *r = &app->renderer;
     const float cx = (float)GAME_WIDTH * 0.5f;
-    font_draw_text(r, "STATS", vec2(cx, 70.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
-    font_draw_text(r, "< ACHIEVEMENTS", vec2(cx, 168.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, "STATS", vec2(cx, tune.achievements_heading_y), tune.achievements_heading_size, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "< ACHIEVEMENTS", vec2(cx, tune.achievements_sub_y), tune.achievements_sub_size, FONT_ALIGN_CENTER, SUB_COLOR);
     const int per_column = (STAT_COUNT + 1) / 2;
     char value[32];
     for (int i = 0; i < STAT_COUNT; i++) {
         int   col = i / per_column, row = i % per_column;
-        float left = (col == 0) ? 170.0f : 1010.0f, right = left + 740.0f;
-        float y = 250.0f + (float)row * 70.0f;
+        float left = (col == 0) ? tune.achievements_stats_left_x : tune.achievements_stats_right_x, right = left + tune.achievements_stats_col_width;
+        float y = tune.achievements_stats_top + (float)row * tune.achievements_stats_step;
         stats_value_text(&app->stats, (StatId)i, value, sizeof value);
-        font_draw_text(r, stats_label((StatId)i), vec2(left, y), 26.0f, FONT_ALIGN_LEFT, DESC_ON);
-        font_draw_text(r, value, vec2(right, y), 26.0f, FONT_ALIGN_RIGHT, NAME_ON);
+        font_draw_text(r, stats_label((StatId)i), vec2(left, y), tune.achievements_stats_size, FONT_ALIGN_LEFT, DESC_ON);
+        font_draw_text(r, value, vec2(right, y), tune.achievements_stats_size, FONT_ALIGN_RIGHT, NAME_ON);
     }
-    font_draw_text(r, "LEFT / RIGHT: ACHIEVEMENTS   ESC: BACK", vec2(cx, 1030.0f), 22.0f,
+    font_draw_text(r, "LEFT / RIGHT: ACHIEVEMENTS   ESC: BACK", vec2(cx, tune.achievements_hint_y), tune.achievements_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 
@@ -102,8 +99,8 @@ static void draw_stats(App *app)
  * when there are more rows above or below. */
 static void draw_arrow(Renderer *r, float cx, float y, float dir)
 {
-    const Vec2 tri[3] = { { -18.0f, 0.0f }, { 18.0f, 0.0f }, { 0.0f, 16.0f * dir } };
-    neon_poly(r, tri, 3, vec2(cx, y), 2.5f, SUB_COLOR);
+    const Vec2 tri[3] = { { -tune.achievements_arrow_half_width, 0.0f }, { tune.achievements_arrow_half_width, 0.0f }, { 0.0f, tune.achievements_arrow_height * dir } };
+    neon_poly(r, tri, 3, vec2(cx, y), tune.achievements_arrow_width, SUB_COLOR);
 }
 
 /* One row: name and description on the left, status on the right. */
@@ -113,14 +110,14 @@ static void draw_row(App *app, int i, float y, bool selected)
     const Achievements *a = &app->achievements;
     const AchievementDef *d = &a->defs[i];
     const float cx = (float)GAME_WIDTH * 0.5f;
-    const float left = cx - ROW_WIDTH * 0.5f, right = cx + ROW_WIDTH * 0.5f;
+    const float left = cx - tune.achievements_row_width * 0.5f, right = cx + tune.achievements_row_width * 0.5f;
     bool done = a->unlocked[i];
 
     if (selected) {
-        const float hw = ROW_WIDTH * 0.5f + 24.0f, hh = ROW_HEIGHT * 0.5f - 4.0f;
+        const float hw = tune.achievements_row_width * 0.5f + tune.achievements_select_pad, hh = tune.achievements_row_height * 0.5f - tune.achievements_select_inset;
         const Vec2 box[4] = { { -hw, -hh }, { hw, -hh }, { hw, hh }, { -hw, hh } };
-        float pulse = 0.8f + 0.2f * SDL_sinf(app->ui_time * 6.0f);
-        neon_poly(r, box, 4, vec2(cx, y + ROW_HEIGHT * 0.5f - 6.0f), 2.0f,
+        float pulse = tune.achievements_select_pulse_base + tune.achievements_select_pulse_amp * SDL_sinf(app->ui_time * tune.achievements_select_pulse_speed);
+        neon_poly(r, box, 4, vec2(cx, y + tune.achievements_row_height * 0.5f - tune.achievements_select_dy), tune.achievements_select_width,
                   color_scale(SELECT, pulse));
     }
 
@@ -128,34 +125,34 @@ static void draw_row(App *app, int i, float y, bool selected)
      * outline while locked. */
     const Texture *icon = (d->icon >= 0 && d->icon < ACH_ICON_COUNT) ? art_get(&app->art, (ArtId)(ART_ICON_KILL + d->icon)) : NULL;
     if (icon != NULL) {
-        float k = done ? 1.4f : 0.3f;
-        renderer_sprite(r, icon, vec2(left - 58.0f, y + ROW_HEIGHT * 0.5f - 8.0f), 64.0f, 64.0f, 0.0f, (Color){ k, k, k, 1.0f });
+        float k = done ? tune.achievements_icon_bright_on : tune.achievements_icon_bright_off;
+        renderer_sprite(r, icon, vec2(left - tune.achievements_icon_dx, y + tune.achievements_row_height * 0.5f - tune.achievements_icon_dy), tune.achievements_icon_size, tune.achievements_icon_size, 0.0f, (Color){ k, k, k, 1.0f });
     }
-    font_draw_text(r, d->name, vec2(left, y + 4.0f), 32.0f, FONT_ALIGN_LEFT,
+    font_draw_text(r, d->name, vec2(left, y + tune.achievements_name_dy), tune.achievements_name_size, FONT_ALIGN_LEFT,
                    done ? NAME_ON : LOCKED);
-    font_draw_text(r, d->desc, vec2(left, y + 46.0f), 20.0f, FONT_ALIGN_LEFT,
+    font_draw_text(r, d->desc, vec2(left, y + tune.achievements_desc_dy), tune.achievements_desc_size, FONT_ALIGN_LEFT,
                    done ? DESC_ON : LOCKED);
 
     if (done) {
-        font_draw_text(r, "UNLOCKED", vec2(right, y + 20.0f), 28.0f, FONT_ALIGN_RIGHT, DONE_COLOR);
+        font_draw_text(r, "UNLOCKED", vec2(right, y + tune.achievements_status_dy), tune.achievements_status_size, FONT_ALIGN_RIGHT, DONE_COLOR);
     } else if (d->count > 1) {
         /* Progress bar with "57/100" above it. Per-game achievements show
          * no saved progress (it restarts every game). */
         int p = (d->scope == ACH_SCOPE_LIFETIME) ? a->progress[i] : 0;
         char text[32];
         snprintf(text, sizeof text, "%d/%d", p, d->count);
-        font_draw_text(r, text, vec2(right, y + 4.0f), 22.0f, FONT_ALIGN_RIGHT, DESC_ON);
+        font_draw_text(r, text, vec2(right, y + tune.achievements_progress_dy), tune.achievements_progress_size, FONT_ALIGN_RIGHT, DESC_ON);
 
         float frac = (float)p / (float)d->count;
-        float bar_y = y + 50.0f;
-        renderer_rect(r, vec2(right - BAR_WIDTH * 0.5f, bar_y), BAR_WIDTH, 14.0f, BAR_OFF);
+        float bar_y = y + tune.achievements_bar_dy;
+        renderer_rect(r, vec2(right - tune.achievements_bar_width * 0.5f, bar_y), tune.achievements_bar_width, tune.achievements_bar_height, BAR_OFF);
         if (frac > 0.0f) {
-            float w = BAR_WIDTH * frac;
-            renderer_rect(r, vec2(right - BAR_WIDTH + w * 0.5f, bar_y), w, 14.0f,
-                          color_scale(BAR_ON, 1.4f));
+            float w = tune.achievements_bar_width * frac;
+            renderer_rect(r, vec2(right - tune.achievements_bar_width + w * 0.5f, bar_y), w, tune.achievements_bar_height,
+                          color_scale(BAR_ON, tune.achievements_bar_brightness));
         }
     } else {
-        font_draw_text(r, "LOCKED", vec2(right, y + 20.0f), 28.0f, FONT_ALIGN_RIGHT, LOCKED);
+        font_draw_text(r, "LOCKED", vec2(right, y + tune.achievements_status_dy), tune.achievements_status_size, FONT_ALIGN_RIGHT, LOCKED);
     }
 }
 
@@ -172,29 +169,29 @@ static void achievements_draw(App *app, float alpha)
         return;
     }
 
-    font_draw_text(r, "ACHIEVEMENTS", vec2(cx, 70.0f), 70.0f, FONT_ALIGN_CENTER, HEADING);
+    font_draw_text(r, "ACHIEVEMENTS", vec2(cx, tune.achievements_heading_y), tune.achievements_heading_size, FONT_ALIGN_CENTER, HEADING);
     char text[48];
     snprintf(text, sizeof text, "%d / %d UNLOCKED   STATS >", achievements_unlocked_count(a), a->count);
-    font_draw_text(r, text, vec2(cx, 168.0f), 28.0f, FONT_ALIGN_CENTER, SUB_COLOR);
+    font_draw_text(r, text, vec2(cx, tune.achievements_sub_y), tune.achievements_sub_size, FONT_ALIGN_CENTER, SUB_COLOR);
 
     if (a->count == 0) {
-        font_draw_text(r, "NO ACHIEVEMENTS LOADED", vec2(cx, 500.0f), 34.0f, FONT_ALIGN_CENTER, LOCKED);
+        font_draw_text(r, "NO ACHIEVEMENTS LOADED", vec2(cx, tune.achievements_empty_y), tune.achievements_empty_size, FONT_ALIGN_CENTER, LOCKED);
     }
 
     int first = app->screens.achievements.scroll;
     int last  = SDL_min(first + VISIBLE_ROWS, a->count);   /* one past the last drawn */
     for (int i = first; i < last; i++) {
-        float y = LIST_TOP + (float)(i - first) * ROW_HEIGHT;
+        float y = tune.achievements_list_top + (float)(i - first) * tune.achievements_row_height;
         draw_row(app, i, y, i == app->screens.achievements.menu.selected);
     }
     if (first > 0) {
-        draw_arrow(r, cx, LIST_TOP - 26.0f, -1.0f);
+        draw_arrow(r, cx, tune.achievements_list_top - tune.achievements_arrow_up_gap, -1.0f);
     }
     if (last < a->count) {
-        draw_arrow(r, cx, LIST_TOP + (float)VISIBLE_ROWS * ROW_HEIGHT + 4.0f, 1.0f);
+        draw_arrow(r, cx, tune.achievements_list_top + (float)VISIBLE_ROWS * tune.achievements_row_height + tune.achievements_arrow_down_gap, 1.0f);
     }
 
-    font_draw_text(r, "UP / DOWN: SCROLL   LEFT / RIGHT: STATS   ESC: BACK", vec2(cx, 1030.0f), 22.0f,
+    font_draw_text(r, "UP / DOWN: SCROLL   LEFT / RIGHT: STATS   ESC: BACK", vec2(cx, tune.achievements_hint_y), tune.achievements_hint_size,
                    FONT_ALIGN_CENTER, HINT_COLOR);
 }
 

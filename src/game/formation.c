@@ -21,7 +21,6 @@
 
 #define WEAVE_AMPLITUDE    (tune.formation_cell_h * 0.4f)  /* how far a weaving row ripples up and down (of the standard spacing) */
 /* Splitlings. */
-#define HIT_FLASH_TIME    0.18f
 
 void formation_clear(Formation *f)
 {
@@ -290,7 +289,7 @@ bool formation_hit(Formation *f, Enemy *e)
         formation_kill(f, e);
         return true;
     }
-    e->hit_flash = HIT_FLASH_TIME;
+    e->hit_flash = tune.enemy_hit_flash_time;
     return false;
 }
 

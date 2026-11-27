@@ -46,8 +46,6 @@
 #include "game/wave_event.h"
 #include "game/space.h"
 #include "core/events.h"
-#define GAME_OVER_INPUT_DELAY 1.2f   /* ignore FIRE briefly so a held button doesn't skip the screen */   /* M14: in the header so other modules use it, not a copy */
-#define GAME_OVER_SCORE_DELAY 1.0f   /* the App checks the top-10 tables this long into game over: must stay BELOW the input delay, so a replay can't start before it */
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
  * (world_draw.c) and the tests. */

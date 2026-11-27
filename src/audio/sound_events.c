@@ -20,6 +20,8 @@ typedef struct EventSound {
     float volume;
 } EventSound;
 
+/* M16: which sound each event plays, and how loud: the game's mix, kept
+ * with the sounds themselves rather than in data/tuning.cfg. */
 static const EventSound EVENT_SOUNDS[EVT_COUNT] = {
     [EVT_SHOT_FIRED]    = { true, SFX_PLAYER_SHOT,    0.8f },
     [EVT_ENEMY_FIRED]   = { true, SFX_ENEMY_SHOT,     0.7f },

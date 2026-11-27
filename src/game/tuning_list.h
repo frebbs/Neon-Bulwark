@@ -11,6 +11,11 @@
  * Each line here is one number:
  *     TF(name, min, max, "what it means")   a float (a decimal number)
  *     TI(name, min, max, "what it means")   an int  (a whole number)
+ *     TFA(name, count, min, max, "what it means", "names of the columns")
+ *     TIA(...)                               the same, ONE VALUE PER TYPE (M16):
+ *         a row of 'count' numbers, e.g. one per difficulty. In the file:
+ *         difficulty_lives = 5 3 3 2   (the columns are named in the comment)
+ *         The code reads tune.difficulty_lives[DIFFICULTY_HARD].
  * The code reads it as tune.name. Distances are in game units (the screen
  * is 1920 x 1080), times in seconds, speeds in units per second.
  * min and max are guard rails against typos in the file (the build stops
@@ -27,6 +32,12 @@
 
 #ifndef TSECTION
 #define TSECTION(title)
+#endif
+#ifndef TFA
+#define TFA(name, count, lo, hi, doc, cols)
+#endif
+#ifndef TIA
+#define TIA(name, count, lo, hi, doc, cols)
 #endif
 
 TSECTION("Game flow and scoring")
@@ -112,6 +123,13 @@ TI(enemy_score_kamikaze, 0, 140,
 TI(enemy_score_elite, 0, 1200,
    "points for a Elite (doubled mid-dive or while flying in)")
 
+TF(wave_mod_bonus, 0.0f, 2.0f,
+   "extra wave-clear bonus per modifier (0.5 = +50%)")
+TF(game_over_input_delay, 0.0f, 4.800000000000001f,
+   "seconds FIRE is ignored on game over, so a held button doesn't skip it")
+TF(game_over_score_delay, 0.0f, 4.0f,
+   "seconds into game over that the top-10 tables are checked (keep below game_over_input_delay)")
+
 TSECTION("Player, weapons and shots")
 TF(player_drone_offset_x, 0.0f, 220.0f,
    "drones fly this far either side of the ship")
@@ -158,6 +176,110 @@ TF(player_drone_offset_y, 0.0f, 40.0f,
 
 TF(player_drone_muzzle_up, 0.0f, 64.0f,
    "drone shots start this far above the drone, in units")
+
+TFA(weapon_shot_speed, 4, 0.0f, 10000.0f,
+    "speed of each weapon's shots, units per second", "basic rapid spread laser")
+TFA(weapon_basic_cooldown, 3, 0.0f, 1.1800000071525574f,
+    "BASIC: seconds between shots", "level 1 2 3")
+TIA(weapon_basic_max_shots, 3, 0, 12,
+    "BASIC: most of its shots on screen at once", "level 1 2 3")
+TIA(weapon_basic_shots, 3, 0, 5,
+    "BASIC: shots per trigger (a fan for SPREAD)", "level 1 2 3")
+TFA(weapon_basic_fan_degrees, 3, 0.0f, 1.0f,
+    "BASIC: degrees between the shots of a fan", "level 1 2 3")
+TIA(weapon_basic_pierce, 3, 0, 4,
+    "BASIC: enemies one shot goes through (LASER)", "level 1 2 3")
+TFA(weapon_rapid_cooldown, 3, 0.0f, 1.1299999952316284f,
+    "RAPID: seconds between shots", "level 1 2 3")
+TIA(weapon_rapid_max_shots, 3, 0, 40,
+    "RAPID: most of its shots on screen at once", "level 1 2 3")
+TIA(weapon_rapid_shots, 3, 0, 5,
+    "RAPID: shots per trigger (a fan for SPREAD)", "level 1 2 3")
+TFA(weapon_rapid_fan_degrees, 3, 0.0f, 1.0f,
+    "RAPID: degrees between the shots of a fan", "level 1 2 3")
+TIA(weapon_rapid_pierce, 3, 0, 4,
+    "RAPID: enemies one shot goes through (LASER)", "level 1 2 3")
+TFA(weapon_spread_cooldown, 3, 0.0f, 1.2000000029802322f,
+    "SPREAD: seconds between shots", "level 1 2 3")
+TIA(weapon_spread_max_shots, 3, 0, 60,
+    "SPREAD: most of its shots on screen at once", "level 1 2 3")
+TIA(weapon_spread_shots, 3, 0, 20,
+    "SPREAD: shots per trigger (a fan for SPREAD)", "level 1 2 3")
+TFA(weapon_spread_fan_degrees, 3, 0.0f, 44.0f,
+    "SPREAD: degrees between the shots of a fan", "level 1 2 3")
+TIA(weapon_spread_pierce, 3, 0, 4,
+    "SPREAD: enemies one shot goes through (LASER)", "level 1 2 3")
+TFA(weapon_laser_cooldown, 3, 0.0f, 1.239999994635582f,
+    "LASER: seconds between shots", "level 1 2 3")
+TIA(weapon_laser_max_shots, 3, 0, 12,
+    "LASER: most of its shots on screen at once", "level 1 2 3")
+TIA(weapon_laser_shots, 3, 0, 5,
+    "LASER: shots per trigger (a fan for SPREAD)", "level 1 2 3")
+TFA(weapon_laser_fan_degrees, 3, 0.0f, 1.0f,
+    "LASER: degrees between the shots of a fan", "level 1 2 3")
+TIA(weapon_laser_pierce, 3, 0, 32,
+    "LASER: enemies one shot goes through (LASER)", "level 1 2 3")
+
+TI(fx_sparks_clash_orange, 0, 32,
+   "orange sparks where two shots meet, count")
+TI(fx_sparks_clash_cyan, 0, 24,
+   "cyan sparks where two shots meet, count")
+TI(fx_sparks_bomb_shot, 0, 48,
+   "sparks when a shot destroys a bomb, count")
+TI(fx_sparks_missile_shot, 0, 48,
+   "sparks when a shot destroys a missile, count")
+TF(fx_shield_hit_y, 0.0f, 80.0f,
+   "enemy shield hit sparks appear this far below the enemy, units")
+TI(fx_sparks_shield_hit, 0, 32,
+   "sparks when a shot hits an enemy shield, count")
+TF(bullet_offscreen_margin, 0.0f, 256.0f,
+   "a shot this far past the screen edge is removed, units")
+TF(bullet_drone_brightness, 0.0f, 3.2f,
+   "brightness of a drone shot next to a normal shot, x")
+TF(player_bank_ease, 0.0f, 40.0f,
+   "how fast the ship leans into a turn, per second")
+TF(player_drone_blink_rate, 0.0f, 32.0f,
+   "drone blink steps per second in their last seconds")
+TF(player_drone_blink_rate_reduced, 0.0f, 16.0f,
+   "reduce flashing: drone blink steps per second in their last seconds")
+TF(player_drone_blink_time, 0.0f, 12.0f,
+   "seconds before the drones run out when they start to blink")
+TF(player_drone_bob, 0.0f, 16.0f,
+   "how far the drones bob up and down, units")
+TF(player_drone_bob_rate, 0.0f, 20.0f,
+   "drone bob speed, radians per second")
+TF(player_exhaust_warp_thrust, 1.0f, 92.0f,
+   "thrust above cruise at which the exhaust reaches full warp length, x")
+TF(player_exhaust_length, 0.0f, 104.0f,
+   "exhaust plume length while cruising, units")
+TF(player_exhaust_flicker, 0.0f, 40.0f,
+   "how much the exhaust plume length flickers, units")
+TF(player_exhaust_flicker_rate, 0.0f, 124.0f,
+   "exhaust plume flicker speed, radians per second")
+TF(player_exhaust_warp_length, 0.0f, 640.0f,
+   "extra exhaust plume length at full warp, units")
+TF(player_exhaust_y, 0.0f, 120.0f,
+   "the exhaust nozzle sits this far below the ship centre, units")
+TF(player_exhaust_core, 0.0f, 64.0f,
+   "size of the hot exhaust core, units")
+TF(player_exhaust_core_pulse, 0.0f, 12.0f,
+   "how much the hot exhaust core pulses, units")
+TF(player_exhaust_core_rate, 0.0f, 188.0f,
+   "hot exhaust core pulse speed, radians per second")
+TF(player_invuln_blink_rate, 0.0f, 40.0f,
+   "ship blink steps per second while invulnerable")
+TF(player_invuln_blink_rate_reduced, 0.0f, 16.0f,
+   "reduce flashing: ship blink steps per second while invulnerable")
+TF(player_flame_length, 0.0f, 56.0f,
+   "engine flame length beyond the hull, units")
+TF(player_flame_flicker, 0.0f, 24.0f,
+   "how much the engine flame length flickers, units")
+TF(player_flame_flicker_rate, 0.0f, 160.0f,
+   "engine flame flicker speed, radians per second")
+TF(player_bank_squash, 0.0f, 1.0f,
+   "how much narrower the ship looks at full bank, fraction")
+TF(player_bank_yaw, 0.0f, 0.48f,
+   "how far the ship turns towards the turn at full bank, radians")
 
 TSECTION("Formation")
 TF(formation_cell_h, 0.0f, 230.0f,
@@ -240,6 +362,9 @@ TF(elite_first_burst, 0.0f, 8.0f,
 
 TF(elite_first_burst_step, 0.0f, 1.4f,
    "extra seconds before the first burst per column, so Elites do not fire together")
+
+TF(wave_spread_max, 0.0f, 5.4f,
+   "the widest formation spacing a wave may ask for")
 
 TSECTION("Fly-in entrances and bonus flights")
 TF(entry_speed, 0.0f, 4400.0f,
@@ -331,6 +456,9 @@ TF(bonus_flight_time, 0.0f, 14.4f,
 
 TF(bonus_flight_time_min, 0.0f, 9.6f,
    "seconds a bonus flight takes at least (the fastest)")
+
+TF(entry_side_offscreen, 0.0f, 240.0f,
+   "how far off the screen side a side entrance starts, units")
 
 TSECTION("Dives, escorts, Kamikazes, Teleporters, drones")
 TF(dive_gravity, 0.0f, 3600.0f,
@@ -427,6 +555,24 @@ TF(enemy_drone_weave, 0.0f, 240.0f,
 TF(enemy_drone_weave_rate, 0.0f, 12.0f,
    "how fast an enemy drone weaves, radians per second")
 
+TF(dive_steer_accel_max, 0.0f, 2000.0f,
+   "a diver's strongest sideways steering, units per second squared")
+TF(enemy_drone_turn, 0.0f, 2000.0f,
+   "how fast a boss drone can change its sideways speed, units per second squared")
+TF(kamikaze_shake, 0.0f, 16.0f,
+   "how far a Kamikaze jitters sideways while winding up, units")
+TF(kamikaze_shake_rate, 0.0f, 120.0f,
+   "speed of the Kamikaze wind-up jitter, radians per second")
+TF(enemy_ground_margin, 0.0f, 40.0f,
+   "how far above the ground line a falling enemy counts as landed, units")
+
+TI(fx_sparks_teleport_from, 0, 40,
+   "sparks where a Teleporter vanishes, count")
+TI(fx_sparks_teleport_to, 0, 56,
+   "sparks where a Teleporter reappears, count")
+TI(fx_sparks_drone_ground, 0, 32,
+   "sparks when a drone fizzles out at the ground, count")
+
 TSECTION("Enemy fire and bombs")
 TF(diver_bomb_range_x, 0.0f, 640.0f,
    "how far to the side of the player it may drop")
@@ -483,6 +629,61 @@ TF(elite_spread_angle, 0.0f, 0.64f,
 
 TF(bomb_side_drag, 0.0f, 6.0f,
    "how quickly a bomb loses its sideways drift, fraction per second")
+
+TF(gunner_spread_down, 0.0f, 1.5f,
+   "Gunner spread: downward speed of the outer shots, x the shot speed")
+TF(enemy_muzzle_y, 0.0f, 80.0f,
+   "how far below an enemy its shots start, units")
+TF(diver_bomb_drop_y, 0.0f, 80.0f,
+   "how far below a Diver its bombs start, units")
+TF(escort_muzzle_y, 0.0f, 80.0f,
+   "how far below an Escort its shot starts, units")
+TF(elite_muzzle_y, 0.0f, 80.0f,
+   "how far below an Elite its shots start, units before world scale")
+
+TF(bomb_hit_size, 0.0f, 88.0f,
+   "collision box of a bomb, design units (x world scale)")
+TF(blast_grow_time, 0.0f, 1.3f,
+   "seconds a ground blast ring grows (the dangerous part)")
+TF(blast_fade_time, 0.0f, 1.4000000000000001f,
+   "seconds a ground blast then fades (harmless)")
+TF(mine_hit_size, 0.0f, 120.0f,
+   "collision box of a mine, design units (x world scale)")
+TF(mine_fuse, 0.0f, 2.4000000000000004f,
+   "seconds from a mine lighting to going off")
+TF(missile_hit_size, 0.0f, 80.0f,
+   "collision box of a missile, design units (x world scale)")
+TF(missile_life, 0.0f, 28.0f,
+   "seconds before a missile burns out")
+TF(bomb_gravity, 0.0f, 2800.0f,
+   "bomb gravity, units per second per second")
+TF(mine_drift, 0.0f, 220.0f,
+   "a mine's slow final falling speed, units/s")
+TF(missile_turn, 0.0f, 7.6000000000000005f,
+   "radians per second a missile can turn")
+TF(missile_commit, 0.0f, 1100.0f,
+   "closer than this (in height) to its target, a missile stops steering")
+TF(missile_max_slant, 0.0f, 2.8000000000000003f,
+   "a missile's sideways speed is at most this x its falling speed (0.7 = 35 degrees)")
+
+TI(fx_sparks_enemy_fire, 0, 16,
+   "sparks of the muzzle puff when an enemy fires, count")
+TI(fx_sparks_elite_fire, 0, 32,
+   "sparks of the muzzle puff when an Elite fires its spread, count")
+TI(fx_sparks_ground_blast, 0, 64,
+   "sparks of a ground blast (bomb, Splitling, Kamikaze), count")
+TI(fx_sparks_bomb_wall, 0, 56,
+   "pink sparks when a bomb hits a wall, count")
+TI(fx_sparks_bomb_wall_chips, 0, 40,
+   "green wall chips when a bomb hits a wall, count")
+TF(bomb_ground_offset, 0.0f, 24.0f,
+   "a bomb blows up this far above the ground line, units")
+TI(fx_sparks_bullet_fizzle, 0, 24,
+   "sparks when an enemy shot fizzles at the ground, count")
+TI(hazard_bomb_blink_ticks, 1, 48,
+   "ticks per on/off step of the bomb blink")
+TF(hazard_bomb_aid_brightness, 0.0f, 6.4f,
+   "colour aid: brightness of a bomb in the danger colour, x")
 
 TSECTION("Hazards and wave events")
 TF(bomb_barrier_radius, 0.0f, 96.0f,
@@ -563,6 +764,54 @@ TF(meteor_spawn_jitter_max, 0.0f, 6.0f,
 TF(mine_fall_slowdown, 0.0f, 1200.0f,
    "how fast a dropped mine loses fall speed until it drifts, units per second per second")
 
+TF(carrier_bob, 0.0f, 24.0f,
+   "how far the carrier floats up and down, units")
+TF(carrier_bob_rate, 0.0f, 8.0f,
+   "speed of the carrier float, radians per second")
+
+TI(fx_sparks_mine_blast, 0, 72,
+   "sparks when a mine blows up, count")
+TF(mine_ground_offset, 0.0f, 40.0f,
+   "a mine counts as on the ground this far above the ground line, units")
+TI(fx_sparks_missile_wall, 0, 48,
+   "sparks when a missile hits a wall, count")
+TF(missile_offscreen_margin, 0.0f, 240.0f,
+   "a missile this far past the screen side is removed, units")
+TI(fx_sparks_missile_fizzle, 0, 32,
+   "sparks when a missile fizzles out, count")
+TI(fx_sparks_emp_shield, 0, 40,
+   "sparks on each enemy an EMP gives a shield, count")
+TI(fx_sparks_overheat, 0, 64,
+   "sparks when the flare overheats the ship, count")
+TF(wave_event_ground_margin, 0.0f, 160.0f,
+   "meteors and the flare sweep run this far below the ground line before they end, units")
+TF(meteor_ground_offset, 0.0f, 24.0f,
+   "a meteor hits the ground this far above the ground line, units")
+TI(fx_sparks_meteor_ground, 0, 48,
+   "sparks when a meteor hits the ground, count")
+TI(fx_sparks_meteor_hit, 0, 32,
+   "sparks when a shot chips a meteor, count")
+TF(meteor_spawn_above, 0.0f, 240.0f,
+   "meteors start this far above the screen top, units")
+TI(hazard_mine_lit_blink_ticks, 1, 24,
+   "ticks per on/off step of a lit mine blink")
+TI(hazard_mine_idle_blink_ticks, 1, 160,
+   "ticks per on/off step of an unlit mine blink")
+TF(hazard_mine_aid_brightness_on, 0.0f, 7.2f,
+   "colour aid: brightness of a mine on its blink, x")
+TF(hazard_mine_aid_brightness_off, 0.0f, 4.4f,
+   "colour aid: brightness of a mine between blinks, x")
+TF(hazard_mine_spin, 0.0f, 0.08f,
+   "how far a mine turns per tick, radians")
+TF(hazard_missile_aid_brightness, 0.0f, 7.2f,
+   "colour aid: brightness of a missile in the danger colour, x")
+TF(hazard_blast_flash, 0.0f, 1.0f,
+   "strength of the white flash at the start of a blast, 0..1")
+TF(hazard_blast_flash_time, 0.0f, 0.48f,
+   "seconds the white flash of a blast lasts")
+TF(hazard_blast_flash_reduced, 0.0f, 1.0f,
+   "reduce flashing: the blast flash at this part of its strength, fraction")
+
 TSECTION("Walls")
 TF(barrier_shift_amp, 0.0f, 560.0f,
    "furthest it goes either side (less if the screen edge is nearer)")
@@ -570,6 +819,18 @@ TF(barrier_shift_period, 0.0f, 36.0f,
    "seconds for one full swing there and back")
 TF(barrier_shift_margin, 0.0f, 160.0f,
    "walls keep this far from the screen edges")
+
+TF(wall_flash_time, 0.0f, 1.12f,
+   "seconds a wall cell flashes when hit")
+
+TI(fx_sparks_per_wall_block, 0, 16,
+   "sparks per wall block erased by an enemy or the boss laser, count")
+TI(fx_sparks_wall_hit, 0, 20,
+   "sparks when a shot chips a wall block, count")
+TI(fx_sparks_wall_break, 0, 48,
+   "sparks when a shot breaks a wall block, count")
+TI(fx_wall_chip_busy, 0, 160,
+   "more broken blocks than this in one tick: one falling chip each instead of two")
 
 TSECTION("Bosses")
 TF(boss_enter_speed, 0.0f, 1400.0f,
@@ -817,6 +1078,98 @@ TF(boss_laser_erase_height, 0.0f, 800.0f,
 TF(boss_beam_hit_frac, 0.0f, 2.0f,
    "share of the player hit width that counts against the Prism beam")
 
+TFA(boss_warden_interval, 3, 0.0f, 6.0f,
+    "WARDEN: seconds between attacks (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_hive_shot_interval, 3, 0.0f, 8.0f,
+    "HIVE: seconds between shots (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_hive_drone_interval, 3, 0.0f, 18.0f,
+    "HIVE: seconds between drones (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_prism_ring_interval, 3, 0.0f, 9.7f,
+    "PRISM: seconds between rings (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_stinger_fan_interval, 3, 0.0f, 6.5f,
+    "STINGER: seconds between fans (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_stinger_missile_interval, 3, 0.0f, 18.0f,
+    "STINGER: seconds between missiles (x the difficulty's fire rate)", "phase 1 2 3")
+TIA(boss_stinger_fan, 3, 0, 20,
+    "STINGER: shots in each fan (x the difficulty's fire rate)", "phase 1 2 3")
+TFA(boss_bastion_ring_interval, 3, 0.0f, 11.0f,
+    "BASTION: seconds between rings (x the difficulty's fire rate)", "phase 1 2 3")
+
+TFA(boss_patrol_scale, 6, 0.0f, 5.2f,
+    "how fast each boss patrols, x boss_patrol_speed (a fortress is slow)", "warden hive prism helix stinger bastion")
+
+TIA(boss_fire_fan_tier1, 3, 0, 12,
+    "boss aimed fans: shots per fan, boss tier 1 (the first boss of a game is tier 1)", "phase 1 2 3")
+TIA(boss_fire_fan_tier2, 3, 0, 20,
+    "boss aimed fans: shots per fan, boss tier 2 (the first boss of a game is tier 1)", "phase 1 2 3")
+TIA(boss_fire_fan_tier3, 3, 0, 20,
+    "boss aimed fans: shots per fan, boss tier 3 and later (the first boss of a game is tier 1)", "phase 1 2 3")
+TFA(boss_fire_spread, 3, 0.0f, 1.22f,
+    "radians between the shots of a boss fan", "tier 1 2 3+")
+TFA(boss_fire_max_angle, 3, 0.0f, 4.9f,
+    "how far from straight down a boss may aim, radians", "tier 1 2 3+")
+TFA(boss_fire_interval_scale, 3, 0.0f, 5.2f,
+    "x the time between boss fans", "tier 1 2 3+")
+
+TF(boss_special_spawn_delay, 0.0f, 10.0f,
+   "seconds on the special timer when a boss arrives")
+TF(boss_bastion_spin_phase1, 0.0f, 8.0f,
+   "Bastion shield turn speed in phase 1, radians per second")
+TF(boss_helix_turn_late, 0.0f, 6.0f,
+   "Helix sprinkler swing speed from phase 2, radians per second")
+TI(boss_helix_arms_late, 1, 6,
+   "Helix sprinkler arms from phase 2")
+TF(boss_helix_counter_speed, 0.1f, 2.0f,
+   "Helix special counter-sprinkler shot speed as a share of boss shot speed")
+TF(boss_hive_mine_drop_y, 0.0f, 240.0f,
+   "how far below the Hive core its mines appear, units")
+TF(boss_hive_swarm_left, 0.0f, 300.0f,
+   "how far left of the Hive core the first swarm drone appears, units")
+TF(boss_hive_swarm_step, 0.0f, 200.0f,
+   "sideways gap between Hive swarm drones, units")
+TF(boss_hive_swarm_drop_y, 0.0f, 240.0f,
+   "how far below the Hive core the swarm drones appear, units")
+
+TF(boss_drop_y, 0.0f, 280.0f,
+   "the boss drops Splitlings and bombs this far below its core, units before scale")
+TI(fx_boss_shot_spark_every, 0, 16,
+   "every n-th boss shot gets a muzzle spark puff")
+TI(fx_sparks_boss_shot, 0, 12,
+   "sparks of a boss muzzle puff, count")
+TI(fx_sparks_missile_launch, 0, 24,
+   "sparks when the boss launches a missile, count")
+TF(boss_laser_wall_probe, 0.0f, 1.0f,
+   "part of the laser width that looks for the wall top under the beam, fraction")
+TI(fx_sparks_laser_floor, 0, 12,
+   "sparks where the boss laser burns a wall, count per 4 ticks")
+TI(fx_sparks_boss_phase, 0, 120,
+   "sparks when the boss enters a new phase, count")
+TF(boss_capsule_drop_y, 0.0f, 240.0f,
+   "capsules from the boss drop this far below its core, units before scale")
+TI(fx_sparks_boss_shield_hit, 0, 20,
+   "sparks when a shot hits the Bastion shield, count")
+TI(fx_sparks_boss_turret_hit, 0, 32,
+   "sparks when a shot hits a boss turret, count")
+TI(fx_sparks_boss_core_hit, 0, 40,
+   "sparks when a shot hits the boss core, count")
+TF(boss_spray_muzzle_up, 0.0f, 24.0f,
+   "spray shots start this far above the boss bottom edge, units")
+TF(boss_warden_core_muzzle_y, 0.0f, 160.0f,
+   "the Warden core fires from this far below its centre, units before scale")
+TF(boss_hive_bay_drop_y, 0.0f, 120.0f,
+   "Hive drones launch this far below a bay, units before scale")
+TF(boss_stinger_nose_up, 0.0f, 80.0f,
+   "Stinger fans fire from this far above its bottom edge, units")
+TF(boss_bastion_drone_x, 0.0f, 800.0f,
+   "Bastion drones launch this far left and right of its centre, units before scale")
+TF(boss_bastion_missile_x, 0.0f, 600.0f,
+   "Bastion special missiles launch this far left and right of its centre, units before scale")
+
+TF(boss_special_cooldown, 0.0f, 36.0f,
+   "base seconds between boss specials (laser, Bastion drones), x the variant and fire rate")
+TF(boss_bastion_drone_dy, 0.0f, 240.0f,
+   "BASTION: drones launch this far below its centre (x world scale)")
+
 TSECTION("Power-ups, combo, medals, lives")
 TI(pickup_max_falling, 0, 8,
    "never more capsules than this in play")
@@ -912,6 +1265,69 @@ TF(upgrade_duration_bonus, 0.0f, 1.0f,
 
 TF(pickup_sway_rate, 0.0f, 12.0f,
    "how fast a falling capsule sways side to side, radians per second")
+
+TIA(pickup_weight, 10, 0, 64,
+    "how often each capsule drops, against the others (a weight, not a percent)", "rapid spread laser shield drones bomb slowmo repair one_up medal")
+
+TFA(pickup_drop_chance, 13, 0.0f, 4.0f,
+    "chance that a destroyed enemy drops a capsule, by enemy type (x the difficulty's drop rate)", "ray hex shard diver shielded splitter splitling gunner drone escort teleporter kamikaze elite")
+
+TIA(combo_kills_for, 9, 0, 196,
+    "kills in a chain needed for each combo multiplier (x2 at 4 kills...)", "x0 x1 x2 x3 x4 x5 x6 x7 x8")
+
+TF(pickup_sway_speed, 0.0f, 120.0f,
+   "top sideways speed of a falling capsule's sway, units per second")
+
+TF(pickup_draw_size, 0.0f, 180.0f,
+   "drawn size of a capsule")
+TF(carrier_margin, 0.0f, 480.0f,
+   "the carrier starts and ends this far off the screen edge")
+
+TF(medal_drop_offset_x, 0.0f, 72.0f,
+   "a medal drops this far right of a capsule from the same enemy, units")
+TI(fx_sparks_pickup, 0, 64,
+   "sparks when the ship catches a pickup, count")
+TI(medal_chain_max, 1, 9999,
+   "the medal chain stops counting here")
+TI(fx_smart_bomb_spark_every, 0, 12,
+   "every n-th enemy shot cleared by a smart bomb leaves sparks")
+TI(fx_sparks_smart_bomb_shot, 0, 8,
+   "sparks per enemy shot cleared by a smart bomb, count")
+TF(smart_bomb_top_margin, 0.0f, 160.0f,
+   "enemies more than this far above the screen top escape a smart bomb, units")
+TI(fx_sparks_smart_bomb, 0, 160,
+   "sparks around the ship when a smart bomb goes off, count")
+TI(fx_sparks_repair, 0, 56,
+   "sparks on each wall a repair pickup restores, count")
+TI(fx_sparks_shield_pop, 0, 96,
+   "sparks when the ship shield breaks, count")
+TI(fx_sparks_carrier_destroyed, 0, 80,
+   "sparks when the carrier is destroyed, count")
+TF(carrier_drop_y, 0.0f, 120.0f,
+   "the carrier cargo capsule drops this far below it, units")
+TI(fx_sparks_carrier_hit, 0, 32,
+   "sparks when a shot hits the carrier, count")
+TF(carrier_flash_time, 0.0f, 0.4f,
+   "seconds the carrier flashes when hit")
+TF(carrier_hit_glow_reduced, 0.0f, 7.6f,
+   "reduce flashing: carrier brightness while flashing, x")
+TF(carrier_hit_glow, 0.0f, 12.0f,
+   "carrier brightness while flashing from a hit, x")
+TF(carrier_glow_base, 0.0f, 5.6f,
+   "carrier brightness at the middle of its pulse, x")
+TF(carrier_glow_pulse, 0.0f, 0.6f,
+   "how much the carrier brightness pulses up and down, x")
+TF(carrier_light_speed, 0.0f, 32.0f,
+   "how fast the running lights chase along the hull, radians per second")
+TF(carrier_light_brightness, 0.0f, 6.4f,
+   "brightness of the running lights, x")
+TF(carrier_bay_pulse_base, 0.0f, 2.0f,
+   "cargo bay brightness at the middle of its pulse, x")
+TF(carrier_bay_pulse_amp, 0.0f, 2.0f,
+   "how much the cargo bay brightness pulses up and down, x")
+
+TF(carrier_pulse_speed, 0.0f, 24.0f,
+   "how fast the carrier lights pulse")
 
 TSECTION("Wave generator")
 TF(wave_mod_fast_speed, 1.0f, 5.4f,
@@ -1029,6 +1445,13 @@ TF(wavegen_event_chance, 0.0f, 1.0f,
 TF(wavegen_event_chance_step, 0.0f, 0.08f,
    "extra wave-event chance per wave")
 
+TI(wavegen_event_from, 0, 52,
+   "Endless: first wave that may have a wave event")
+TI(wavegen_shift_from, 0, 48,
+   "Endless: first wave that may get SHIFTING COVER")
+TI(wavegen_shift_always, 0, 96,
+   "Endless: from this wave, every wave with walls has SHIFTING COVER")
+
 TSECTION("Demo bot")
 TF(bot_eager_min, 0.0f, 2.8f,
    "least eagerness to chase shots a demo bot can roll (x shot value)")
@@ -1128,3 +1551,1093 @@ TI(bot_react_min, 1, 4,
    "fewest ticks before it reacts to sudden danger")
 TI(bot_react_max, 1, 16,
    "ticks before it reacts to sudden danger, upper bound (exclusive)")
+
+TF(bot_prism_beam_half, 0.0f, 240.0f,
+   "half width of the Prism sweeping beam the bot fears, units")
+TF(bot_wander_range, 0.0f, 800.0f,
+   "how far the bot may wander either side when idle, units")
+TF(bot_aim_wobble, 0.0f, 24.0f,
+   "random aim error either side of the goal, units")
+TF(bot_pick_wait_min, 0.0f, 5.0f,
+   "shortest time the bot reads the upgrade cards, seconds")
+
+TF(bot_look_ahead, 0.0f, 4.0f,
+   "seconds of danger the demo bot considers")
+TF(bot_step, 0.0f, 120.0f,
+   "spacing of the spots the demo bot compares")
+TF(bot_panic, 0.0f, 10.0f,
+   "danger where the bot stands that makes it re-think at once")
+TF(demo_seconds, 0.0f, 240.0f,
+   "longest a demo runs before going back to the title")
+TF(demo_game_over, 0.0f, 12.0f,
+   "seconds of GAME OVER shown before the demo leaves")
+
+TSECTION("Difficulty levels")
+TFA(difficulty_enemy_speed, 4, 0.0f, 4.9f,
+    "formation speed multiplier", "easy normal hard insane")
+TFA(difficulty_enemy_fire_rate, 4, 0.0f, 5.2f,
+    "how often enemies shoot (2 = twice as often)", "easy normal hard insane")
+TFA(difficulty_enemy_bullet_speed, 4, 0.0f, 4.6f,
+    "enemy bullet speed multiplier", "easy normal hard insane")
+TIA(difficulty_extra_enemy_bullets, 4, -4, 8,
+    "added to the cap on enemy bullets on screen", "easy normal hard insane")
+TIA(difficulty_lives, 4, 0, 20,
+    "lives at the start of a game", "easy normal hard insane")
+TFA(difficulty_respawn_invuln, 4, 0.0f, 10.0f,
+    "seconds of invulnerability after respawning", "easy normal hard insane")
+TFA(difficulty_score_multiplier, 4, 0.0f, 8.0f,
+    "harder levels score more (applied to all points)", "easy normal hard insane")
+TFA(difficulty_blast_radius, 4, 0.0f, 370.0f,
+    "how far a ground blast (Splitling, bomb) reaches", "easy normal hard insane")
+TIA(difficulty_diver_bombs, 4, 0, 12,
+    "bombs a Diver may drop on each dive", "easy normal hard insane")
+TIA(difficulty_barrier_hp, 4, 0, 12,
+    "hits a fresh wall cell can take (before the wall tier's bonus)", "easy normal hard insane")
+TFA(difficulty_boss_hp, 4, 0.0f, 6.0f,
+    "boss health multiplier (core and turrets)", "easy normal hard insane")
+TFA(difficulty_wavegen_budget, 4, 0.0f, 5.2f,
+    "generated waves: how much the budget buys (more = tougher enemy mix)", "easy normal hard insane")
+TIA(difficulty_pressure_head_start, 4, 0, 16,
+    "harder levels start this many waves further along the wave curve", "easy normal hard insane")
+TFA(difficulty_pressure_scale, 4, 0.0f, 4.0f,
+    "x the wave curve (Easy climbs less high)", "easy normal hard insane")
+TFA(difficulty_drop_rate, 4, 0.0f, 5.2f,
+    "x the chance that a destroyed enemy drops a power-up (M9)", "easy normal hard insane")
+
+TSECTION("Walls: tiers and layouts")
+TIA(wall_tier_first_wave, 4, 0, 72,
+    "the automatic tier from this wave on", "grid reinforced phase aegis")
+TIA(wall_tier_walls, 4, 0, 20,
+    "how many walls (<= BARRIER_MAX_WALLS)", "grid reinforced phase aegis")
+TIA(wall_tier_hp_bonus, 4, 0, 8,
+    "added to every cell's hit points", "grid reinforced phase aegis")
+TFA(wall_tier_blast_scale, 4, 0.0f, 4.0f,
+    "x the radius of chunks blown out (bombs, meteors...)", "grid reinforced phase aegis")
+TFA(wall_tier_march_scale, 4, 0.0f, 4.0f,
+    "x the box marching invaders erase (smaller = holds up better)", "grid reinforced phase aegis")
+TIA(wall_layout_walls, 4, 0, 24,
+    "0 = the tier's own count and shapes", "standard outposts bulwark citadel")
+TFA(wall_layout_blast_scale, 4, 0.0f, 4.0f,
+    "x the tier's blast_scale", "standard outposts bulwark citadel")
+TIA(wall_layout_hp_bonus, 4, 0, 5,
+    "added on top of the tier's", "standard outposts bulwark citadel")
+TFA(wall_layout_regen_time, 4, 0.0f, 10.0f,
+    "seconds between regrown cells, per wall (0 = none)", "standard outposts bulwark citadel")
+
+TSECTION("Ships")
+TFA(ship_speed, 3, 0.0f, 5.2f,
+    "x the ship's speed", "vanguard strider juggernaut")
+TFA(ship_cooldown, 3, 0.0f, 4.0f,
+    "x every weapon's cooldown (below 1 fires faster)", "vanguard strider juggernaut")
+TIA(ship_lives_delta, 3, -4, 4,
+    "+ the difficulty's starting lives (never below 1)", "vanguard strider juggernaut")
+
+TSECTION("Upgrades")
+TIA(upgrade_max_rank, 10, 0, 12,
+    "how many times each upgrade can be taken", "speed cooldown extra_shot duration magnet walls storage lucky shield_start medals")
+
+TSECTION("Bosses: variants")
+TFA(boss_variant_core_hp_scale, 5, 0.0f, 4.0f,
+    "x the core's health (bosses with parts)", "standard fortified brood lancer gunship")
+TFA(boss_variant_core_hp_scale_solo, 5, 0.0f, 5.2f,
+    "x the core's health (bosses with no parts)", "standard fortified brood lancer gunship")
+TFA(boss_variant_part_hp_scale, 5, 0.0f, 8.0f,
+    "x each part's health", "standard fortified brood lancer gunship")
+TFA(boss_variant_attack_scale, 5, 0.0f, 4.6f,
+    "x the time between attacks (smaller = more often)", "standard fortified brood lancer gunship")
+TIA(boss_variant_extra_shots, 5, 0, 8,
+    "more shots per fan (rings: x3, spirals: +1 arm, missiles: +1)", "standard fortified brood lancer gunship")
+TFA(boss_variant_splitling_interval, 5, 0.0f, 18.0f,
+    "seconds between Splitling releases (0 = only the Warden's own)", "standard fortified brood lancer gunship")
+TIA(boss_variant_special_phase, 5, 0, 12,
+    "first phase with the type's special weapon", "standard fortified brood lancer gunship")
+TFA(boss_variant_special_cooldown, 5, 0.0f, 4.0f,
+    "x the special weapon's cooldown", "standard fortified brood lancer gunship")
+
+TSECTION("Feel: shake, hit-stop, music, space")
+TF(shake_trauma_max, 0.0f, 1.0f,
+   "the most trauma (screen shake) can add up to; the visible shake is trauma squared")
+TF(shake_bonus_perfect, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for a perfect bonus stage")
+TF(shake_bonus_hit, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for shooting down a bonus-stage flyer")
+TF(shake_enemy_killed, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for every enemy kill")
+TF(shake_player_death, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when the player ship is destroyed")
+TF(music_game_over, 0.0f, 1.0f,
+   "music intensity (0 calm .. 1 full) on the game over screen")
+TF(music_upgrade, 0.0f, 1.0f,
+   "music intensity (0..1) while choosing an upgrade")
+TF(music_bonus, 0.0f, 1.0f,
+   "music intensity (0..1) during a bonus stage")
+TF(music_bonus_result, 0.0f, 1.0f,
+   "music intensity (0..1) on the bonus stage score card")
+TF(music_wave_intro, 0.0f, 1.0f,
+   "music intensity (0..1) during the wave intro")
+TF(music_player_dead, 0.0f, 1.0f,
+   "music intensity (0..1) while the player is dead")
+TF(music_boss_base, 0.0f, 1.0f,
+   "music intensity (0..1) in a boss fight before the per-phase step (phase 1 = base + one step)")
+TF(music_boss_per_phase, 0.0f, 1.0f,
+   "music intensity (0..1) added per boss phase")
+TF(music_low_top_y, 0.0f, 1080.0f,
+   "music: the formation height (y, units) at which its danger starts rising (full danger at the ship)")
+TF(music_shots_full, 1.0f, 100.0f,
+   "music: this many enemy shots on screen count as full danger")
+TF(music_grid_left_frac, 0.01f, 1.0f,
+   "music: danger rises as the grid falls below this fraction of its enemies (full at none left)")
+TF(music_base, 0.0f, 1.0f,
+   "music intensity (0..1) in play with no danger at all")
+TF(music_danger_weight, 0.0f, 1.0f,
+   "music intensity (0..1) added at full danger, on top of the base")
+TF(music_last_life, 0.0f, 1.0f,
+   "music intensity (0..1) added on the last life")
+TF(space_bonus_speed, 0.0f, 50.0f,
+   "star speed during a bonus stage (x the cruising speed)")
+TF(space_bonus_result_speed, 0.0f, 50.0f,
+   "star speed on the bonus stage score card (x the cruising speed)")
+TF(space_dead_speed, 0.0f, 50.0f,
+   "star speed while the player is dead (x the cruising speed)")
+TF(space_game_over_speed, 0.0f, 50.0f,
+   "star speed on the game over screen (x the cruising speed)")
+TF(space_upgrade_speed, 0.0f, 50.0f,
+   "star speed while choosing an upgrade (x the cruising speed)")
+TF(space_boss_speed, 0.0f, 50.0f,
+   "the fastest the stars fly in a boss fight (x the cruising speed)")
+TI(space_waves_per_planet, 1, 20,
+   "waves per planet in the background (a new planet every this many waves)")
+TF(boss_smoke_rate, 0.0f, 60.0f,
+   "smoke puffs per second from each damage spot of a hurt boss")
+TF(shake_enemy_crash, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a flying enemy crashes into a wall or the ship")
+TF(shake_mine, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a mine explodes")
+TF(shake_bomb_wall, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a bomb hits a wall")
+TF(shake_emp, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when an EMP wave event goes off")
+TF(shake_meteor_ground, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a meteor hits the ground")
+TF(emp_shield_flash, 0.0f, 2.0f,
+   "how long a Shielded enemy flashes when an EMP strips its shield, seconds")
+TF(shake_boss_phase, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a boss enters a new phase")
+TF(shake_boss_laser, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a boss laser fires")
+TF(shake_boss_explosion, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for each explosion while a boss dies")
+TF(shake_boss_final_blast, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for the final blast of a dying boss")
+TF(shake_boss_destroyed, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a boss is destroyed")
+TF(shake_boss_turret, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a boss turret is destroyed")
+TF(shake_boss_core_hit, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) for each shot that damages a boss core")
+TF(shake_shield_hit, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a shot hits an enemy shield")
+TF(shake_smart_bomb, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when a smart bomb goes off")
+TF(shake_shield_broken, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when the player shield breaks")
+TF(shake_carrier_destroyed, 0.0f, 1.0f,
+   "screen shake (trauma, 0..1) when the power-up carrier is destroyed")
+TF(space_speed_ease, 0.1f, 30.0f,
+   "how fast the star speed eases to its target, per second (higher = snappier)")
+TF(space_sway_ease, 0.1f, 30.0f,
+   "how fast the starfield sway follows the ship, per second")
+TF(space_warp_peak, 1.0f, 100.0f,
+   "top star speed of the wave-intro warp (x the cruising speed)")
+TF(space_warp_end, 0.0f, 10.0f,
+   "when the wave-intro warp is over, seconds into the intro (keep below wave_intro_time)")
+TF(space_warp_rise, 0.01f, 10.0f,
+   "how long the wave-intro warp takes to reach its peak, seconds")
+TF(space_warp_hold_end, 0.0f, 10.0f,
+   "when the wave-intro warp starts slowing down, seconds into the intro")
+TF(space_warp_fall, 0.01f, 10.0f,
+   "how long the wave-intro warp takes to slow down, seconds (keep equal to space_warp_end minus space_warp_hold_end)")
+TF(space_menu_speed, 0.0f, 50.0f,
+   "star speed behind the menus (x the cruising speed)")
+TF(shake_wave_clear, 0.0f, 1.0f,
+   "screen shake when a wave is cleared (0..1 trauma)")
+TF(shake_ground_blast, 0.0f, 1.0f,
+   "screen shake for a blast on the ground (bomb, Splitling, Kamikaze)")
+TF(shake_shot_down, 0.0f, 1.0f,
+   "screen shake when a shot hits an enemy shot, bomb or missile")
+
+TF(enemy_hit_flash_time, 0.0f, 1.18f,
+   "seconds an enemy flashes white when hit")
+TF(elite_charge_glow, 0.0f, 2.0f,
+   "seconds an Elite core glows before a burst")
+TF(player_trail_life, 0.0f, 1.072f,
+   "seconds a piece of the ship trail lasts")
+TF(enemy_trail_life, 0.0f, 1.12f,
+   "seconds a piece of a diving enemy trail lasts")
+TF(space_planet_speed, 0.0f, 1.24f,
+   "planets drift at this fraction of the near stars' speed")
+TF(space_menu_planet_period, 0.0f, 8000.0f,
+   "menus: planet-space units from one planet to the next")
+TF(music_intensity_rise, 0.0f, 6.0f,
+   "how fast the music intensity rises, per second")
+TF(music_intensity_fall, 0.0f, 16.0f,
+   "how fast the music intensity falls, per second")
+TF(shake_max_offset, 0.0f, 72.0f,
+   "screen shake offset at full trauma, design units")
+TF(space_nebula_brightness, 0.0f, 2.6f,
+   "brightness of the nebula background image")
+TF(space_bg_fade_time, 0.0f, 6.0f,
+   "seconds a new wave's background takes to fade in")
+TF(space_base_speed, 0.0f, 170.0f,
+   "near-layer star speed when cruising, units/s")
+
+TI(fx_sparks_bonus_group, 0, 120,
+   "gold sparks when a whole bonus-stage flight is shot, count")
+TF(space_star_margin, 0.0f, 320.0f,
+   "stars wrap this far outside the screen, units")
+TF(space_twinkle_base, 0.0f, 2.0f,
+   "star brightness at the middle of a twinkle, x")
+TF(space_twinkle_amp, 0.0f, 2.0f,
+   "how much a star brightness twinkles up and down, x")
+TF(space_shooting_star_slot, 0.0f, 24.0f,
+   "seconds per shooting-star slot (at most one shooting star each)")
+TF(space_shooting_star_life, 0.0f, 2.8f,
+   "seconds a shooting star is visible")
+TF(space_comet_slot, 0.0f, 360.0f,
+   "seconds per comet slot (at most one comet each)")
+TF(space_comet_life, 0.0f, 120.0f,
+   "seconds a comet takes to cross the sky")
+TF(space_comet_skip, 0.0f, 1.0f,
+   "chance that a comet slot stays empty, 0..1")
+TF(space_planet_parallax, 0.0f, 0.024f,
+   "how far the planet slides with the ship sway, x")
+TF(space_planet_dim_boss, 0.0f, 2.0f,
+   "planet brightness during a boss fight, x")
+TF(space_planet_dim, 0.0f, 2.0f,
+   "planet brightness, x (a backdrop, never brighter than the action)")
+TF(audio_pan_width, 0.0f, 1.0f,
+   "how far sounds pan towards one ear, 0 = centre .. 1 = fully one side")
+
+TSECTION("Menus layout")
+TF(title_row_height, 40.0f, 120.0f,
+   "row height of the title menu, px")
+TF(title_glow_in_time, 0.1f, 5.0f,
+   "seconds the logo takes to glow up at start-up")
+TF(title_pulse_speed, 0.1f, 10.0f,
+   "speed of the logo glow pulse, radians per second")
+TF(title_logo_y, 0.0f, 1080.0f,
+   "top of the NEON BULWARK logo text, px")
+TF(title_logo_size, 20.0f, 300.0f,
+   "text size of the NEON BULWARK logo, px")
+TF(title_logo_line_y, 0.0f, 1080.0f,
+   "y of the line under the logo, px")
+TF(title_logo_line_width, 0.5f, 20.0f,
+   "thickness of the line under the logo, px")
+TF(title_sweep_period, 1.0f, 60.0f,
+   "seconds between light sweeps across the logo")
+TF(title_sweep_y, 0.0f, 1080.0f,
+   "y of the light sweep across the logo, px")
+TF(title_sweep_width, 10.0f, 600.0f,
+   "width of the light sweep sprite, px")
+TF(title_sweep_height, 10.0f, 1000.0f,
+   "height of the light sweep sprite, px")
+TF(title_sweep_angle, -1.5f, 1.5f,
+   "tilt of the light sweep, radians")
+TF(title_subtitle_y, 0.0f, 1080.0f,
+   "y of the HOLD THE LINE subtitle, px")
+TF(title_menu_y, 0.0f, 1080.0f,
+   "top of the title menu, px")
+TF(title_menu_width, 100.0f, 1900.0f,
+   "width of the title menu, px")
+TF(title_hiscore_y, 0.0f, 1080.0f,
+   "y of the hi score line on the title, px")
+TF(title_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the title, px")
+TF(title_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the title, px")
+TF(launch_row_height, 40.0f, 150.0f,
+   "row height of the launch menu, px")
+TF(launch_ship_x, 0.0f, 1920.0f,
+   "x of the ship preview, px")
+TF(launch_ship_y, 0.0f, 1080.0f,
+   "y of the ship preview, px")
+TF(launch_ship_scale, 0.2f, 6.0f,
+   "scale of the ship preview")
+TF(launch_ship_name_dy, 0.0f, 400.0f,
+   "distance from the ship preview down to its name, px")
+TF(launch_ship_name_size, 8.0f, 120.0f,
+   "text size of the ship name, px")
+TF(launch_locked_dy, 0.0f, 400.0f,
+   "distance from the ship preview up to LOCKED, px")
+TF(launch_ship_about_dy, 0.0f, 400.0f,
+   "distance from the ship preview down to its description line, px")
+TF(launch_ship_stats_dy, 0.0f, 400.0f,
+   "distance from the ship preview down to its speed and gun line, px")
+TF(launch_heading_y, 0.0f, 1080.0f,
+   "y of the LAUNCH heading, px")
+TF(launch_heading_size, 20.0f, 200.0f,
+   "text size of the LAUNCH heading, px")
+TF(launch_heading_line_y, 0.0f, 1080.0f,
+   "y of the line under the LAUNCH heading, px")
+TF(launch_menu_shift, -900.0f, 900.0f,
+   "sideways shift of the launch menu to make room for the ship, px")
+TF(launch_menu_y, 0.0f, 1080.0f,
+   "top of the launch menu, px")
+TF(launch_menu_width, 100.0f, 1900.0f,
+   "width of the launch menu, px")
+TF(launch_divider_x, 0.0f, 1920.0f,
+   "x of the divider between menu and ship preview, px")
+TF(launch_divider_top, 0.0f, 1080.0f,
+   "top of the divider between menu and ship preview, px")
+TF(launch_divider_bottom, 0.0f, 1080.0f,
+   "bottom of the divider between menu and ship preview, px")
+TF(launch_hiscore_y, 0.0f, 1080.0f,
+   "y of the hi score line on the launch screen, px")
+TF(launch_hiscore_size, 8.0f, 120.0f,
+   "text size of the hi score line on the launch screen, px")
+TF(launch_mode_about_y, 0.0f, 1080.0f,
+   "y of the line describing the chosen mode, px")
+TF(launch_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the launch screen, px")
+TF(launch_dev_note_y, 0.0f, 1080.0f,
+   "y of the dev all ships unlocked note, px")
+TF(settings_row_height, 30.0f, 120.0f,
+   "row height of the settings menu, px")
+TF(settings_heading_y, 0.0f, 1080.0f,
+   "y of the SETTINGS heading, px")
+TF(settings_heading_size, 20.0f, 200.0f,
+   "text size of the SETTINGS heading, px")
+TF(settings_menu_y, 0.0f, 1080.0f,
+   "top of the settings menu, px")
+TF(settings_menu_width, 100.0f, 1900.0f,
+   "width of the settings menu, px")
+TF(settings_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the settings screen, px")
+TF(settings_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the settings screen, px")
+TF(access_heading_y, 0.0f, 1080.0f,
+   "y of the ACCESSIBILITY heading, px")
+TF(access_heading_size, 20.0f, 200.0f,
+   "text size of the ACCESSIBILITY heading, px")
+TF(access_menu_y, 0.0f, 1080.0f,
+   "top of the accessibility menu, px")
+TF(access_menu_width, 100.0f, 1900.0f,
+   "width of the accessibility menu, px")
+TF(access_info_y, 0.0f, 1080.0f,
+   "y of the line explaining the chosen option, px")
+TF(access_info_size, 8.0f, 80.0f,
+   "text size of the line explaining the chosen option, px")
+TF(access_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the accessibility screen, px")
+TF(access_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the accessibility screen, px")
+TF(controls_heading_y, 0.0f, 1080.0f,
+   "y of the CONTROLS heading, px")
+TF(controls_heading_size, 20.0f, 200.0f,
+   "text size of the CONTROLS heading, px")
+TF(controls_menu_y, 0.0f, 1080.0f,
+   "top of the controls menu, px")
+TF(controls_menu_width, 100.0f, 1900.0f,
+   "width of the controls menu, px")
+TF(controls_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the controls screen, px")
+TF(controls_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the controls screen, px")
+TF(controls_note_y, 0.0f, 1080.0f,
+   "y of the always-working menu keys note, px")
+TF(controls_note_size, 8.0f, 80.0f,
+   "text size of the always-working menu keys note, px")
+TF(help_pic_x, 0.0f, 1920.0f,
+   "x of the picture on each help row, px")
+TF(help_text_x, 0.0f, 1920.0f,
+   "x where the text of each help row starts, px")
+TF(help_pickup_size, 8.0f, 200.0f,
+   "size of a capsule picture on the help pages, px")
+TF(help_pickup_scale, 0.2f, 5.0f,
+   "glow scale of a capsule picture on the help pages")
+TF(help_line1_size, 8.0f, 80.0f,
+   "text size of the first line of a help row, px")
+TF(help_line2_dy, 0.0f, 150.0f,
+   "distance from the first to the second line of a help row, px")
+TF(help_line2_size, 8.0f, 80.0f,
+   "text size of the second line of a help row, px")
+TF(help_heading_y, 0.0f, 1080.0f,
+   "y of the help page heading, px")
+TF(help_heading_size, 20.0f, 200.0f,
+   "text size of the help page heading, px")
+TF(help_rows_top, 0.0f, 1080.0f,
+   "y of the first row on a help page, px")
+TF(help_row_step, 20.0f, 300.0f,
+   "distance between rows on a help page, px")
+TF(help_footer_y, 0.0f, 1080.0f,
+   "y of the page number line, px")
+TF(help_footer_size, 8.0f, 80.0f,
+   "text size of the page number line, px")
+TF(help_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the help pages, px")
+TF(help_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the help pages, px")
+TF(achievements_heading_y, 0.0f, 1080.0f,
+   "y of the STATS and ACHIEVEMENTS headings, px")
+TF(achievements_sub_y, 0.0f, 1080.0f,
+   "y of the line under the STATS and ACHIEVEMENTS headings, px")
+TF(achievements_stats_left_x, 0.0f, 1920.0f,
+   "x of the left stats column, px")
+TF(achievements_stats_right_x, 0.0f, 1920.0f,
+   "x of the right stats column, px")
+TF(achievements_stats_col_width, 100.0f, 1900.0f,
+   "width of a stats column, px")
+TF(achievements_stats_top, 0.0f, 1080.0f,
+   "y of the first stats row, px")
+TF(achievements_stats_step, 10.0f, 200.0f,
+   "distance between stats rows, px")
+TF(achievements_stats_size, 8.0f, 80.0f,
+   "text size of the stats rows, px")
+TF(achievements_arrow_width, 0.5f, 10.0f,
+   "line thickness of the scroll arrows, px")
+TF(achievements_select_pad, 0.0f, 200.0f,
+   "how far the selection box reaches past a row on each side, px")
+TF(achievements_select_pulse_speed, 0.1f, 30.0f,
+   "speed of the selection box pulse, radians per second")
+TF(achievements_icon_dx, 0.0f, 300.0f,
+   "distance from the row text left back to the icon centre, px")
+TF(achievements_name_size, 8.0f, 100.0f,
+   "text size of an achievement name, px")
+TF(achievements_desc_dy, 0.0f, 150.0f,
+   "distance from a row top down to the description, px")
+TF(achievements_desc_size, 8.0f, 80.0f,
+   "text size of an achievement description, px")
+TF(achievements_bar_dy, 0.0f, 150.0f,
+   "distance from a row top down to the progress bar, px")
+TF(achievements_bar_height, 2.0f, 60.0f,
+   "height of the progress bar, px")
+TF(achievements_empty_y, 0.0f, 1080.0f,
+   "y of the no achievements loaded message, px")
+TF(achievements_arrow_up_gap, 0.0f, 200.0f,
+   "distance from the list top up to the more-above arrow, px")
+TF(achievements_arrow_down_gap, 0.0f, 200.0f,
+   "distance from the list bottom down to the more-below arrow, px")
+TF(hiscores_heading_y, 0.0f, 1080.0f,
+   "y of the HIGH SCORES heading, px")
+TF(hiscores_heading_size, 20.0f, 200.0f,
+   "text size of the HIGH SCORES heading, px")
+TF(hiscores_heading_line_y, 0.0f, 1080.0f,
+   "y of the line under the HIGH SCORES heading, px")
+TF(hiscores_table_name_y, 0.0f, 1080.0f,
+   "y of the mode and difficulty line, px")
+TF(hiscores_table_name_size, 8.0f, 120.0f,
+   "text size of the mode and difficulty line, px")
+TF(hiscores_date_y, 0.0f, 1080.0f,
+   "y of the daily date line, px")
+TF(hiscores_rank_x, 0.0f, 1920.0f,
+   "x of the rank column (right edge), px")
+TF(hiscores_name_x, 0.0f, 1920.0f,
+   "x of the name column, px")
+TF(hiscores_score_x, 0.0f, 1920.0f,
+   "x of the score column (right edge), px")
+TF(hiscores_wave_x, 0.0f, 1920.0f,
+   "x of the wave column (right edge), px")
+TF(hiscores_ship_x, 0.0f, 1920.0f,
+   "x of the ship column, px")
+TF(hiscores_head_y, 0.0f, 1080.0f,
+   "y of the column headings, px")
+TF(hiscores_row_y, 0.0f, 1080.0f,
+   "y of the first score row, px")
+TF(hiscores_row_step, 10.0f, 200.0f,
+   "distance between score rows, px")
+TF(hiscores_row_size, 8.0f, 100.0f,
+   "text size of the score rows, px")
+TF(hiscores_highlight_pulse_speed, 0.1f, 30.0f,
+   "speed of the new entry band pulse, radians per second")
+TF(hiscores_highlight_x, 0.0f, 1920.0f,
+   "x of the centre of the new entry band, px")
+TF(hiscores_highlight_width, 100.0f, 1920.0f,
+   "width of the new entry band, px")
+TF(hiscores_highlight_gap, 0.0f, 50.0f,
+   "how much shorter the new entry band is than a row, px")
+TF(hiscores_ship_size, 8.0f, 100.0f,
+   "text size of the ship name in a score row, px")
+TF(hiscores_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the high scores screen, px")
+TF(name_entry_pulse_speed, 0.1f, 30.0f,
+   "speed of the glow pulse on the name entry screen, radians per second")
+TF(name_entry_heading_y, 0.0f, 1080.0f,
+   "y of the NEW HIGH SCORE heading, px")
+TF(name_entry_heading_size, 20.0f, 200.0f,
+   "text size of the NEW HIGH SCORE heading, px")
+TF(name_entry_rank_y, 0.0f, 1080.0f,
+   "y of the rank line, px")
+TF(name_entry_rank_size, 8.0f, 100.0f,
+   "text size of the rank line, px")
+TF(name_entry_score_y, 0.0f, 1080.0f,
+   "y of the score and wave line, px")
+TF(name_entry_score_size, 8.0f, 120.0f,
+   "text size of the score and wave line, px")
+TF(name_entry_prompt_y, 0.0f, 1080.0f,
+   "y of the ENTER YOUR INITIALS line, px")
+TF(name_entry_prompt_size, 8.0f, 80.0f,
+   "text size of the ENTER YOUR INITIALS line, px")
+TF(name_entry_letter_size, 20.0f, 300.0f,
+   "text size of the initials, px")
+TF(name_entry_letter_gap, 20.0f, 400.0f,
+   "distance between initials, px")
+TF(name_entry_letters_y, 0.0f, 1080.0f,
+   "top of the initials, px")
+TF(name_entry_underline_gap, 0.0f, 100.0f,
+   "gap from the initials down to their underline, px")
+TF(name_entry_letters_shift, -400.0f, 400.0f,
+   "how far the initials row sits left of centre to make room for OK, px")
+TF(name_entry_underline_half, 5.0f, 200.0f,
+   "half the width of a letter underline, px")
+TF(name_entry_ok_shift, -400.0f, 400.0f,
+   "how far OK sits left of its letter slot, px")
+TF(name_entry_ok_size, 8.0f, 200.0f,
+   "text size of OK, px")
+TF(name_entry_ok_underline_half, 5.0f, 200.0f,
+   "half the width of the underline under OK, px")
+TF(name_entry_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the name entry screen, px")
+TF(name_entry_hint_size, 8.0f, 80.0f,
+   "text size of the key hint line on the name entry screen, px")
+TF(pause_panel_top, 0.0f, 1080.0f,
+   "top of the pause panel, px")
+TF(pause_panel_bottom, 0.0f, 1080.0f,
+   "bottom of the pause panel, px")
+TF(pause_panel_half_width, 50.0f, 960.0f,
+   "half the width of the pause panel, px")
+TF(pause_heading_y, 0.0f, 1080.0f,
+   "y of the PAUSED heading, px")
+TF(pause_heading_size, 20.0f, 200.0f,
+   "text size of the PAUSED heading, px")
+TF(pause_menu_y, 0.0f, 1080.0f,
+   "top of the pause menu, px")
+TF(demo_label_size, 8.0f, 100.0f,
+   "text size of the DEMO label, px")
+TF(demo_hint_size, 8.0f, 80.0f,
+   "text size of the PRESS ANY KEY hint, px")
+TF(demo_gap, 0.0f, 300.0f,
+   "gap between DEMO and PRESS ANY KEY, px")
+TF(demo_hint_pulse_speed, 0.1f, 30.0f,
+   "speed of the PRESS ANY KEY pulse, radians per second")
+
+TF(menu_bar_block, 0.0f, 66.0f,
+   "menu volume bar: block width (units)")
+TF(menu_bar_gap, 0.0f, 24.0f,
+   "menu volume bar: gap between blocks (units)")
+TF(menu_chevron_pulse_base, 0.0f, 30.0f,
+   "menu chevrons: base distance added beyond the gap (units)")
+TF(menu_chevron_pulse_amp, 0.0f, 18.0f,
+   "menu chevrons: how far they pulse in and out (units)")
+TF(menu_chevron_pulse_speed, 0.0f, 18.0f,
+   "menu chevrons: pulse speed (radians per second)")
+TF(menu_chevron_gap, 0.0f, 90.0f,
+   "menu chevrons: gap from the item text (units)")
+TF(toast_hidden_margin, 0.0f, 30.0f,
+   "achievement toast: extra distance above the screen when hidden (units)")
+TF(toast_flash_time, 0.0f, 1.8f,
+   "achievement toast: seconds the arrival flash fades over")
+TF(toast_pulse_speed, 0.0f, 15.0f,
+   "achievement toast: frame pulse speed (radians per second)")
+TF(toast_frame_width, 0.0f, 9.0f,
+   "achievement toast: frame line width (units)")
+TF(toast_header_y, 0.0f, 54.0f,
+   "achievement toast: header top, below the panel top (units)")
+TF(toast_header_size, 0.0f, 66.0f,
+   "achievement toast: header text size (units)")
+TF(toast_name_y, 0.0f, 168.0f,
+   "achievement toast: name top, below the panel top (units)")
+TF(toast_name_size, 0.0f, 138.0f,
+   "achievement toast: name text size (units)")
+
+TF(title_idle_seconds, 0.0f, 100.0f,
+   "seconds idle on the title before the demo starts")
+TF(toast_slide_time, 0.0f, 1.4000000000000001f,
+   "seconds the achievement popup slides in (and out)")
+TF(toast_hold_time, 0.0f, 13.0f,
+   "seconds the achievement popup stays fully visible")
+TF(toast_width, 0.0f, 3100.0f,
+   "achievement popup width")
+TF(toast_height, 0.0f, 500.0f,
+   "achievement popup height")
+TF(toast_top, 0.0f, 72.0f,
+   "achievement popup top edge when fully in")
+TF(screen_fade_time, 0.0f, 1.4000000000000001f,
+   "seconds a new screen takes to fade in from black")
+TF(menu_repeat_delay, 0.0f, 1.4000000000000001f,
+   "hold a direction this long before menus repeat")
+TF(menu_repeat_interval, 0.0f, 1.09f,
+   "then the menu moves this often, seconds")
+TF(menu_stick_threshold, 0.0f, 2.0f,
+   "how far a stick must be pushed to move in a menu (0..1)")
+TF(menu_row_height, 0.0f, 300.0f,
+   "default menu row height")
+TF(menu_text_size, 0.0f, 140.0f,
+   "menu item text size")
+TF(input_stick_deadzone, 0.0f, 1.2f,
+   "stick dead zone (0..1): smaller moves are ignored")
+TF(achievements_list_top, 0.0f, 1000.0f,
+   "achievements list: top of the list")
+TF(achievements_row_height, 0.0f, 370.0f,
+   "achievements list: row height")
+TF(achievements_row_width, 0.0f, 5200.0f,
+   "achievements list: row width")
+TF(achievements_bar_width, 0.0f, 1100.0f,
+   "achievements list: progress bar width")
+TF(name_entry_repeat_delay, 0.0f, 1.4000000000000001f,
+   "name entry: hold UP/DOWN this long before letters run")
+TF(name_entry_repeat_step, 0.0f, 1.08f,
+   "name entry: then one letter every this many seconds")
+
+TF(menu_bar_on_brightness, 0.0f, 4.0f,
+   "brightness of a lit block in a menu value bar (multiplier)")
+TF(toast_flash_reduced, 0.0f, 1.0f,
+   "arrival flash strength kept when reduce flashing is on (multiplier)")
+TF(toast_pulse_base, 0.0f, 2.0f,
+   "brightness the toast frame pulses around (multiplier)")
+TF(toast_pulse_amp, 0.0f, 1.0f,
+   "how far the toast frame pulses up and down (multiplier)")
+TF(toast_flash_strength, 0.0f, 3.0f,
+   "extra toast frame brightness at the arrival flash peak (multiplier)")
+TF(title_pulse_base, 0.0f, 3.0f,
+   "brightness the title logo pulses around (multiplier)")
+TF(title_pulse_amp, 0.0f, 1.0f,
+   "how far the title logo pulses up and down (multiplier)")
+TF(title_logo_line_dim, 0.1f, 5.0f,
+   "the line under the logo is this many times dimmer than the logo (divisor)")
+TF(title_subtitle_size, 0.0f, 84.0f,
+   "text size of the HOLD THE LINE subtitle (units)")
+TF(title_hiscore_size, 0.0f, 84.0f,
+   "text size of the best score line on the title (units)")
+TF(launch_locked_ship_alpha, 0.0f, 1.0f,
+   "alpha of a locked ship drawing on the launch screen (0..1)")
+TF(launch_locked_size, 0.0f, 84.0f,
+   "text size of LOCKED over a locked ship (units)")
+TF(launch_ship_about_size, 0.0f, 60.0f,
+   "text size of the ship description or unlock line (units)")
+TF(launch_ship_stats_size, 0.0f, 66.0f,
+   "text size of the ship SPEED and GUN line (units)")
+TF(launch_heading_brightness, 0.0f, 4.0f,
+   "brightness of the LAUNCH heading (multiplier)")
+TF(launch_heading_line_width, 0.0f, 9.0f,
+   "line width of the line under the LAUNCH heading (units)")
+TF(launch_divider_width, 0.0f, 6.0f,
+   "line width of the divider between menu and ship (units)")
+TF(launch_divider_alpha, 0.0f, 1.0f,
+   "alpha of the divider between menu and ship (0..1)")
+TF(launch_mode_about_size, 0.0f, 66.0f,
+   "text size of the game mode description (units)")
+TF(launch_hint_size, 0.0f, 66.0f,
+   "text size of the key hint line on the launch screen (units)")
+TF(launch_dev_note_size, 0.0f, 54.0f,
+   "text size of the dev all ships unlocked note (units)")
+TF(help_elite_icon_scale, 0.0f, 3.0f,
+   "drawing scale of the Elite enemy picture on the help screen (multiplier)")
+TF(help_enemy_icon_scale, 0.0f, 4.0f,
+   "drawing scale of the other enemy pictures on the help screen (multiplier)")
+TF(achievements_heading_size, 0.0f, 210.0f,
+   "text size of the ACHIEVEMENTS and STATS headings (units)")
+TF(achievements_sub_size, 0.0f, 84.0f,
+   "text size of the line under the achievements and stats headings (units)")
+TF(achievements_hint_y, 0.0f, 1080.0f,
+   "y of the key hint line on the achievements and stats pages (units)")
+TF(achievements_arrow_half_width, 0.0f, 54.0f,
+   "half width of the more rows scroll arrow (units)")
+TF(achievements_arrow_height, 0.0f, 48.0f,
+   "height of the more rows scroll arrow (units)")
+TF(achievements_select_inset, 0.0f, 12.0f,
+   "how much shorter than half a row the selection box half height is (units)")
+TF(achievements_select_pulse_base, 0.0f, 2.0f,
+   "brightness the selection box pulses around (multiplier)")
+TF(achievements_select_pulse_amp, 0.0f, 1.0f,
+   "how far the selection box pulses up and down (multiplier)")
+TF(achievements_select_dy, 0.0f, 18.0f,
+   "how far the selection box sits above the row middle (units)")
+TF(achievements_select_width, 0.0f, 6.0f,
+   "line width of the selection box (units)")
+TF(achievements_icon_bright_on, 0.0f, 4.0f,
+   "brightness of an unlocked achievement icon (multiplier)")
+TF(achievements_icon_bright_off, 0.0f, 1.0f,
+   "brightness of a locked achievement icon (multiplier)")
+TF(achievements_icon_dy, 0.0f, 24.0f,
+   "how far the achievement icon sits above the row middle (units)")
+TF(achievements_icon_size, 0.0f, 192.0f,
+   "width and height of an achievement icon (units)")
+TF(achievements_name_dy, 0.0f, 12.0f,
+   "y of the achievement name below the row top (units)")
+TF(achievements_progress_dy, 0.0f, 12.0f,
+   "y of the progress count text below the row top (units)")
+TF(achievements_progress_size, 0.0f, 66.0f,
+   "text size of the progress count text (units)")
+TF(achievements_status_dy, 0.0f, 60.0f,
+   "y of the UNLOCKED or LOCKED text below the row top (units)")
+TF(achievements_status_size, 0.0f, 84.0f,
+   "text size of the UNLOCKED or LOCKED text (units)")
+TF(achievements_bar_brightness, 0.0f, 4.0f,
+   "brightness of the filled part of a progress bar (multiplier)")
+TF(achievements_empty_size, 0.0f, 102.0f,
+   "text size of the no achievements loaded line (units)")
+TF(hiscores_heading_brightness, 0.0f, 4.0f,
+   "brightness of the HIGH SCORES heading (multiplier)")
+TF(hiscores_heading_line_width, 0.0f, 9.0f,
+   "line width of the line under the HIGH SCORES heading (units)")
+TF(hiscores_date_size, 0.0f, 72.0f,
+   "text size of the TODAY date line (units)")
+TF(hiscores_head_size, 0.0f, 66.0f,
+   "text size of the NAME SCORE WAVE SHIP column heads (units)")
+TF(hiscores_highlight_bright_base, 0.0f, 4.0f,
+   "brightness the new score row text pulses around (multiplier)")
+TF(hiscores_highlight_bright_amp, 0.0f, 2.0f,
+   "how far the new score row text brightness pulses (multiplier)")
+TF(hiscores_ship_alpha, 0.0f, 1.0f,
+   "alpha of the ship name column relative to its row (0..1)")
+TF(hiscores_hint_size, 0.0f, 66.0f,
+   "text size of the key hint line on the high scores screen (units)")
+TF(name_entry_pulse_base, 0.0f, 3.0f,
+   "brightness the name entry highlights pulse around (multiplier)")
+TF(name_entry_pulse_amp, 0.0f, 1.0f,
+   "how far the name entry highlights pulse up and down (multiplier)")
+TF(name_entry_heading_brightness, 0.0f, 4.0f,
+   "brightness of the NEW HIGH SCORE heading (multiplier)")
+TF(name_entry_letter_brightness, 0.0f, 4.0f,
+   "brightness of the letter under the cursor (multiplier)")
+TF(name_entry_letter_dim_alpha, 0.0f, 1.0f,
+   "alpha of the letters not under the cursor (0..1)")
+TF(name_entry_underline_width_sel, 0.0f, 12.0f,
+   "line width of the underline under the cursor letter (units)")
+TF(name_entry_underline_width, 0.0f, 6.0f,
+   "line width of the underline under the other letters (units)")
+TF(name_entry_arrow_alpha, 0.0f, 1.0f,
+   "alpha of the up and down arrows around the cursor letter (0..1)")
+TF(name_entry_ok_brightness, 0.0f, 4.0f,
+   "brightness of OK when the cursor is on it (multiplier)")
+TF(name_entry_ok_dim_alpha, 0.0f, 1.0f,
+   "alpha of OK when the cursor is not on it (0..1)")
+TF(name_entry_ok_underline_width, 0.0f, 12.0f,
+   "line width of the underline under OK (units)")
+TF(pause_panel_fill_alpha, 0.0f, 1.0f,
+   "alpha of the pause panel fill (0..1)")
+TF(demo_label_alpha, 0.0f, 1.0f,
+   "alpha of the DEMO label (0..1)")
+TF(demo_hint_pulse_base, 0.0f, 1.0f,
+   "alpha the PRESS ANY KEY hint pulses around (0..1)")
+TF(demo_hint_pulse_amp, 0.0f, 1.0f,
+   "how far the PRESS ANY KEY hint alpha pulses up and down (0..1)")
+
+TF(menu_chevron_size, 0.0f, 64.0f,
+   "size of the chevrons beside the selected menu row")
+TF(menu_chevron_width, 0.0f, 12.0f,
+   "line width of the menu chevrons")
+TF(name_entry_arrow_half, 0.0f, 88.0f,
+   "name entry: half width of the up/down arrows")
+TF(name_entry_arrow_gap, 0.0f, 72.0f,
+   "name entry: gap between a letter and its arrows")
+TF(name_entry_arrow_tip, 0.0f, 152.0f,
+   "name entry: distance from a letter to its arrow tips")
+TF(name_entry_arrow_width, 0.0f, 12.0f,
+   "name entry: arrow line width")
+TF(help_picture_dy, 0.0f, 80.0f,
+   "help screen: picture offset below the row top")
+TF(help_picture_box, 0.0f, 320.0f,
+   "help screen: size of the box a picture is fitted into")
+TF(title_sweep_margin, 0.0f, 400.0f,
+   "title: the logo light sweep starts and ends this far outside the logo")
+TF(achievements_hint_size, 0.0f, 88.0f,
+   "achievements screen: hint text size")
+
+TSECTION("HUD layout")
+TF(hud_boss_bar_y, 0.0f, 1080.0f,
+   "boss health bar: centre y (units)")
+TF(hud_boss_bar_width, 0.0f, 1920.0f,
+   "boss health bar: length (units)")
+TF(hud_boss_bar_height, 0.0f, 36.0f,
+   "boss health bar: thickness (units)")
+TF(hud_boss_title_gap, 0.0f, 42.0f,
+   "boss name: distance below the bar (units, grows with HUD size)")
+TF(hud_boss_title_size, 0.0f, 54.0f,
+   "boss name: text size (units)")
+TF(hud_boss_bar_frame_width, 0.0f, 6.0f,
+   "boss health bar: frame line width (units)")
+TF(hud_weapon_y, 0.0f, 1080.0f,
+   "power-up weapon line: top y of its name (units)")
+TF(hud_weapon_text_size, 0.0f, 60.0f,
+   "power-up weapon name: text size (units)")
+TF(hud_weapon_pips_gap, 0.0f, 66.0f,
+   "power-up weapon: gap from the name to the first level pip (units)")
+TF(hud_weapon_pip_step, 0.0f, 66.0f,
+   "power-up weapon: distance between level pips (units)")
+TF(hud_weapon_row_dy, 0.0f, 30.0f,
+   "power-up weapon: pips and time bar centre, below the text top (units)")
+TF(hud_weapon_pip_half_h, 0.0f, 24.0f,
+   "power-up weapon: level pip half height (units)")
+TF(hud_weapon_pip_half_w, 0.0f, 21.0f,
+   "power-up weapon: level pip half width (units)")
+TF(hud_weapon_blink_rate_calm, 0.0f, 12.0f,
+   "power-up weapon time bar: blink rate with reduce flashing (half-blinks per second)")
+TF(hud_weapon_blink_rate, 0.0f, 18.0f,
+   "power-up weapon time bar: blink rate (half-blinks per second)")
+TF(hud_weapon_blink_time, 0.0f, 9.0f,
+   "power-up weapon time bar blinks in the last this many seconds")
+TF(hud_weapon_bar_gap, 0.0f, 30.0f,
+   "power-up weapon: gap from the last pip to the time bar (units)")
+TF(hud_weapon_bar_width, 0.0f, 480.0f,
+   "power-up weapon: full time bar length (units)")
+TF(hud_weapon_bar_height, 0.0f, 18.0f,
+   "power-up weapon: time bar thickness (units)")
+TF(hud_bottom_row_y, 0.0f, 1080.0f,
+   "storage slots and active specials: centre y of the bottom row (units)")
+TF(hud_storage_slot_w, 0.0f, 180.0f,
+   "storage slot: width (units)")
+TF(hud_storage_gap, 0.0f, 36.0f,
+   "storage slots: gap between slots (units)")
+TF(hud_storage_slot_h, 0.0f, 90.0f,
+   "storage slot: height (units)")
+TF(hud_storage_frame_width, 0.0f, 5.0f,
+   "storage slot: frame line width, not selected (units)")
+TF(hud_storage_pulse_speed, 0.0f, 1.0f,
+   "selected storage slot: pulse speed (radians per tick)")
+TF(hud_storage_frame_width_sel, 0.0f, 9.0f,
+   "storage slot: frame line width when selected (units)")
+TF(hud_storage_icon_size, 0.0f, 78.0f,
+   "storage slot: special icon size (units)")
+TF(hud_storage_text_dy, 0.0f, 27.0f,
+   "storage slot letter and name: top y above the row centre (units)")
+TF(hud_storage_text_size, 0.0f, 54.0f,
+   "storage slot letter and selected name: text size (units)")
+TF(hud_storage_name_gap, 0.0f, 48.0f,
+   "selected special name: gap left of the slots (units)")
+TF(hud_active_x, 0.0f, 960.0f,
+   "active specials: first tag starts this far left of centre (units)")
+TF(hud_active_text_dy, 0.0f, 27.0f,
+   "active special name: top y above the row centre (units)")
+TF(hud_active_text_size, 0.0f, 54.0f,
+   "active special name: text size (units)")
+TF(hud_active_bar_gap, 0.0f, 30.0f,
+   "active special: gap from the name to its time bar (units)")
+TF(hud_active_bar_height, 0.0f, 15.0f,
+   "active special: time bar thickness (units)")
+TF(hud_active_tag_gap, 0.0f, 90.0f,
+   "active specials: gap between tags (units)")
+TF(hud_upgrades_y, 0.0f, 1080.0f,
+   "owned upgrade tags: top y (units)")
+TF(hud_upgrades_text_size, 0.0f, 48.0f,
+   "owned upgrade tags: text size (units)")
+TF(hud_upgrades_gap, 0.0f, 54.0f,
+   "owned upgrade tags: gap between tags (units)")
+TF(hud_card_y, 0.0f, 1080.0f,
+   "upgrade pick: card centre y (units)")
+TF(hud_pick_title_y, 0.0f, 1080.0f,
+   "upgrade pick: CHOOSE AN UPGRADE top y (units)")
+TF(hud_pick_title_size, 0.0f, 168.0f,
+   "upgrade pick: title text size (units)")
+TF(hud_card_w, 0.0f, 640.0f,
+   "upgrade pick: card width (units)")
+TF(hud_card_h, 0.0f, 700.0f,
+   "upgrade pick: card height (units)")
+TF(hud_card_gap, 0.0f, 120.0f,
+   "upgrade pick: gap between cards (units)")
+TF(hud_card_lift, 0.0f, 36.0f,
+   "upgrade pick: the selected card is lifted this much (units)")
+TF(hud_card_frame_width_sel, 0.0f, 11.0f,
+   "upgrade pick: selected card frame line width (units)")
+TF(hud_card_frame_width, 0.0f, 6.0f,
+   "upgrade pick: card frame line width (units)")
+TF(hud_card_name_dy, 0.0f, 500.0f,
+   "upgrade pick: upgrade name top, above the card centre (units)")
+TF(hud_card_name_size, 0.0f, 102.0f,
+   "upgrade pick: upgrade name text size (units)")
+TF(hud_card_desc_size, 0.0f, 78.0f,
+   "upgrade pick: description text size, largest (units)")
+TF(hud_card_desc_margin, 0.0f, 120.0f,
+   "upgrade pick: description must fit in the card width minus this (units)")
+TF(hud_card_line1_dy, 0.0f, 500.0f,
+   "upgrade pick: first description line top, above the card centre (units)")
+TF(hud_card_line2_dy, -500.0f, 500.0f,
+   "upgrade pick: second description line top, below the card centre (units)")
+TF(hud_card_rank_dy, 0.0f, 500.0f,
+   "upgrade pick: rank line top, below the card centre (units)")
+TF(hud_card_rank_size, 0.0f, 66.0f,
+   "upgrade pick: rank line text size (units)")
+TF(hud_pick_hint_gap, 0.0f, 150.0f,
+   "upgrade pick: hint top, below the cards (units)")
+TF(hud_pick_hint_size, 0.0f, 84.0f,
+   "upgrade pick: hint text size (units)")
+TF(hud_pick_hint_pad_w, 0.0f, 180.0f,
+   "upgrade pick: hint plate, extra width over the text (units)")
+TF(hud_pick_hint_pad_h, 0.0f, 84.0f,
+   "upgrade pick: hint plate, extra height over the text (units)")
+TF(hud_event_blink_on, 0.0f, 1.0f,
+   "wave event warning: shown for this part of each second (0..1)")
+TF(hud_banner_y, 0.0f, 1080.0f,
+   "centre banners (WAVE n, WARNING, BONUS STAGE, wave event): top y (units)")
+TF(hud_event_title_size, 0.0f, 240.0f,
+   "wave event warning: title text size (units)")
+TF(hud_event_how_y, 0.0f, 1080.0f,
+   "wave event warning: what-to-do line top y (units)")
+TF(hud_event_how_size, 0.0f, 84.0f,
+   "wave event warning: what-to-do line text size (units)")
+TF(hud_counter_size, 0.0f, 72.0f,
+   "EMP countdown and bonus hit counter: text size (units)")
+TF(hud_overheat_y, 0.0f, 1080.0f,
+   "GUN OVERHEATED: top y (units)")
+TF(hud_overheat_size, 0.0f, 78.0f,
+   "GUN OVERHEATED: text size (units)")
+TF(hud_bonus_banner_time, 0.0f, 7.0f,
+   "bonus stage: seconds its banner shows")
+TF(hud_banner_size, 0.0f, 270.0f,
+   "centre banners (WAVE n, WARNING, BONUS STAGE): text size (units)")
+TF(hud_banner_sub_y, 0.0f, 1080.0f,
+   "line under a centre banner (GET READY, modifiers, boss name): top y (units)")
+TF(hud_bonus_sub_size, 0.0f, 90.0f,
+   "bonus stage banner: subtitle text size (units)")
+TF(hud_bonus_card_y, 0.0f, 1080.0f,
+   "bonus score card: title top y (units)")
+TF(hud_bonus_card_size, 0.0f, 240.0f,
+   "bonus score card: title text size (units)")
+TF(hud_bonus_hits_y, 0.0f, 1080.0f,
+   "bonus score card: HITS line top y (units)")
+TF(hud_bonus_points_y, 0.0f, 1080.0f,
+   "bonus score card: BONUS line top y (units)")
+TF(hud_perfect_pulse_speed, 0.0f, 18.0f,
+   "bonus score card: PERFECT pulse speed (radians per second)")
+TF(hud_perfect_y, 0.0f, 1080.0f,
+   "bonus score card: PERFECT top y (units)")
+TF(hud_perfect_size, 0.0f, 192.0f,
+   "bonus score card: PERFECT text size (units)")
+TF(hud_walls_pulse_speed, 0.0f, 24.0f,
+   "WALLS UPGRADED: pulse speed (radians per second)")
+TF(hud_large_shift, 0.0f, 60.0f,
+   "centre lines move down this much per unit of extra HUD size (units)")
+TF(hud_walls_text_size, 0.0f, 84.0f,
+   "WALLS UPGRADED: text size (units)")
+TF(hud_walls_line_gap, 0.0f, 150.0f,
+   "WALLS UPGRADED: the COVER line is this far below it (units)")
+TF(hud_walls_layout_size, 0.0f, 78.0f,
+   "COVER line (new wall layout): text size (units)")
+TF(hud_walls_twist_gap, 0.0f, 108.0f,
+   "wall layout twist: top, below the COVER line (units)")
+TF(hud_walls_twist_size, 0.0f, 54.0f,
+   "wall layout twist: text size (units)")
+TF(hud_top_label_y, 0.0f, 1080.0f,
+   "top bar labels (SCORE, HI SCORE, WAVE): top y (units)")
+TF(hud_top_label_size, 0.0f, 60.0f,
+   "top bar labels (SCORE, HI SCORE, WAVE): text size (units)")
+TF(hud_top_value_y, 0.0f, 1080.0f,
+   "top bar values (score, hi-score): top y (units)")
+TF(hud_top_value_size, 0.0f, 102.0f,
+   "top bar values (score, hi-score): text size (units)")
+TF(hud_combo_x, 0.0f, 1920.0f,
+   "combo and medal lines: left x (units)")
+TF(hud_combo_y, 0.0f, 1080.0f,
+   "combo line: top y (units)")
+TF(hud_combo_size, 0.0f, 60.0f,
+   "combo and medal lines: text size (units)")
+TF(hud_combo_bar_y, 0.0f, 1080.0f,
+   "combo time bar: centre y (units)")
+TF(hud_combo_bar_height, 0.0f, 12.0f,
+   "combo time bar: thickness (units)")
+TF(hud_medal_y, 0.0f, 1080.0f,
+   "medal line: top y (units)")
+TF(hud_lives_x, 0.0f, 1920.0f,
+   "lives: first ship icon centre, left of the right screen edge (units)")
+TF(hud_lives_step, 0.0f, 168.0f,
+   "lives: distance between ship icons (units)")
+TF(hud_lives_y, 0.0f, 1080.0f,
+   "lives: ship icon centre y (units)")
+TF(hud_lives_scale, 0.0f, 1.26f,
+   "lives: ship icon size, times the real ship")
+TF(hud_mods_y, 0.0f, 1080.0f,
+   "wave modifiers line (top right): top y (units)")
+TF(hud_mods_size, 0.0f, 48.0f,
+   "wave modifiers line (top right): text size (units)")
+TF(hud_warning_y, 0.0f, 1080.0f,
+   "DEV / ASSISTED note: top y (units)")
+TF(hud_warning_size, 0.0f, 54.0f,
+   "DEV / ASSISTED notes: text size (units)")
+TF(hud_warning_y2, 0.0f, 1080.0f,
+   "ASSISTED note under a DEV note: top y (units)")
+TF(hud_boss_warning_blink_on, 0.0f, 1.0f,
+   "boss WARNING banner: shown for this part of each second (0..1)")
+TF(hud_walls_y, 0.0f, 1080.0f,
+   "WALLS UPGRADED line: top y (units)")
+TF(hud_walls_y_mods, 0.0f, 1080.0f,
+   "WALLS UPGRADED line on a modified wave (below BONUS UP): top y (units)")
+TF(hud_mods_banner_size, 0.0f, 120.0f,
+   "wave intro: modifier names text size (units)")
+TF(hud_bonus_up_y, 0.0f, 1080.0f,
+   "wave intro: BONUS UP top y (units)")
+TF(hud_bonus_up_size, 0.0f, 72.0f,
+   "wave intro: BONUS UP text size (units)")
+TF(hud_game_over_y, 0.0f, 1080.0f,
+   "GAME OVER: top y (units)")
+TF(hud_game_over_size, 0.0f, 330.0f,
+   "GAME OVER: text size (units)")
+TF(hud_final_score_y, 0.0f, 1080.0f,
+   "game over: FINAL SCORE top y (units)")
+TF(hud_game_over_prompt_delay, 0.0f, 4.0f,
+   "game over: seconds before the PLAY AGAIN prompt shows")
+TF(hud_game_over_blink_on, 0.0f, 1.0f,
+   "game over prompt: shown for this part of each second (0..1)")
+TF(hud_game_over_prompt_y, 0.0f, 1080.0f,
+   "game over: PLAY AGAIN prompt top y (units)")
+TF(hud_storage_name_size, 0.0f, 72.0f,
+   "text size of the selected special's name beside the storage slots")
+TF(hud_counter_y, 0.0f, 540.0f,
+   "height of the wave-event and bonus counters under the top bar")
+TF(hud_bonus_line_size, 0.0f, 144.0f,
+   "text size of the bonus-stage card lines (hits, bonus)")
+TF(hud_banner_sub_size, 0.0f, 128.0f,
+   "text size of the line under WAVE n (GET READY, the boss's name)")
+TF(hud_final_score_size, 0.0f, 136.0f,
+   "text size of FINAL SCORE on the game-over screen")
+TF(hud_game_over_prompt_size, 0.0f, 112.0f,
+   "text size of the PLAY AGAIN / TITLE prompt")
+TF(hud_bottom_mid, 0.0f, 4300.0f,
+   "middle of the strip under the ground line (y)")
+TF(hud_large_scale, 0.0f, 5.0f,
+   "HUD text scale with the LARGE HUD setting")
+TF(hud_edge, 0.0f, 160.0f,
+   "HUD margin from the left and right edges")
+TF(hud_boss_ui_bottom, 0.0f, 760.0f,
+   "bottom edge of the boss bar area (y)")
+TF(hud_weapon_pip_off_alpha, 0.0f, 1.0f,
+   "alpha of a weapon level pip not yet reached (0..1)")
+TF(hud_storage_empty_alpha, 0.0f, 1.0f,
+   "alpha of an empty special storage slot frame (0..1)")
+TF(hud_storage_pulse_base, 0.0f, 2.0f,
+   "brightness the selected storage slot frame pulses around (multiplier)")
+TF(hud_storage_pulse_amp, 0.0f, 1.0f,
+   "how far the selected storage slot frame pulses up and down (multiplier)")
+TF(hud_storage_unsel_alpha, 0.0f, 1.0f,
+   "alpha of a filled but unselected storage slot frame (0..1)")
+TF(hud_storage_icon_bright_sel, 0.0f, 4.0f,
+   "brightness of the selected storage slot icon (multiplier)")
+TF(hud_storage_icon_bright, 0.0f, 2.0f,
+   "brightness of an unselected storage slot icon (multiplier)")
+TF(hud_storage_letter_alpha, 0.0f, 1.0f,
+   "alpha of an unselected storage slot letter (0..1)")
+TF(hud_upgrades_alpha, 0.0f, 1.0f,
+   "alpha of the owned upgrade tags (0..1)")
+TF(hud_card_unsel_alpha, 0.0f, 1.0f,
+   "alpha of an unselected upgrade card (0..1)")
+TF(hud_perfect_pulse_base, 0.0f, 2.0f,
+   "brightness the PERFECT text pulses around (multiplier)")
+TF(hud_perfect_pulse_amp, 0.0f, 1.0f,
+   "how far the PERFECT text pulses up and down (multiplier)")
+TF(hud_perfect_brightness, 0.0f, 4.0f,
+   "extra brightness of the PERFECT text (multiplier)")
+TF(hud_walls_pulse_base, 0.0f, 3.0f,
+   "brightness the walls upgraded text pulses around (multiplier)")
+TF(hud_walls_pulse_amp, 0.0f, 1.0f,
+   "how far the walls upgraded text pulses up and down (multiplier)")
+TF(hud_walls_text_brightness, 0.0f, 4.0f,
+   "brightness of the walls upgraded text (multiplier)")
+TF(hud_walls_layout_brightness, 0.0f, 4.0f,
+   "brightness of the wall layout name (multiplier)")
+TF(hud_walls_twist_brightness, 0.0f, 3.0f,
+   "brightness of the wall layout twist line (multiplier)")
+TF(hud_boss_bar_frame_pad, 0.0f, 16.0f,
+   "gap between the boss bar and its frame")
+TF(hud_active_bar_length, 0.0f, 320.0f,
+   "length of an active special timer bar")
+TF(hud_combo_bar_length, 0.0f, 560.0f,
+   "length of the combo timer bar")

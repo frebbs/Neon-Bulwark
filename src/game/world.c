@@ -25,8 +25,6 @@ static const Color PLAYER_TRAIL = { 0.4f, 1.1f, 1.0f, 0.8f };
 static const Color ENEMY_TRAIL  = { 1.1f, 0.45f, 0.12f, 0.8f };
 /* How long each trail segment lasts, which sets the trail's length. The
  * player's shots are faster, so their trail is kept shorter. */
-#define PLAYER_TRAIL_LIFE 0.072f
-#define ENEMY_TRAIL_LIFE  0.12f
 static void reset_walls(World *w);   /* defined below; declared here so restart_wave can call it */
 
 static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
@@ -39,7 +37,7 @@ static const Color SPARK_CYAN   = { 0.3f, 1.0f, 0.95f, 1.0f };
  * trauma SQUARED, so small bumps stay subtle while big hits really kick. */
 void world_add_trauma(World *w, float amount)
 {
-    w->trauma = clampf(w->trauma + amount, 0.0f, 1.0f);
+    w->trauma = clampf(w->trauma + amount, 0.0f, tune.shake_trauma_max);
 }
 
 /* Fills in an event with a snapshot of the game right now. A "compound
@@ -233,7 +231,7 @@ static void end_bonus(World *w)
     if (b->perfect) {
         b->points += tune.bonus_perfect_points;
         world_add_score(w, tune.bonus_perfect_points);
-        world_add_trauma(w, 0.4f);
+        world_add_trauma(w, tune.shake_bonus_perfect);
     }
     GameEvent ended = world_make_event(w, EVT_BONUS_ENDED, b->hits, CENTER_X);
     ended.perfect = b->perfect;
@@ -308,7 +306,7 @@ static void bonus_flyer_destroyed(World *w, const Enemy *e, Vec2 pos)
     /* Its own event, not ENEMY_KILLED: the flyers only LOOK like enemy
      * types, so they mustn't count towards kill stats and achievements. */
     world_emit(w, EVT_BONUS_HIT, (int)e->type, pos.x);
-    world_add_trauma(w, 0.15f);
+    world_add_trauma(w, tune.shake_bonus_hit);
     BonusStage *b = &w->bonus;
     b->hits++;
     b->points += tune.bonus_hit_points;
@@ -317,7 +315,7 @@ static void bonus_flyer_destroyed(World *w, const Enemy *e, Vec2 pos)
         /* The whole flight: a bonus, and a shower of gold sparks. */
         b->points += tune.bonus_group_points;
         world_add_score(w, tune.bonus_group_points);
-        particles_sparks(&w->particles, pos, pickup_color(PICKUP_MEDAL), 30, 0.0f);
+        particles_sparks(&w->particles, pos, pickup_color(PICKUP_MEDAL), tune.fx_sparks_bonus_group, 0.0f);
         world_emit(w, EVT_BONUS_GROUP, e->group, pos.x);
     }
 }
@@ -330,7 +328,7 @@ void world_enemy_destroyed(World *w, Enemy *e, Vec2 pos, EnemyState state, bool 
     }
     particles_explosion(&w->particles, pos, enemy_color(e->type));
     world_emit(w, EVT_ENEMY_KILLED, (int)e->type, pos.x);
-    world_add_trauma(w, 0.25f);
+    world_add_trauma(w, tune.shake_enemy_killed);
     /* The combo multiplies kill points (only kill points). */
     world_add_score(w, enemy_score(e->type, state) * powerups_register_kill(w));
     if (e->type == ENEMY_ELITE) {
@@ -414,7 +412,7 @@ static void kill_player(World *w, int cause)
     w->death_pos = w->player.pos;
     particles_player_explosion(&w->particles, w->death_pos);
     world_emit(w, EVT_PLAYER_HIT, cause, w->death_pos.x);
-    world_add_trauma(w, 0.85f);
+    world_add_trauma(w, tune.shake_player_death);
     w->hitstop_ticks = tune.hitstop_player_death;
     bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
@@ -479,32 +477,32 @@ void world_cheat_skip_wave(World *w)
 float world_music_intensity(const World *w)
 {
     switch (w->phase) {
-    case PHASE_GAME_OVER:   return 0.0f;    /* the calm layer under the banner */
-    case PHASE_UPGRADE:     return 0.15f;   /* a breather while choosing */
-    case PHASE_BONUS:       return 0.5f;    /* M11: lively, but nothing is dangerous */
-    case PHASE_BONUS_RESULT: return 0.2f;
-    case PHASE_WAVE_INTRO:  return 0.3f;
-    case PHASE_PLAYER_DEAD: return 0.3f;
+    case PHASE_GAME_OVER:   return tune.music_game_over;    /* the calm layer under the banner */
+    case PHASE_UPGRADE:     return tune.music_upgrade;   /* a breather while choosing */
+    case PHASE_BONUS:       return tune.music_bonus;    /* M11: lively, but nothing is dangerous */
+    case PHASE_BONUS_RESULT: return tune.music_bonus_result;
+    case PHASE_WAVE_INTRO:  return tune.music_wave_intro;
+    case PHASE_PLAYER_DEAD: return tune.music_player_dead;
     case PHASE_PLAYING:     break;
     }
     /* A boss: from 0.6 in phase 1 to full in phase 3. */
     if (boss_active(&w->boss)) {
-        return SDL_min(0.4f + 0.2f * (float)w->boss.phase, 1.0f);
+        return SDL_min(tune.music_boss_base + tune.music_boss_per_phase * (float)w->boss.phase, 1.0f);
     }
     /* A formation: the strongest of three dangers... */
     float low = 0.0f;   /* how far down the invaders are: 0 at the top third, 1 at the ship */
     if (w->formation.alive_count > 0) {
         float lowest = formation_lowest_y(&w->formation);
-        low = clampf((lowest - 420.0f) / (w->player.pos.y - 420.0f), 0.0f, 1.0f);
+        low = clampf((lowest - tune.music_low_top_y) / (w->player.pos.y - tune.music_low_top_y), 0.0f, 1.0f);
     }
-    float shots = clampf((float)bullet_pool_count(&w->enemy_bullets) / 10.0f, 0.0f, 1.0f);
+    float shots = clampf((float)bullet_pool_count(&w->enemy_bullets) / tune.music_shots_full, 0.0f, 1.0f);
     float left  = 0.0f;   /* the last few enemies of the grid speed up: so does the music */
     if (w->formation.grid_count > 0) {
-        left = 1.0f - clampf((float)w->formation.alive_count / ((float)w->formation.grid_count * 0.3f), 0.0f, 1.0f);
+        left = 1.0f - clampf((float)w->formation.alive_count / ((float)w->formation.grid_count * tune.music_grid_left_frac), 0.0f, 1.0f);
     }
     float danger = SDL_max(low, SDL_max(shots, left));
     /* ...on top of a base, plus a push on the last life. */
-    float level = 0.35f + 0.65f * danger + (w->lives == 1 ? 0.2f : 0.0f);
+    float level = tune.music_base + tune.music_danger_weight * danger + (w->lives == 1 ? tune.music_last_life : 0.0f);
     return clampf(level, 0.0f, 1.0f);
 }
 
@@ -521,26 +519,26 @@ static void update_space(World *w, float dt)
     float     target = 1.0f;
     switch (w->phase) {
     case PHASE_WAVE_INTRO:   target = space_warp_curve(w->phase_time); break;
-    case PHASE_BONUS:        target = 7.0f; mood = SPACE_BONUS; break;
-    case PHASE_BONUS_RESULT: target = 3.0f; mood = SPACE_BONUS; break;
-    case PHASE_PLAYER_DEAD:  target = 0.6f; break;
-    case PHASE_GAME_OVER:    target = 0.3f; break;
-    case PHASE_UPGRADE:      target = 0.5f; break;
+    case PHASE_BONUS:        target = tune.space_bonus_speed; mood = SPACE_BONUS; break;
+    case PHASE_BONUS_RESULT: target = tune.space_bonus_result_speed; mood = SPACE_BONUS; break;
+    case PHASE_PLAYER_DEAD:  target = tune.space_dead_speed; break;
+    case PHASE_GAME_OVER:    target = tune.space_game_over_speed; break;
+    case PHASE_UPGRADE:      target = tune.space_upgrade_speed; break;
     case PHASE_PLAYING:      break;
     }
     if (boss_active(&w->boss) && w->phase != PHASE_WAVE_INTRO) {
         mood   = SPACE_BOSS;
-        target = SDL_min(target, 0.55f);
+        target = SDL_min(target, tune.space_boss_speed);
     }
     space_update(&w->space, dt, target, w->player.pos.x, mood);
-    space_set_sector(&w->space, SDL_max(w->wave - 1, 0) / 2);   /* a new planet every two waves */
+    space_set_sector(&w->space, SDL_max(w->wave - 1, 0) / tune.space_waves_per_planet);   /* a new planet every two waves */
     w->player.thrust = w->space.speed;   /* the ship's exhaust follows the warp (visual only) */
     /* M12: a hurt boss burns: smoke and embers from its damage spots,
      * about 11 puffs a second each (the effects' own random numbers). */
     Vec2 spots[4];
     int  n = boss_damage_spots(&w->boss, spots);
     for (int k = 0; k < n; k++) {
-        if (rng_float01(&w->particles.rng) < dt * 11.0f) particles_damage_puff(&w->particles, spots[k]);
+        if (rng_float01(&w->particles.rng) < dt * tune.boss_smoke_rate) particles_damage_puff(&w->particles, spots[k]);
     }
 }
 
@@ -607,9 +605,9 @@ static void clear_wave(World *w)
     cleared.perfect   = (w->wave_shots_missed == 0);
     events_push(&w->events, &cleared);
     /* Each modifier makes the wave harder, so it pays more. */
-    float bonus = 1.0f + WAVE_MOD_BONUS * (float)wave_mod_count(w->wave_def.modifiers);
+    float bonus = 1.0f + tune.wave_mod_bonus * (float)wave_mod_count(w->wave_def.modifiers);
     world_add_score(w, (int)((float)(tune.wave_clear_bonus * w->wave) * bonus + 0.5f));
-    world_add_trauma(w, 0.4f);
+    world_add_trauma(w, tune.shake_wave_clear);
     w->hitstop_ticks = tune.hitstop_wave_clear;
     if (w->wave_def.kind == WAVE_BOSS && powerups_offer_upgrades(w)) {
         set_phase(w, PHASE_UPGRADE);
@@ -640,8 +638,8 @@ static void update_playing(World *w, const Input *input, float dt)
     update_enemy_side(w, edt);
     world_update_player_bullets(w, dt);
     bullet_pool_update(&w->enemy_bullets, edt);
-    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
-    world_emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, ENEMY_TRAIL_LIFE);
+    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, tune.player_trail_life);
+    world_emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, tune.enemy_trail_life);
 
     world_collide_player_bullets(w);
     world_erase_barriers_under_enemies(w);
@@ -671,7 +669,7 @@ static void update_player_dead(World *w, const Input *input, float dt)
 {
     formation_update(&w->formation, dt, false);
     world_update_player_bullets(w, dt);
-    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
+    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, tune.player_trail_life);
     world_collide_player_bullets(w);   /* shots already in flight still count */
     world_update_boss(w, dt, false);   /* keeps moving (or finishes blowing up), holds fire */
     world_update_hazards(w, dt);       /* blasts finish their animation */
@@ -701,7 +699,7 @@ static void update_bonus(World *w, const Input *input, float dt)
     }
     world_update_hazards(w, dt);       /* anything still fading out */
     world_update_player_bullets(w, dt);
-    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, PLAYER_TRAIL_LIFE);
+    world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, tune.player_trail_life);
     world_collide_player_bullets(w);
     if (w->formation.alive_count == 0) end_bonus(w);
 }
@@ -751,7 +749,7 @@ void world_update(World *w, const Input *input, float dt)
     case PHASE_GAME_OVER:
         formation_update(&w->formation, dt, false);
         world_update_boss(w, dt, false);   /* hovers on, holding fire */
-        if (w->phase_time >= GAME_OVER_INPUT_DELAY && input_pressed(input, ACTION_FIRE)) {
+        if (w->phase_time >= tune.game_over_input_delay && input_pressed(input, ACTION_FIRE)) {
             start_new_game(w);
         }
         break;

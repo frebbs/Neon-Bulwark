@@ -91,7 +91,7 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     p->anim_time += dt;
     /* M12: lean into the turn, easing in and out (exponential smoothing). */
     p->prev_bank = p->bank;
-    p->bank += (clampf(input->move_x, -1.0f, 1.0f) - p->bank) * (1.0f - SDL_expf(-10.0f * dt));
+    p->bank += (clampf(input->move_x, -1.0f, 1.0f) - p->bank) * (1.0f - SDL_expf(-tune.player_bank_ease * dt));
     if (p->invuln_timer > 0.0f) {
         p->invuln_timer -= dt;
     }
@@ -192,12 +192,12 @@ static void draw_specials(const Player *p, Renderer *r, Vec2 o, float alpha)
     }
     if (p->drone_time > 0.0f) {
         /* In their last 3 seconds they blink, like the weapon bar. */
-        float rate = r->style.reduce_flashing ? 4.0f : 8.0f;   /* slower with reduce flashing */
-        bool hide = p->drone_time < 3.0f && ((int)(p->drone_time * rate) % 2) == 1;
+        float rate = r->style.reduce_flashing ? tune.player_drone_blink_rate_reduced : tune.player_drone_blink_rate;   /* slower with reduce flashing */
+        bool hide = p->drone_time < tune.player_drone_blink_time && ((int)(p->drone_time * rate) % 2) == 1;
         const Color sky = { 0.3f, 0.9f, 1.0f, 1.0f };
         for (int i = 0; i < PLAYER_DRONES && !hide; i++) {
             Vec2 d = vec2_lerp(p->drone_prev[i], p->drone_pos[i], alpha);
-            d.y += 4.0f * SDL_sinf(p->anim_time * 5.0f + (float)i * 3.1f);   /* a gentle bob, out of step */
+            d.y += tune.player_drone_bob * SDL_sinf(p->anim_time * tune.player_drone_bob_rate + (float)i * 3.1f);   /* a gentle bob, out of step */
             const Vec2 diamond[4] = { { 0.0f, -14.0f }, { 10.0f, 0.0f }, { 0.0f, 12.0f }, { -10.0f, 0.0f } };
             renderer_set_scale(r, d, WORLD_SCALE);   /* each drone around its own centre */
             neon_poly(r, diamond, 4, d, 2.5f, sky);
@@ -216,14 +216,14 @@ static void draw_exhaust(const Player *p, Renderer *r, const Art *art, Vec2 o)
     const Texture *dot = art_dot(art);
     if (dot == NULL) return;
     float t      = p->anim_time;
-    float boost  = SDL_min(SDL_max(p->thrust - 1.0f, 0.0f) / 23.0f, 1.0f);   /* 0 cruising .. 1 full warp */
-    float length = 26.0f + 10.0f * SDL_sinf(t * 31.0f) + 160.0f * boost;
-    Vec2  nozzle = vec2(o.x, o.y + 30.0f);
+    float boost  = SDL_min(SDL_max(p->thrust - 1.0f, 0.0f) / tune.player_exhaust_warp_thrust, 1.0f);   /* 0 cruising .. 1 full warp */
+    float length = tune.player_exhaust_length + tune.player_exhaust_flicker * SDL_sinf(t * tune.player_exhaust_flicker_rate) + tune.player_exhaust_warp_length * boost;
+    Vec2  nozzle = vec2(o.x, o.y + tune.player_exhaust_y);
     /* The plume: one long stretched dot, centred half its length behind the nozzle. */
     renderer_sprite(r, dot, vec2(nozzle.x, nozzle.y + length * 0.45f), 18.0f + 6.0f * boost, length,
                     0.0f, (Color){ 1.0f, 0.45f + 0.3f * boost, 0.15f + 0.6f * boost, 0.55f });
     /* The hot core, pulsing fast. */
-    float core = 16.0f + 3.0f * SDL_sinf(t * 47.0f);
+    float core = tune.player_exhaust_core + tune.player_exhaust_core_pulse * SDL_sinf(t * tune.player_exhaust_core_rate);
     renderer_sprite(r, dot, nozzle, core, core, 0.0f, (Color){ 1.8f, 1.2f, 0.6f, 0.9f });
 }
 
@@ -238,7 +238,7 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
      * tenths of a second; '% 2' checks whether that count is odd. */
     /* Reduce flashing (accessibility): blink twice a second instead of five
      * times, slow enough not to strobe. */
-    float blink_rate = r->style.reduce_flashing ? 4.0f : 10.0f;
+    float blink_rate = r->style.reduce_flashing ? tune.player_invuln_blink_rate_reduced : tune.player_invuln_blink_rate;
     if (p->invuln_timer > 0.0f && ((int)(p->invuln_timer * blink_rate) % 2) == 1) {
         return;
     }
@@ -258,7 +258,7 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
     renderer_glow(r, vec2(o.x, o.y + 6.0f), 64.0f, (Color){ 0.25f, 0.75f, 1.0f, 0.22f });
 
     /* Engine flame: its length flickers with a sine wave. */
-    float flicker = 14.0f + 6.0f * SDL_sinf(p->anim_time * 40.0f);
+    float flicker = tune.player_flame_length + tune.player_flame_flicker * SDL_sinf(p->anim_time * tune.player_flame_flicker_rate);
     const Color flame = { 2.0f, 0.9f, 0.25f, 0.95f };
     tri_at(r, o, -10.0f, 26.0f, 10.0f, 26.0f, 0.0f, 26.0f + flicker, flame);
     draw_exhaust(p, r, art, o);
@@ -272,8 +272,8 @@ void player_draw(const Player *p, Renderer *r, const Art *art, float alpha)
         Color tint = { PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, PLAYER_SPRITE_GLOW, 1.0f };
         /* M12: banking. Seen from above a ship rolling into a turn gets
          * narrower (its wings tip up) and yaws a little towards the turn. */
-        float roll = 1.0f - 0.16f * SDL_fabsf(bank);
-        renderer_sprite(r, tex, o, size.x * roll, size.y, bank * 0.12f, tint);
+        float roll = 1.0f - tune.player_bank_squash * SDL_fabsf(bank);
+        renderer_sprite(r, tex, o, size.x * roll, size.y, bank * tune.player_bank_yaw, tint);
         renderer_reset_scale(r);
         return;
     }

@@ -48,7 +48,6 @@ typedef struct SpaceView {
     float sector_start, prev_sector_start;
 } SpaceView;
 
-#define SPACE_BASE_SPEED 42.0f   /* near-layer stars, units per second, cruising */
 
 /* A fresh view (nothing travelled). */
 void space_init(SpaceView *s);
