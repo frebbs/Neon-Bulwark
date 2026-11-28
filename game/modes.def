@@ -1,0 +1,10 @@
+/* =============================================================================
+ * game/modes.def: what Neon Bulwark calls the three ways to play
+ *
+ * The engine owns the modes (core/game_mode.h); the game owns the words: a
+ * name for the menus and one line for the launch screen. What a mode DOES
+ * is in game/world.c (load_wave_def) and game/wavegen.c.
+ * ============================================================================= */
+GAME_MODE(CLASSIC, "CLASSIC", "THE HAND-MADE WAVES, THE SAME EVERY GAME")
+GAME_MODE(ENDLESS, "ENDLESS", "NEW WAVES EVERY GAME, AS FAR AS YOU CAN GO")
+GAME_MODE(DAILY,   "DAILY",   "ONE RUN A DAY: THE SAME WAVES FOR EVERYONE")

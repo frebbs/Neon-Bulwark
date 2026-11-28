@@ -1,0 +1,25 @@
+/* =============================================================================
+ * game/actions.def: what the player can do, in Neon Bulwark's own words
+ *
+ * The engine supports keyboard, gamepad and mouse, the rebinding and the
+ * controls screen; this list says what there is to do, what the controls
+ * screen calls it, and the default keys and buttons. THE SAVE NAMES AND THE
+ * DEFAULT KEYS ARE THE ONES THE GAME SHIPPED WITH, so players keep their
+ * bindings (save.cfg: key_fire_1, pad_use_1...) and nothing moves under
+ * their fingers: Space fires, Left Shift uses a special, Q and E choose a
+ * slot. There is no jump and no up / down. An X-macro list, like events.def;
+ * the engine's input/input.h says what each column means.
+ * ============================================================================= */
+
+/*          id          save name     words on the controls screen  flags                  key 1                key 2                 pad 1                              pad 2                              mouse */
+GAME_ACTION(MOVE_LEFT,  "move_left",  "MOVE LEFT",      INPUT_ACTION_MOVES,    SDL_SCANCODE_LEFT,   SDL_SCANCODE_A,       SDL_GAMEPAD_BUTTON_DPAD_LEFT,      INPUT_PAD_NONE,                    INPUT_MOUSE_NONE)
+GAME_ACTION(MOVE_RIGHT, "move_right", "MOVE RIGHT",     INPUT_ACTION_MOVES,    SDL_SCANCODE_RIGHT,  SDL_SCANCODE_D,       SDL_GAMEPAD_BUTTON_DPAD_RIGHT,     INPUT_PAD_NONE,                    INPUT_MOUSE_NONE)
+GAME_ACTION(FIRE,       "fire",       "FIRE",           INPUT_ACTION_CONFIRMS, SDL_SCANCODE_SPACE,  SDL_SCANCODE_Z,       SDL_GAMEPAD_BUTTON_SOUTH,          SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, INPUT_MOUSE_NONE)
+GAME_ACTION(USE,        "use",        "USE SPECIAL",    0,                     SDL_SCANCODE_LSHIFT, SDL_SCANCODE_X,       SDL_GAMEPAD_BUTTON_WEST,           INPUT_PAD_NONE,                    INPUT_MOUSE_NONE)
+GAME_ACTION(SLOT_PREV,  "slot_prev",  "PREVIOUS SLOT",  0,                     SDL_SCANCODE_Q,      SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  INPUT_PAD_NONE,                    INPUT_MOUSE_NONE)
+GAME_ACTION(SLOT_NEXT,  "slot_next",  "NEXT SLOT",      0,                     SDL_SCANCODE_E,      SDL_SCANCODE_UNKNOWN, SDL_GAMEPAD_BUTTON_NORTH,          INPUT_PAD_NONE,                    INPUT_MOUSE_NONE)
+
+/* The one axis: Input.move_x (the engine's name for a game's first axis),
+ * which the ship follows; the left stick steers it smoothly. */
+/*        id      negative    positive     stick */
+GAME_AXIS(MOVE_X, MOVE_LEFT,  MOVE_RIGHT,  INPUT_STICK_LEFT_X)

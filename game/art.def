@@ -1,0 +1,75 @@
+/* =============================================================================
+ * game/art.def: Neon Bulwark's images
+ *
+ * GAME_ART(ID, "file"): a sprite, loaded at start-up as ART_ID. THE ORDER
+ * MATTERS in one place: the ten power-up icons are in PickupType order
+ * (game/pickup.c finds a type's icon as ART_PU_RAPID + type).
+ *
+ * GAME_ART_STREAMED(ID, "file", "4K file"): a big image, kept on the GPU
+ * only while wanted (the engine's render/art.h; game/hooks.c says which).
+ * First the eleven wave backgrounds in their cycle order (game/art.h:
+ * art_background finds one as ART_NEBULA + n), then the seven planets
+ * (game/space.c finds one as ART_PLANET_GAS + n). The 4K backgrounds are
+ * JPEG (opaque); the 4K planets are PNG (they need transparency).
+ *
+ * The ten achievement icons (assets/sprites/icon_<name>.png) and the soft
+ * dot are the engine's. A missing file is never an error: the thing is
+ * drawn as a vector shape.
+ * ============================================================================= */
+GAME_ART(SHIP,   "assets/sprites/ship.png")
+GAME_ART(RAY,    "assets/sprites/ray.png")
+GAME_ART(HEX,    "assets/sprites/hex.png")
+GAME_ART(SHARD,  "assets/sprites/shard.png")
+GAME_ART(DIVER,     "assets/sprites/diver.png")
+GAME_ART(SHIELDED,  "assets/sprites/shielded.png")
+GAME_ART(SPLITTER,  "assets/sprites/splitter.png")
+GAME_ART(SPLITLING, "assets/sprites/splitling.png")
+GAME_ART(GUNNER,    "assets/sprites/gunner.png")
+GAME_ART(BOSS,         "assets/sprites/boss.png")           /* the Core Warden's hull (turrets and core are drawn on top) */
+GAME_ART(BOSS_HIVE,    "assets/sprites/boss_hive.png")
+GAME_ART(BOSS_PRISM,   "assets/sprites/boss_prism.png")
+GAME_ART(BOSS_HELIX,   "assets/sprites/boss_helix.png")
+GAME_ART(BOSS_STINGER, "assets/sprites/boss_stinger.png")
+GAME_ART(BOSS_BASTION, "assets/sprites/boss_bastion.png")
+/* The power-up icons, IN PickupType ORDER. */
+GAME_ART(PU_RAPID,  "assets/sprites/pu_rapid.png")
+GAME_ART(PU_SPREAD, "assets/sprites/pu_spread.png")
+GAME_ART(PU_LASER,  "assets/sprites/pu_laser.png")
+GAME_ART(PU_SHIELD, "assets/sprites/pu_shield.png")
+GAME_ART(PU_DRONES, "assets/sprites/pu_drones.png")
+GAME_ART(PU_BOMB,   "assets/sprites/pu_bomb.png")
+GAME_ART(PU_SLOWMO, "assets/sprites/pu_slowmo.png")
+GAME_ART(PU_REPAIR, "assets/sprites/pu_repair.png")
+GAME_ART(PU_ONEUP,  "assets/sprites/pu_oneup.png")
+GAME_ART(PU_MEDAL,  "assets/sprites/pu_medal.png")
+GAME_ART(CARRIER,    "assets/sprites/carrier.png")          /* the bonus carrier's hull, side view */
+GAME_ART(STRIDER,    "assets/sprites/strider.png")
+GAME_ART(JUGGERNAUT, "assets/sprites/juggernaut.png")
+GAME_ART(ESCORT,     "assets/sprites/escort.png")
+GAME_ART(TELEPORTER, "assets/sprites/teleporter.png")
+GAME_ART(KAMIKAZE,   "assets/sprites/kamikaze.png")
+GAME_ART(ELITE,      "assets/sprites/elite.png")
+GAME_ART(DRONE,      "assets/sprites/drone.png")
+GAME_ART(METEOR_BIG,   "assets/sprites/meteor_big.png")
+GAME_ART(METEOR_SMALL, "assets/sprites/meteor_small.png")
+
+/* The wave backgrounds, in their cycle order (the nebula is the menus' and wave 1's). */
+GAME_ART_STREAMED(NEBULA, "assets/backgrounds/nebula.png", "assets/backgrounds/4k/nebula.jpg")
+GAME_ART_STREAMED(BG_1,   "assets/backgrounds/bg_01.png",  "assets/backgrounds/4k/bg_01.jpg")
+GAME_ART_STREAMED(BG_2,   "assets/backgrounds/bg_02.png",  "assets/backgrounds/4k/bg_02.jpg")
+GAME_ART_STREAMED(BG_3,   "assets/backgrounds/bg_03.png",  "assets/backgrounds/4k/bg_03.jpg")
+GAME_ART_STREAMED(BG_4,   "assets/backgrounds/bg_04.png",  "assets/backgrounds/4k/bg_04.jpg")
+GAME_ART_STREAMED(BG_5,   "assets/backgrounds/bg_05.png",  "assets/backgrounds/4k/bg_05.jpg")
+GAME_ART_STREAMED(BG_6,   "assets/backgrounds/bg_06.png",  "assets/backgrounds/4k/bg_06.jpg")
+GAME_ART_STREAMED(BG_7,   "assets/backgrounds/bg_07.png",  "assets/backgrounds/4k/bg_07.jpg")
+GAME_ART_STREAMED(BG_8,   "assets/backgrounds/bg_08.png",  "assets/backgrounds/4k/bg_08.jpg")
+GAME_ART_STREAMED(BG_9,   "assets/backgrounds/bg_09.png",  "assets/backgrounds/4k/bg_09.jpg")
+GAME_ART_STREAMED(BG_10,  "assets/backgrounds/bg_10.png",  "assets/backgrounds/4k/bg_10.jpg")
+/* The planets and moons drifting far behind the action. */
+GAME_ART_STREAMED(PLANET_GAS,    "assets/space/gas.png",    "assets/space/4k/gas.png")
+GAME_ART_STREAMED(PLANET_ICE,    "assets/space/ice.png",    "assets/space/4k/ice.png")
+GAME_ART_STREAMED(PLANET_MOON,   "assets/space/moon.png",   "assets/space/4k/moon.png")
+GAME_ART_STREAMED(PLANET_OCEAN,  "assets/space/ocean.png",  "assets/space/4k/ocean.png")
+GAME_ART_STREAMED(PLANET_RED,    "assets/space/red.png",    "assets/space/4k/red.png")
+GAME_ART_STREAMED(PLANET_RINGED, "assets/space/ringed.png", "assets/space/4k/ringed.png")
+GAME_ART_STREAMED(PLANET_VIOLET, "assets/space/violet.png", "assets/space/4k/violet.png")

@@ -15,8 +15,8 @@
 #include "audio/music.h"
 #include "audio/wav.h"
 #include "audio/audio.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the tuned numbers */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the tuned numbers */
 
 /* M14 review: a smart bomb starts dozens of explosions in one tick. At most
  * AUDIO_SAME_START copies of one sound may start together, and an
@@ -99,7 +99,7 @@ int main(void)
 
     /* Music: the real loops (copied next to the test by the build). */
     static const char *const LOOPS[] = {
-        "assets/music/dark_120.ogg", "assets/music/dark_128.ogg", "assets/music/dark_136.ogg",
+        "assets/music/menu.ogg", "assets/music/dark_128.ogg", "assets/music/dark_136.ogg",
     };
     for (size_t i = 0; i < sizeof LOOPS / sizeof LOOPS[0]; i++) {
         Music m;
@@ -120,7 +120,7 @@ int main(void)
     /* M10 adaptive music. The shipped calm layers are the same length as
      * their full tracks (so both wrap on the same frame). */
     static const char *const CALM[] = {
-        "assets/music/dark_120_calm.ogg", "assets/music/dark_128_calm.ogg", "assets/music/dark_136_calm.ogg",
+        "assets/music/menu_calm.ogg", "assets/music/dark_128_calm.ogg", "assets/music/dark_136_calm.ogg",
     };
     for (size_t i = 0; i < sizeof CALM / sizeof CALM[0]; i++) {
         Music full, calm;

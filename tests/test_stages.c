@@ -12,8 +12,8 @@
 #include "game/world.h"
 #include "game/demo_bot.h"
 #include "core/paths.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Fires one player shot straight up from below 'target' and runs until it's
  * gone (hit something or flew off). */

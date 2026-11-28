@@ -12,8 +12,8 @@
 #include "game/world.h"
 #include "game/world_internal.h"   /* white-box: the combo test calls powerups_register_kill directly */
 #include "audio/sound_events.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* ---------------------------------------------------------------------------
  * Weapons
@@ -464,8 +464,8 @@ static void test_drops(void)
         CHECK(pickup_drop_chance((EnemyType)t) > 0.0f && pickup_drop_chance((EnemyType)t) < 0.2f);
     }
     CHECK(pickup_drop_chance(ENEMY_SHIELDED) > pickup_drop_chance(ENEMY_RAY));
-    for (int d = 0; d < DIFFICULTY_COUNT; d++) CHECK(difficulty_profile((Difficulty)d)->drop_rate > 0.0f);
-    CHECK(difficulty_profile(DIFFICULTY_EASY)->drop_rate > difficulty_profile(DIFFICULTY_INSANE)->drop_rate);
+    for (int d = 0; d < DIFFICULTY_COUNT; d++) CHECK(bulwark_difficulty((Difficulty)d)->drop_rate > 0.0f);
+    CHECK(bulwark_difficulty(DIFFICULTY_EASY)->drop_rate > bulwark_difficulty(DIFFICULTY_INSANE)->drop_rate);
 }
 
 /* Every boss phase change drops a capsule (added after stage 1):

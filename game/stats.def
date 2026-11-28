@@ -1,0 +1,19 @@
+/* =============================================================================
+ * game/stats.def: Neon Bulwark's own lifetime statistics
+ *
+ * GAME_STAT(ID, "key in stats.cfg", "LABEL ON SCREEN", kind, EVENT, amount):
+ * the stat changes by 'amount' whenever EVT_EVENT arrives ('amount' may use
+ * the event as 'e'). kind is STAT_ADD (adds up) or STAT_BEST (keeps the
+ * highest). The engine has the stats every game has (games, score, waves,
+ * shots, lives, combo: systems/stats.h); these are the game's. The keys are
+ * the ones the game shipped with: don't rename them (players' stats.cfg
+ * files use them).
+ * ============================================================================= */
+GAME_STAT(KILLS,      "kills",      "INVADERS DESTROYED", STAT_ADD,  ENEMY_KILLED,      1)
+GAME_STAT(BOSSES,     "bosses",     "BOSSES DEFEATED",    STAT_ADD,  BOSS_DEFEATED,     1)
+GAME_STAT(CARRIERS,   "carriers",   "CARRIERS DOWNED",    STAT_ADD,  CARRIER_DESTROYED, 1)
+GAME_STAT(POWERUPS,   "powerups",   "POWER-UPS CAUGHT",   STAT_ADD,  POWERUP_COLLECTED, 1)
+GAME_STAT(SPECIALS,   "specials",   "SPECIALS USED",      STAT_ADD,  SPECIAL_USED,      1)
+GAME_STAT(MEDALS,     "medals",     "MEDALS CAUGHT",      STAT_ADD,  MEDAL_COLLECTED,   1)
+GAME_STAT(BEST_MEDAL, "best_medal", "BEST MEDAL",         STAT_BEST, MEDAL_COLLECTED,   e->value)   /* value = the points the medal gave */
+GAME_STAT(UPGRADES,   "upgrades",   "UPGRADES CHOSEN",    STAT_ADD,  UPGRADE_CHOSEN,    1)

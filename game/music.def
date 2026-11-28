@@ -1,0 +1,13 @@
+/* =============================================================================
+ * game/music.def: Neon Bulwark's music
+ *
+ * GAME_MUSIC(ID, "stem"): MUSIC_ID, read from assets/music/<stem>.ogg with
+ * its calm layer <stem>_calm.ogg (the same loop without drums). The menu's
+ * track is the engine's and is always assets/music/menu.ogg (the loop that
+ * was dark_120). Which one plays when: game/hooks.c (bulwark_music_wanted).
+ * The columns of music_gain in data/tuning.cfg follow this order, after the
+ * menu's.
+ * ============================================================================= */
+GAME_MUSIC(GAME,  "dark_128")    /* play */
+GAME_MUSIC(BOSS,  "dark_136")    /* while a boss is on screen */
+GAME_MUSIC(BONUS, "bonus_144")   /* a bonus stage and its score card */

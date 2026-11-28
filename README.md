@@ -11,6 +11,14 @@ Endless mode, a Daily challenge, and a choice of generated sprites or pure vecto
 The game was built by a human director and an AI coding agent working together: see
 [How it was made](#how-it-was-made).
 
+> **Built on Neon Kit.** Since 2026-11-28 this repository holds the GAME only: its code (`game/`), data, art, tests and tools.
+> The engine (window, renderer, sound, menus, save files, the test runner) is Neon Kit, a separate repository, expected beside
+> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.12. `CMakeLists.txt` here builds the engine
+> with this game in it; programs land in `build/kit/bulwark/`. The rules did not change in the move: the replay fingerprint
+> (`neon_bulwark_replay`, 7 games) is the same. Where a document below describes an engine module (`src/core`, `src/render`,
+> `src/audio`, `src/states`...), that code now lives in Neon Kit; `src/game/x` is `game/x` here.
+
+
 ## Screenshots
 
 | | |
@@ -65,13 +73,20 @@ back. **Endless** (right) generates new waves every game, with modifiers and bos
 
 ## Building
 
+**This game needs the [Neon Kit](https://github.com/frebbs/Neon-Kit) engine**, 0.12 or later (built and tested with 0.12),
+in a folder named `neon-kit` beside this one. The engine is not copied into this repository and no version is pinned:
+take its `main`. This repository's `CMakeLists.txt` builds the engine with this game in it.
+
 Requirements: Linux, CMake 3.25+, a C17 compiler (GCC or Clang), SDL3, and `glslc` to compile the
 shaders (Arch package `shaderc`). Ninja is optional.
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+git clone https://github.com/frebbs/Neon-Kit.git neon-kit      # the engine, beside the game
+git clone https://github.com/frebbs/Neon-Bulwark.git
+cd Neon-Bulwark
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release        # or -DNEON_KIT_DIR=/path/to/neon-kit for an engine elsewhere
 cmake --build build
-./build/neon_bulwark
+./build/kit/bulwark/neon_bulwark
 ```
 
 Debug builds (`-DCMAKE_BUILD_TYPE=Debug`) include AddressSanitizer and UBSan, which report memory
@@ -200,6 +215,10 @@ them (CMake option `NEON_DEV_CHEATS`, on by default, only affects Debug builds):
 
 | Cheat | Key |
 |---|---|
+| The list of cheat keys | F1 |
+| Game speed 1x, 2x, 4x, 1/2x | F4 |
+| Clear the wave (on a boss wave: skip it) | F6 |
+| Re-read `data/tuning.cfg` | F7 |
 | Infinite lives on / off (dying costs nothing; if the invaders land, the wave restarts) | F9 |
 | Skip to the next wave | F10 |
 | All ships unlocked for this session (on the launch screen; a game in an unearned ship counts as cheated) | F8 |
@@ -210,16 +229,19 @@ switched on counts towards achievements; achievements earned before it are kept.
 
 **Choosing the monitor:** on a multi-monitor desktop the game opens where the desktop puts it. To
 pick one, set `NEON_DISPLAY` to a monitor number (the game logs the list at start-up) or part of
-its name, e.g. `NEON_DISPLAY=2 ./build/neon_bulwark`. Fullscreen then also goes to that monitor.
+its name, e.g. `NEON_DISPLAY=2 ./build/kit/bulwark/neon_bulwark`. Fullscreen then also goes to that monitor.
 
-**Benchmark:** `NEON_BENCH=1 ./build/neon_bulwark` runs about 2.5 minutes fullscreen with vsync
-off, playing 10 scenes by itself, prints a frame-time report (lines starting with `BENCH`) and
-quits. It saves nothing. Use a Release build for real numbers.
+**Benchmark:** `NEON_BENCH=1 ./build/kit/bulwark/neon_bulwark` runs about 2.5 minutes fullscreen with
+vsync off, playing 10 scenes by itself, prints a frame-time report (lines starting with `BENCH`) and
+quits. It reads no input and saves nothing. Use a Release build for real numbers.
+(`NEON_BENCH_SECONDS=2` shortens it; `NEON_BENCH_WINDOW=1` keeps it in a window.)
 
-**Frame capture:** `NEON_CAPTURE=<scene> ./build/neon_bulwark` plays a scene by itself (`list`
-names them) and writes its frames as raw video, at a fixed 25 frames per second of game time.
-[tools/capture_media.sh](tools/capture_media.sh) records every animation and screenshot in this README
-and encodes them with ffmpeg; the same seeds give the same footage every time.
+**Frame capture (a Debug build):** `NEON_SCENE=bot NEON_CAPTURE=<scene> NEON_SNAP=<file> NEON_SNAP_REC=<start>,<seconds>`
+plays one of the game's scenes by itself (`wave1`, `wave6`, `endless`, the six bosses, `bonus`) and
+writes its frames as raw video, at a fixed 30 frames per second of game time; `NEON_SNAP_AT=3` saves
+single frames instead. [tools/capture_media.sh](tools/capture_media.sh) records every animation and
+screenshot in this README and encodes them with ffmpeg; the same seeds give the same footage every
+time. Such a run reads no input and writes no player files.
 
 **Tuning:** every gameplay number (speeds, timers, chances, sizes, scores, effects, layout) is in
 [data/tuning.cfg](data/tuning.cfg), with what it means. Change a value and rebuild: every build,
@@ -235,8 +257,8 @@ difficulty).
 ```sh
 ctest --test-dir build --output-on-failure
 cmake --build build --target tidy          # clang-tidy with the project's .clang-tidy
-cmake --build build --target neon_replay   # a fingerprint of the rules, for refactoring
-./build/neon_replay                        # (see tools/replay.c)
+cmake --build build --target neon_bulwark_replay   # a fingerprint of the rules, for refactoring
+./build/kit/bulwark/neon_bulwark_replay            # (see tools/replay.c)
 ```
 
 Eleven headless test programs (they share `tests/test_common.c`): `world` (sessions,

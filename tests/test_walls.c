@@ -11,8 +11,8 @@
 #include "core/config.h"
 #include "game/world.h"
 #include "core/paths.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* Bombs and blasts: a blast catches a ship inside its ring (and not one far
  * away), bombs blow up on the ground, a shot bomb bursts harmlessly, a
@@ -153,8 +153,8 @@ static void test_hazards(void)
 
     /* Harder levels: bigger blasts, at least as many bombs per dive. */
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
-        CHECK(difficulty_profile((Difficulty)d)->blast_radius > difficulty_profile((Difficulty)(d - 1))->blast_radius);
-        CHECK(difficulty_profile((Difficulty)d)->diver_bombs >= difficulty_profile((Difficulty)(d - 1))->diver_bombs);
+        CHECK(bulwark_difficulty((Difficulty)d)->blast_radius > bulwark_difficulty((Difficulty)(d - 1))->blast_radius);
+        CHECK(bulwark_difficulty((Difficulty)d)->diver_bombs >= bulwark_difficulty((Difficulty)(d - 1))->diver_bombs);
     }
 }
 
@@ -171,7 +171,7 @@ static void test_barriers(void)
     skip_intro(&w, &in);
     const int fresh = 4 * (8 + 12 + 14 + 14 + 8 + 6);   /* the ARCH rows in barrier.c, x 4 walls (Grid tier) */
     CHECK(barriers_alive_count(&w.barriers) == fresh);
-    CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp);
+    CHECK(w.barriers.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp);
 
     /* Stand under the first wall (x 384) and keep shooting: each shot hits
      * it, and after max_hp hits a segment breaks. The invaders hold their
@@ -412,7 +412,7 @@ static void test_barriers(void)
 
     /* Easier levels have tougher walls. */
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
-        CHECK(difficulty_profile((Difficulty)d)->barrier_hp <= difficulty_profile((Difficulty)(d - 1))->barrier_hp);
+        CHECK(bulwark_difficulty((Difficulty)d)->barrier_hp <= bulwark_difficulty((Difficulty)(d - 1))->barrier_hp);
     }
 }
 

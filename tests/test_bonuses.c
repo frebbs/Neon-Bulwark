@@ -13,8 +13,8 @@
 #include "game/world.h"
 #include "game/world_internal.h"   /* white-box: the combo test calls powerups_register_kill directly */
 #include "audio/sound_events.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* ---------------------------------------------------------------------------
  * Stage 3: bonuses
@@ -347,7 +347,7 @@ static void test_upgrade_effects(void)
     /* TOUGHER WALLS 2: the next wave's walls take 2 more hits. */
     game_with_upgrade(&w, &in, UPG_WALLS, 2);
     world_cheat_skip_wave(&w);
-    CHECK(w.barriers.max_hp == difficulty_profile(DIFFICULTY_NORMAL)->barrier_hp + 2);
+    CHECK(w.barriers.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp + 2);
 
     /* BIGGER STORAGE: 4 slots. */
     game_with_upgrade(&w, &in, UPG_STORAGE, 1);

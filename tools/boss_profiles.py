@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/boss_profiles.py: measure each boss hull sprite's silhouette and write
-it as a C table (src/game/boss_shapes.c), so shots hit the boss exactly
+it as a C table (game/boss_shapes.c), so shots hit the boss exactly
 where its outline is drawn (on round bosses shots vanished well below
 the outline, because the hull was hit-tested as one rectangle).
 
@@ -73,9 +73,9 @@ def main():
         out.append("        .bottom = { %s }," % floats(bottoms))
         out.append("    },")
     out.append("};")
-    with open("src/game/boss_shapes.c", "w") as f:
+    with open("game/boss_shapes.c", "w") as f:
         f.write("\n".join(out) + "\n")
-    print("wrote src/game/boss_shapes.c (%d bosses, %d columns)" % (len(SPRITES), COLUMNS))
+    print("wrote game/boss_shapes.c (%d bosses, %d columns)" % (len(SPRITES), COLUMNS))
 
 
 if __name__ == "__main__":
