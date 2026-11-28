@@ -14,8 +14,8 @@
 #include "game/world.h"
 #include "game/wave.h"
 #include "game/wavegen.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the tuned numbers */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the tuned numbers */
 
 
 

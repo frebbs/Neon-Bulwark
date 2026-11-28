@@ -38,7 +38,7 @@ RMS_TARGET = 0.126   # -18 dBFS
 PEAK_LIMIT = 0.89    # -1 dBFS
 NEGATIVE = "music, melody, speech, voice, singing, low quality, muffled, hum, background noise"
 
-# name (matches sfx_name() in src/audio/sfx.c), seconds to generate, max length kept, prompt
+# name (matches sfx_name() in the engine and the names in game/sfx.def), seconds to generate, max length kept, prompt
 SOUNDS = [
     ("player_shot", 2.0, 0.35,
      "retro sci-fi laser blaster shot, short sharp zap, single shot, clean, punchy, arcade space shooter"),

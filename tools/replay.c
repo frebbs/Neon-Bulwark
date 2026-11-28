@@ -16,8 +16,18 @@
  *     diff before.txt after.txt             (must print nothing)
  * Any difference means the change altered the rules somewhere. It is not
  * a test (a real rule change is allowed to change the numbers), just a
- * very sharp tool. Run it from the build folder's parent (it reads
- * data/waves/classic.txt next to the executable, like the game).
+ * very sharp tool. It reads data/waves/classic.txt next to the executable,
+ * like the game. On the engine the target is neon_bulwark_replay:
+ *     cmake --build build --target neon_bulwark_replay
+ *     ./build/kit/bulwark/neon_bulwark_replay
+ *
+ * THE NUMBERS ARE THE SAME AS BEFORE THE GAME MOVED TO THE ENGINE. One thing
+ * had to be kept by hand for that: the hash mixes each event's TYPE as a
+ * number, and the engine numbers its own ten events first and the game's
+ * after them, so the numbers changed though no rule did. SHIPPED_EVENT_NUMBER
+ * below gives every event the number it had in the game's own list, and
+ * that is what is hashed. (Checked the other way too: with both programs
+ * hashing each event's NAME instead, old and new agree as well.)
  * ============================================================================= */
 
 #include <stdio.h>
@@ -44,10 +54,39 @@ static void mix_float(float v) { mix(&v, sizeof v); }
 
 static WaveSet g_classic;
 
+/* Each event's number in the game's own list of 64, as shipped (before the
+ * engine's ten were split off): see the note at the top. '[EVT_X] = n'
+ * puts n in X's slot, whatever X's number is today. */
+static const int SHIPPED_EVENT_NUMBER[EVT_COUNT] = {
+    [EVT_GAME_STARTED] = 0, [EVT_WAVE_STARTED] = 1, [EVT_WAVE_CLEARED] = 2,
+    [EVT_SHOT_FIRED] = 3, [EVT_SHOT_MISSED] = 4, [EVT_ENEMY_FIRED] = 5,
+    [EVT_ENEMY_KILLED] = 6, [EVT_ENEMY_DAMAGED] = 7, [EVT_ENEMY_DIVE] = 8,
+    [EVT_ENEMY_SPAWNED] = 9, [EVT_ENEMY_ESCAPED] = 10, [EVT_ENEMY_CRASHED] = 11,
+    [EVT_SHOT_CLASH] = 12, [EVT_BOMB_SHOT] = 13, [EVT_BULLET_FIZZLE] = 14,
+    [EVT_PLAYER_HIT] = 15, [EVT_BOMB_DROPPED] = 16, [EVT_BLAST] = 17,
+    [EVT_BARRIER_HIT] = 18, [EVT_BARRIER_BROKEN] = 19, [EVT_BOSS_APPEARED] = 20,
+    [EVT_BOSS_ARMOR_HIT] = 21, [EVT_BOSS_DAMAGED] = 22, [EVT_BOSS_TURRET_DESTROYED] = 23,
+    [EVT_BOSS_PHASE] = 24, [EVT_BOSS_LASER_WARNING] = 25, [EVT_BOSS_LASER_FIRED] = 26,
+    [EVT_BOSS_EXPLOSION] = 27, [EVT_BOSS_DEFEATED] = 28, [EVT_MISSILE_LAUNCHED] = 29,
+    [EVT_MINE_DROPPED] = 30, [EVT_PICKUP_DROPPED] = 31, [EVT_POWERUP_COLLECTED] = 32,
+    [EVT_POWERUP_EXPIRED] = 33, [EVT_SPECIAL_STORED] = 34, [EVT_STORAGE_FULL] = 35,
+    [EVT_SLOT_SELECTED] = 36, [EVT_SPECIAL_USED] = 37, [EVT_SPECIAL_DENIED] = 38,
+    [EVT_SHIELD_BROKEN] = 39, [EVT_COMBO_CHANGED] = 40, [EVT_EXTRA_LIFE] = 41,
+    [EVT_MEDAL_COLLECTED] = 42, [EVT_MEDAL_LOST] = 43, [EVT_CARRIER_APPEARED] = 44,
+    [EVT_CARRIER_DAMAGED] = 45, [EVT_CARRIER_DESTROYED] = 46, [EVT_CARRIER_ESCAPED] = 47,
+    [EVT_UPGRADE_OFFERED] = 48, [EVT_UPGRADE_SELECTED] = 49, [EVT_UPGRADE_CHOSEN] = 50,
+    [EVT_SCORE_CHANGED] = 51, [EVT_GAME_OVER] = 52, [EVT_ENEMY_TELEPORTED] = 53,
+    [EVT_BONUS_STARTED] = 54, [EVT_BONUS_GROUP] = 55, [EVT_BONUS_ENDED] = 56,
+    [EVT_WAVE_EVENT_WARNING] = 57, [EVT_WAVE_EVENT_STARTED] = 58, [EVT_METEOR_DESTROYED] = 59,
+    [EVT_SHIP_OVERHEATED] = 60, [EVT_WAVE_EVENT_ENDED] = 61, [EVT_BONUS_HIT] = 62,
+    [EVT_WALLS_UPGRADED] = 63,
+};
+_Static_assert(EVT_COUNT == 64, "a new event: add it to SHIPPED_EVENT_NUMBER with the next number");
+
 static void mix_world(const World *w)
 {
     for (int i = 0; i < w->events.count; i++) {
-        mix_int((int)w->events.items[i].type);
+        mix_int(SHIPPED_EVENT_NUMBER[w->events.items[i].type]);
         mix_int(w->events.items[i].value);
         mix_float(w->events.items[i].x);
     }

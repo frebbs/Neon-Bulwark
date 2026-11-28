@@ -1,0 +1,124 @@
+/* =============================================================================
+ * game/sfx.def: Neon Bulwark's own sounds, designed as data
+ *
+ * GAME_SFX(ID, "name", { design }): SFX_ID in the code, "name" for tools, and
+ * the design: one or two LAYERS of a wave whose pitch slides, with an
+ * envelope and a filter (the engine's audio/sfx_internal.h says what each
+ * number of a layer is). The sounds every game has (menus, explosions,
+ * pickups, the alarm, the smart bomb...) are the engine's (audio/sfx.h).
+ * The designs are the ones the game shipped with, unchanged.
+ *
+ * An X-macro list: no #pragma once on purpose.
+ * ============================================================================= */
+GAME_SFX(PLAYER_SHOT, "player_shot", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 1400, .freq_end = 350, .duration = 0.11f,
+          .attack = 0.002f, .decay_power = 1.5f, .volume = 0.30f, .duty = 0.35f,
+          .filter_start = 0.6f, .filter_end = 0.3f } } })
+GAME_SFX(ENEMY_SHOT, "enemy_shot", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 420, .freq_end = 160, .duration = 0.16f,
+          .attack = 0.004f, .decay_power = 1.2f, .volume = 0.18f,
+          .filter_start = 0.35f, .filter_end = 0.2f } } })
+GAME_SFX(BULLET_CLASH, "bullet_clash", { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 2200, .freq_end = 3000, .duration = 0.07f,
+          .attack = 0.001f, .decay_power = 1.0f, .volume = 0.25f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 6000, .freq_end = 3000, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.12f,
+          .filter_start = 0.7f, .filter_end = 0.5f } } })
+GAME_SFX(GROUND_FIZZLE, "ground_fizzle", { .layer_count = 1, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 800, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 1.5f, .volume = 0.10f,
+          .filter_start = 0.5f, .filter_end = 0.3f } } })
+/* Shield hit: a short metallic "ting" (high triangle, slight upward
+ * bend) with a click of noise on top. */
+GAME_SFX(SHIELD_HIT, "shield_hit", { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 1500, .freq_end = 1800, .duration = 0.14f,
+          .attack = 0.001f, .decay_power = 2.2f, .volume = 0.28f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 5000, .duration = 0.03f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.8f, .filter_end = 0.6f } } })
+/* Dive: a falling whistle, like something swooping down. */
+GAME_SFX(DIVE, "dive", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 1400, .freq_end = 380, .duration = 0.55f,
+          .attack = 0.02f, .decay_power = 0.9f, .volume = 0.16f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } })
+/* Bomb drop: a short, soft downward "bloop". */
+GAME_SFX(BOMB_DROP, "bomb_drop", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 700, .freq_end = 320, .duration = 0.12f,
+          .attack = 0.002f, .decay_power = 1.2f, .volume = 0.12f, .duty = 0.25f,
+          .filter_start = 0.4f, .filter_end = 0.3f } } })
+/* Barrier hit: a tiny electric "tsk", quiet because it happens a lot. */
+GAME_SFX(BARRIER_HIT, "barrier_hit", { .layer_count = 2, .layers = {
+        { .wave = WAVE_SQUARE, .freq_start = 1800, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 1.5f, .volume = 0.08f, .duty = 0.5f,
+          .filter_start = 0.5f, .filter_end = 0.4f },
+        { .wave = WAVE_NOISE, .freq_start = 7000, .freq_end = 4000, .duration = 0.04f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
+          .filter_start = 0.6f, .filter_end = 0.5f } } })
+/* Barrier break: a crackle of noise falling away, with a dropping tone,
+ * like a glass tube shattering. */
+GAME_SFX(BARRIER_BREAK, "barrier_break", { .layer_count = 2, .layers = {
+        { .wave = WAVE_NOISE, .freq_start = 4000, .freq_end = 600, .duration = 0.22f,
+          .attack = 0.001f, .decay_power = 1.3f, .volume = 0.18f,
+          .filter_start = 0.7f, .filter_end = 0.2f },
+        { .wave = WAVE_TRIANGLE, .freq_start = 600, .freq_end = 200, .duration = 0.2f,
+          .attack = 0.001f, .decay_power = 1.2f, .volume = 0.14f,
+          .filter_start = 1.0f, .filter_end = 1.0f } } })
+/* Boss hit: a low metallic thud. */
+GAME_SFX(BOSS_HIT, "boss_hit", { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 260, .freq_end = 140, .duration = 0.12f,
+          .attack = 0.001f, .decay_power = 1.6f, .volume = 0.32f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 3000, .freq_end = 1200, .duration = 0.05f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.10f,
+          .filter_start = 0.5f, .filter_end = 0.3f } } })
+/* Laser charge: a rising whine over the warning time. */
+GAME_SFX(LASER_CHARGE, "laser_charge", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 200, .freq_end = 1400, .duration = 0.9f,
+          .attack = 0.6f, .decay_power = 0.3f, .volume = 0.12f,
+          .filter_start = 0.2f, .filter_end = 0.6f } } })
+/* Laser fire: a buzzing low saw with noise, held for the beam. */
+GAME_SFX(LASER_FIRE, "laser_fire", { .layer_count = 2, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 110, .freq_end = 90, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.6f, .volume = 0.28f,
+          .filter_start = 0.6f, .filter_end = 0.3f },
+        { .wave = WAVE_NOISE, .freq_start = 5000, .freq_end = 2000, .duration = 0.6f,
+          .attack = 0.005f, .decay_power = 0.8f, .volume = 0.14f,
+          .filter_start = 0.5f, .filter_end = 0.25f } } })
+/* Laser: a fast downward sweep from very high, sine plus a little noise. */
+GAME_SFX(PLAYER_LASER, "player_laser", { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 3200, .freq_end = 500, .duration = 0.14f,
+          .attack = 0.001f, .decay_power = 1.3f, .volume = 0.30f,
+          .filter_start = 1.0f, .filter_end = 1.0f },
+        { .wave = WAVE_NOISE, .freq_start = 8000, .freq_end = 3000, .duration = 0.06f,
+          .attack = 0.001f, .decay_power = 2.0f, .volume = 0.08f,
+          .filter_start = 0.6f, .filter_end = 0.4f } } })
+GAME_SFX(SLOWMO, "slowmo", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 900, .freq_end = 90, .duration = 0.9f,
+          .attack = 0.01f, .decay_power = 0.8f, .volume = 0.22f,
+          .filter_start = 0.5f, .filter_end = 0.15f } } })
+/* Carrier: a triangle climbing in six small steps (a semitone each, x1.06)
+ * like a rising siren, over a low filtered saw for the engine hum. */
+GAME_SFX(CARRIER, "carrier", { .layer_count = 2, .layers = {
+        { .wave = WAVE_TRIANGLE, .freq_start = 440, .freq_end = 440, .duration = 1.0f,
+          .attack = 0.05f, .decay_power = 0.6f, .volume = 0.2f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 6, .step_ratio = 1.06f },
+        { .wave = WAVE_SAW, .freq_start = 80, .freq_end = 90, .duration = 1.0f,
+          .attack = 0.08f, .decay_power = 0.7f, .volume = 0.14f,
+          .filter_start = 0.25f, .filter_end = 0.2f } } })
+/* Teleport (M11): a sine leaping up in quick steps (x1.5 each, a fifth)
+ * over a short hiss: "blink". */
+GAME_SFX(TELEPORT, "teleport", { .layer_count = 2, .layers = {
+        { .wave = WAVE_SINE, .freq_start = 520, .freq_end = 520, .duration = 0.22f,
+          .attack = 0.002f, .decay_power = 1.0f, .volume = 0.16f,
+          .filter_start = 1.0f, .filter_end = 1.0f, .steps = 4, .step_ratio = 1.5f },
+        { .wave = WAVE_NOISE, .freq_start = 7000, .freq_end = 3000, .duration = 0.08f,
+          .attack = 0.001f, .decay_power = 1.5f, .volume = 0.04f,
+          .filter_start = 0.7f, .filter_end = 0.4f } } })
+/* Kamikaze (M11): a saw climbing as it winds up and goes, the filter
+ * opening with it: a scream that tells you to look up. */
+GAME_SFX(KAMIKAZE, "kamikaze", { .layer_count = 1, .layers = {
+        { .wave = WAVE_SAW, .freq_start = 220, .freq_end = 900, .duration = 0.8f,
+          .attack = 0.05f, .decay_power = 0.6f, .volume = 0.12f,
+          .filter_start = 0.2f, .filter_end = 0.7f } } })

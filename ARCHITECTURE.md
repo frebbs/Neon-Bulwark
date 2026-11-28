@@ -1,5 +1,37 @@
 # Architecture (as built)
 
+> **Built on Neon Kit.** Since 2026-11-28 this repository holds the GAME only: its code (`game/`), data, art, tests and tools.
+> The engine (window, renderer, sound, menus, save files, the test runner) is Neon Kit, a separate repository, expected beside
+> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.12. `CMakeLists.txt` here builds the engine
+> with this game in it; programs land in `build/kit/bulwark/`. The rules did not change in the move: the replay fingerprint
+> (`neon_bulwark_replay`, 7 games) is the same. Where a document below describes an engine module (`src/core`, `src/render`,
+> `src/audio`, `src/states`...), that code now lives in Neon Kit; `src/game/x` is `game/x` here.
+
+## How the game sits on the engine (2026-11-28)
+| File | What it gives the engine |
+|---|---|
+| `CMakeLists.txt`, `game.cmake` | finds the engine and hands it this folder; the game's id (`bulwark`), sources, tests (and `tests/common.c`, linked into each), the `replay` tool, the `space` asset folder |
+| `game/game_info.h` | the name, the save folder (`neonbulwark/neon-bulwark`, as shipped), the word SHIP, and the hooks named below |
+| `game/events.def`, `stats.def`, `sounds.def`, `sfx.def`, `music.def`, `art.def`, `actions.def`, `modes.def` | the game's 54 events (the engine has ten more), 8 stats, the event sounds, its 17 sound designs, 3 music tracks (the menu's is `assets/music/menu.ogg`), 35 sprites and 18 streamed images, its six actions with the keys and save names it shipped with, the modes' words |
+| `game/tuning_list.h` + four `tuning_list_<part>.h`, `data/tuning.cfg` | the game's 899 numbers, and the five engine defaults it changes (the engine's own 250 are in Neon Kit) |
+| `game/hooks.c` | the Daily seed (`wavegen_daily_seed`), sounds that depend on an event's value, which music plays, which streamed images are wanted, achievement icons |
+| `game/ship.c`, `player.c` | the three ships under the engine's names (`SHIP_BALANCED / FAST / HEAVY`), `ship_draw`, the launch screen's numbers, and the achievement that opens each ship (`GAME_SHIP_ACHIEVEMENT`) |
+| `game/difficulty.c` | `BulwarkDifficulty`: the engine's five numbers per level plus this game's ten |
+| `game/backdrop.c`, `howto_pages.c`, `demo_bot.c` (`demo_bot_input`) | the menus' backdrop, the HOW TO PLAY pages, the attract mode's player |
+| `game/dev.c` | the README's scenes for a Debug snapshot run (`NEON_CAPTURE=<scene>` with `NEON_SCENE=bot`), and the benchmark's scenes (`NEON_BENCH=1`) |
+| `game/wave.c` (`wave_classic_default`) | the Classic wave file, read on first use: the engine starts games without naming one |
+
+**What changed for a player:** nothing in the rules, the sounds, the keys or the files. The screens round the game are the
+engine's: HOW TO PLAY has the engine's layout (and prints the default keys, not the player's own), the launch screen shows the
+ship beside a centred menu, the controls screen gained a mouse column, cheats in a Debug build are the engine's keys (F1
+lists them; F9 is still infinite lives), and the Daily run's day now turns over at midnight UTC. Not carried over: the
+one-time copy of saves from the folder the game used before it was renamed, and the import of the single best scores from
+before the score tables.
+
+**The replay fingerprint and event numbers.** The engine numbers its own ten events first and the game's after them, so an
+event's NUMBER changed though no rule did. `tools/replay.c` hashes each event's shipped number from a table
+(`SHIPPED_EVENT_NUMBER`), which is why its seven lines are the ones the game printed before the move.
+
 This document describes the code **as it currently exists**. For plans and future features see [DESIGN.md](DESIGN.md).
 Last updated: after M9 (power-ups and upgrades) and review pass 4 fixes. M0-M9 merged.
 

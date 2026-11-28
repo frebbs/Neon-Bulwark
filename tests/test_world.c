@@ -16,7 +16,7 @@
 #include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
 #include "core/app.h"   /* app_music_for_world (M12) */
-#include "test_common.h"
+#include "common.h"
 
 static void test_full_session(void)
 {
@@ -500,8 +500,8 @@ static void test_juice(void)
 static void test_difficulty(void)
 {
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
-        const DifficultyProfile *easier = difficulty_profile((Difficulty)(d - 1));
-        const DifficultyProfile *harder = difficulty_profile((Difficulty)d);
+        const BulwarkDifficulty *easier = bulwark_difficulty((Difficulty)(d - 1));
+        const BulwarkDifficulty *harder = bulwark_difficulty((Difficulty)d);
         CHECK(harder->enemy_speed        > easier->enemy_speed);
         CHECK(harder->enemy_fire_rate    > easier->enemy_fire_rate);
         CHECK(harder->enemy_bullet_speed > easier->enemy_bullet_speed);
@@ -509,10 +509,10 @@ static void test_difficulty(void)
         CHECK(harder->score_multiplier   > easier->score_multiplier);
     }
     /* Out-of-range values fall back to Normal instead of reading past the table. */
-    CHECK(difficulty_profile((Difficulty)99) == difficulty_profile(DIFFICULTY_NORMAL));
+    CHECK(bulwark_difficulty((Difficulty)99) == bulwark_difficulty(DIFFICULTY_NORMAL));
 
     for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-        const DifficultyProfile *p = difficulty_profile((Difficulty)d);
+        const BulwarkDifficulty *p = bulwark_difficulty((Difficulty)d);
         World w;
         Input in;
         memset(&in, 0, sizeof in);
@@ -636,7 +636,7 @@ static void test_progression(void)
         float last_march = 0.0f, last_fire = 0.0f, last_speed = 0.0f;
         int   last_shots = 0;
         for (int d = 0; d < DIFFICULTY_COUNT; d++) {
-            const DifficultyProfile *pr = difficulty_profile((Difficulty)d);
+            const BulwarkDifficulty *pr = bulwark_difficulty((Difficulty)d);
             float p     = wave_pressure(wave, (Difficulty)d);
             float march = (70.0f + 100.0f * p) * pr->enemy_speed;
             float fire  = (1.0f + p) * pr->enemy_fire_rate;

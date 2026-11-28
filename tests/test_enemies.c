@@ -13,8 +13,8 @@
 #include "game/pickup.h"
 #include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
-#include "test_common.h"
-#include "game/tuning.h"   /* tune.*: the gameplay numbers (M15) */
+#include "common.h"
+#include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 /* M11 living formations: row markers in the wave file, sliding rows that
  * go their own way and bounce, weaving rows, and a wave of only sliding
