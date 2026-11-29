@@ -17,9 +17,10 @@
  * (WallLayout below: how many walls, which sizes, plus a small rule twist),
  * and walls can SLIDE: the whole row drifts side to side together.
  *
- * Everything is a fixed array inside the struct: no allocation. This module
- * owns the shapes, the tiers and the damage rules; the World decides WHAT
- * hits them. An all-zero Barriers (memset 0) means "no walls at all".
+ * Everything is a fixed array inside the struct: no allocation. The cells are
+ * the engine's CellWall; this module owns the shapes, the tiers and layouts,
+ * the sliding and the look; the World decides WHAT hits them. An all-zero
+ * Barriers (memset 0) means "no walls at all".
  * ============================================================================= */
 #pragma once
 
@@ -28,16 +29,12 @@
 #include <stdbool.h>
 #include <SDL3/SDL.h>      /* Uint64 */
 #include "core/math.h"
+#include "physics/cellwall.h"
 #include "render/renderer.h"
 
 enum {
-    BARRIER_MAX_WALLS = 6,    /* stage 2: the OUTPOSTS layout has six */
-    BARRIER_MAX_COLS  = 26,   /* stage 2: the LARGE shapes are 22-26 wide */
-    BARRIER_ROWS      = 6,
-    /* Cells per wall in the array. A narrower wall leaves its extra
-     * columns empty (hp 0). */
-    BARRIER_CELLS     = BARRIER_MAX_COLS * BARRIER_ROWS,
-    BARRIER_BROKEN_MAX = 192,   /* cells destroyed in one tick that get debris (more are just gone) */
+    BARRIER_MAX_WALLS = 6,    /* stage 2: the OUTPOSTS layout has six (CELLWALL_MAX_WALLS is 8) */
+    BARRIER_ROWS      = 6,    /* every wall's height in cells (the shapes are up to 26 wide; CELLWALL_MAX_COLS is 32) */
 };
 
 #define BARRIER_SEG_W  (13.0f * WORLD_SCALE)   /* one cell's size, in game units */
@@ -110,44 +107,28 @@ typedef struct WallLayoutInfo {
 const WallLayoutInfo *wall_layout_info(WallLayout layout);   /* out of range: STANDARD */
 WallLayout wall_layout_from_key(const char *key);            /* WALL_LAYOUT_COUNT if unknown */
 
-typedef struct BarrierSegment {
-    Vec2  pos;        /* centre (fixed: barriers don't move) */
-    int   hp;         /* 0 = gone */
-    float flash;      /* > 0: just hit, drawn bright for a moment */
-} BarrierSegment;
-
+/* The walls themselves are the engine's CellWall (physics/cellwall.h): the
+ * cells, their hit points and flashes, the grid, what grows back and the
+ * list of cells broken since the World last looked (cw.broken, which it
+ * turns into debris and then sets cw.broken_count back to 0). A shot is
+ * cellwall_hit_box(&b->cw, ...), something passing through
+ * cellwall_erase_box, the walls' top over x cellwall_top_at, the solar
+ * flare's shade cellwall_covers_x, the cells left cellwall_alive_count;
+ * cell (row, col) of wall w is cw.cells[w][row * CELLWALL_MAX_COLS + col].
+ * What is this game's is around it: the tier and layout, the blast scale,
+ * the sliding and the shimmer clock. */
 typedef struct Barriers {
-    /* A 2D array: segments[wall][row * BARRIER_MAX_COLS + col]. In memory
-     * it's one block of BARRIER_MAX_WALLS * BARRIER_CELLS structs. Because
-     * the grid is regular, a position can be turned straight into a column
-     * and row (cell_range in barrier.c) instead of testing every cell. */
-    BarrierSegment segments[BARRIER_MAX_WALLS][BARRIER_CELLS];
-    int   wall_count; /* walls in use (0 = no walls)                       */
-    int   cols[BARRIER_MAX_WALLS];   /* each wall's width in cells          */
-    float origin_x[BARRIER_MAX_WALLS];   /* centre x of each wall's column 0 */
-    float origin_y;   /* centre y of row 0 (all walls share their rows)    */
-    int   max_hp;     /* hit points of a fresh cell (difficulty + upgrades + tier + layout) */
-    WallTier tier;    /* never WALL_AUTO once built                        */
+    CellWall cw;
+    WallTier tier;       /* never WALL_AUTO once built                        */
     WallLayout layout;   /* stage 2 */
     float blast_scale;   /* the tier's x the layout's (barriers_erase_circle) */
-    /* Stage 2: which cells belong to the shape at all, so a regrowing wall
-     * (CITADEL) only grows back what was there. true = part of the wall. */
-    bool  solid[BARRIER_MAX_WALLS][BARRIER_CELLS];
-    float regen_time;                      /* 0 = cells never grow back      */
-    float regen_clock[BARRIER_MAX_WALLS];  /* seconds towards the next regrown cell */
-    unsigned regen_count;                  /* cells regrown so far (spreads the picks) */
     /* Stage 2: sliding walls. 'shift' is how far the row is from where it
      * was built (+ = right), 'shift_prev' where it was a tick earlier (for
      * smooth drawing between ticks), 'shift_amp' the furthest it goes. */
     bool  moving;
     float move_time;
     float shift, shift_prev, shift_amp;
-    float top, bottom;   /* y extent of all walls: boxes outside it can't touch any cell */
-    float time;       /* seconds since the walls were built (shimmer)     */
-    /* Cells destroyed since the World last looked (it turns them into
-     * debris and then sets broken_count back to 0). */
-    Vec2  broken[BARRIER_BROKEN_MAX];
-    int   broken_count;
+    float time;          /* seconds since the walls were built (shimmer)     */
 } Barriers;
 
 /* Builds all walls fresh, centred on 'y'. 'hp' is the base hit points of a
@@ -166,30 +147,12 @@ void barriers_set_move_time(Barriers *b, float t);
 /* The tier's rules for these walls (the Grid's for an all-zero Barriers). */
 const WallTierInfo *barriers_info(const Barriers *b);
 
-/* If a box (centre + full size) touches a living cell, damages one of them
- * by 'damage' and returns it (a pointer INTO the array, valid until the next
- * reset); otherwise returns NULL. 'from_below': the thing is moving UP (a
- * player shot), so the lowest cell it touches is the one it reached first;
- * otherwise the highest. damage 0 = only a test. */
-BarrierSegment *barriers_hit_box(Barriers *b, Vec2 center, Vec2 size, int damage, bool from_below);
-
-/* Removes every living cell the box touches (an invader passing through).
- * Returns how many were removed. */
-int barriers_erase_box(Barriers *b, Vec2 center, Vec2 size);
-
 /* Removes every living cell whose centre is within 'radius' x the tier's
  * blast_scale (a bomb, mine, missile or meteor). Returns how many. */
 int barriers_erase_circle(Barriers *b, Vec2 center, float radius);
 
-int  barriers_alive_count(const Barriers *b);   /* living cells in all walls */
-/* M11: true if a living cell stands right above x (the solar flare's
- * shade: the ship at x is covered). */
-bool barriers_cover_x(const Barriers *b, float x);
-/* The top edge of the highest living cell within 'half' of x, or 'none'
- * if there is no wall there (the Aegis tier stops the Warden's laser here). */
-float barriers_top_at(const Barriers *b, float x, float half, float none);
-/* Fades the hit flashes, runs the shimmer clock, slides moving walls and
- * grows cells back on a regrowing layout. */
+/* Runs the shimmer clock, fades the hit flashes and grows cells back on a
+ * regrowing layout (cellwall_update), and slides moving walls. */
 void barriers_update(Barriers *b, float dt);
 /* 'alpha' (0..1): how far between the last tick and the next this frame
  * is, so sliding walls glide instead of stepping at 60 Hz. */

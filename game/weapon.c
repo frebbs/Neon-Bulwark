@@ -90,7 +90,7 @@ static int fire_volley(WeaponType type, int level, BulletPool *bullets, Vec2 muz
     /* Room left under this weapon's on-screen limit. A fan that doesn't
      * fully fit isn't fired at all: half a fan would look like a bug. */
     /* Drone shots (M9) are the drones' own business: they don't use up the gun's limit. */
-    int room = limit - (bullet_pool_count(bullets) - bullet_pool_count_kind(bullets, BULLET_DRONE));
+    int room = limit - (shots2d_count(bullets) - shots2d_count_kind(bullets, BULLET_DRONE));
     if (room < lv->shots) {
         return 0;
     }
@@ -105,10 +105,10 @@ static int fire_volley(WeaponType type, int level, BulletPool *bullets, Vec2 muz
         Bullet *b = bullet_spawn(bullets, muzzle, vel);
         if (b == NULL) break;   /* the pool itself is full */
         b->kind        = def->kind;
-        b->pierce      = lv->pierce;
+        b->user      = lv->pierce;   /* the enemies it may still pass through */
         /* Only the middle shot can count as a miss: the outer shots of a fan
          * are a bonus, and missing with them shouldn't spoil a "perfect" wave. */
-        b->counts_miss = may_miss && (offset == 0.0f);
+        b->flags = (may_miss && offset == 0.0f) ? BULLET_COUNTS_MISS : 0u;
         spawned++;
     }
     return spawned;

@@ -63,7 +63,7 @@ void formation_update_entering(Formation *f, Enemy *e, float dt)
      * control point), so easing in tames that (it starts off screen
      * anyway), and easing out settles it into its slot instead of slamming
      * it in. */
-    float eased = e->enter_t * e->enter_t * (3.0f - 2.0f * e->enter_t);
+    float eased = smoothstepf(e->enter_t);
     Vec2  slot  = formation_slot_at(f, e, false);   /* read live: a weaving row moves */
     e->pos = bezier3(e->enter_from, e->enter_c1, e->enter_c2, slot, eased);
     if (dt > 0.0f) e->vel = vec2_scale(vec2_sub(e->pos, e->prev_pos), 1.0f / dt);   /* for its heading */

@@ -73,7 +73,7 @@ static void test_hazards(void)
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     hazards_drop_bomb(&w.hazards, vec2(w.player.pos.x, 700.0f), vec2(0.0f, 0.0f), 1.0f);
     bool clash = false, bomb_blast = false;
     for (int t = 0; t < GAME_TICK_RATE && !clash; t++) {
@@ -146,8 +146,8 @@ static void test_hazards(void)
         world_update(&w, &in, GAME_TICK_DT);
     }
     CHECK(w.phase == PHASE_GAME_OVER);
-    CHECK(bullet_pool_count(&w.enemy_bullets) == 0);
-    CHECK(bullet_pool_count(&w.player_bullets) == 0);
+    CHECK(shots2d_count(&w.enemy_bullets) == 0);
+    CHECK(shots2d_count(&w.player_bullets) == 0);
     CHECK(hazards_bomb_count(&w.hazards) == 0);
     CHECK(hazards_blast_count(&w.hazards) == 0);
 
@@ -170,15 +170,15 @@ static void test_barriers(void)
     start_game(&w, 11, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     const int fresh = 4 * (8 + 12 + 14 + 14 + 8 + 6);   /* the ARCH rows in barrier.c, x 4 walls (Grid tier) */
-    CHECK(barriers_alive_count(&w.barriers) == fresh);
-    CHECK(w.barriers.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == fresh);
+    CHECK(w.barriers.cw.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp);
 
     /* Stand under the first wall (x 384) and keep shooting: each shot hits
      * it, and after max_hp hits a segment breaks. The invaders hold their
      * fire and dives, so the player's shots are the only thing hitting it. */
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     w.player.pos.x = 384.0f;
     w.player.prev_pos = w.player.pos;
     int hits = 0, broken = 0;
@@ -192,13 +192,13 @@ static void test_barriers(void)
         if (w.phase != PHASE_PLAYING) break;   /* shot by an invader: stop here */
     }
     CHECK(broken == 1);
-    CHECK(hits == w.barriers.max_hp);
-    CHECK(barriers_alive_count(&w.barriers) == fresh - 1);
+    CHECK(hits == w.barriers.cw.max_hp);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == fresh - 1);
 
     /* An enemy shot from above hits the second wall (x 768). */
     start_game(&w, 12, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     bullet_spawn(&w.enemy_bullets, vec2(768.0f, 700.0f), vec2(0.0f, 600.0f));
     bool enemy_hit = false;
     for (int t = 0; t < GAME_TICK_RATE && !enemy_hit; t++) {
@@ -211,7 +211,7 @@ static void test_barriers(void)
     /* A bomb onto the third wall (x 1152) blows out several segments, and
      * no ground blast follows. */
     hazards_drop_bomb(&w.hazards, vec2(1152.0f, 740.0f), vec2(0.0f, 200.0f), 520.0f);
-    int before = barriers_alive_count(&w.barriers);
+    int before = cellwall_alive_count(&w.barriers.cw);
     bool chunk = false, blast = false;
     for (int t = 0; t < 2 * GAME_TICK_RATE; t++) {
         fake_input(&in, false, 0.0f);
@@ -224,14 +224,14 @@ static void test_barriers(void)
     }
     CHECK(chunk);
     CHECK(!blast);
-    CHECK(barriers_alive_count(&w.barriers) <= before - 2);
+    CHECK(cellwall_alive_count(&w.barriers.cw) <= before - 2);
     CHECK(hazards_bomb_count(&w.hazards) == 0);
 
     /* Splitlings falling onto the fourth wall (x 1536) crash: they take
      * segments out but are destroyed, for no points. */
     Enemy *parts[2];
     CHECK(formation_split(&w.formation, vec2(1536.0f, 770.0f), parts) == 2);
-    before = barriers_alive_count(&w.barriers);
+    before = cellwall_alive_count(&w.barriers.cw);
     int score = w.score, crashed = 0, escaped = 0, killed = 0;
     for (int t = 0; t < GAME_TICK_RATE / 2; t++) {
         fake_input(&in, false, 0.0f);
@@ -247,7 +247,7 @@ static void test_barriers(void)
     CHECK(escaped == 2);    /* gone from play... */
     CHECK(killed == 0);     /* ...but NOT a kill (achievements never see one) */
     CHECK(!parts[0]->alive && !parts[1]->alive);
-    CHECK(barriers_alive_count(&w.barriers) < before);
+    CHECK(cellwall_alive_count(&w.barriers.cw) < before);
     CHECK(w.score == score);
 
     /* A diving Diver that flies into a wall crashes too, but isn't destroyed:
@@ -259,7 +259,7 @@ static void test_barriers(void)
         diver->pos = diver->prev_pos = vec2(384.0f, 740.0f);
         diver->vel = vec2(0.0f, 300.0f);
         diver->target_x = 384.0f;
-        before = barriers_alive_count(&w.barriers);
+        before = cellwall_alive_count(&w.barriers.cw);
         score = w.score;
         int alive = w.formation.alive_count;
         bool diver_crashed = false, diver_killed = false;
@@ -280,14 +280,14 @@ static void test_barriers(void)
             world_update(&w, &in, GAME_TICK_DT);
         }
         CHECK(diver->alive && diver->state == ENEMY_IN_FORMATION);
-        CHECK(barriers_alive_count(&w.barriers) < before);
+        CHECK(cellwall_alive_count(&w.barriers.cw) < before);
         CHECK(w.score == score);
     }
     CHECK(diver != NULL);
 
     /* The next wave brings fresh walls. */
     world_cheat_skip_wave(&w);
-    CHECK(barriers_alive_count(&w.barriers) == fresh);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == fresh);
 
     /* PROTECTION: an enemy shot falling straight at the ship is stopped by
      * the wall in between. The ship is unhurt and the shot is gone. */
@@ -295,7 +295,7 @@ static void test_barriers(void)
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     w.player.pos.x = 768.0f;                  /* under the second wall */
     w.player.prev_pos = w.player.pos;
     w.player.invuln_timer = 0.0f;
@@ -311,7 +311,7 @@ static void test_barriers(void)
     CHECK(blocked);
     CHECK(!player_hit);
     CHECK(w.lives == lives);
-    CHECK(bullet_pool_count(&w.enemy_bullets) == 0);
+    CHECK(shots2d_count(&w.enemy_bullets) == 0);
 
     /* A player shot already ABOVE the walls still reaches the invaders: the
      * walls only stop what passes through them. Aim at an enemy over a wall. */
@@ -322,7 +322,7 @@ static void test_barriers(void)
     }
     CHECK(target != NULL);
     if (target != NULL) {
-        before = barriers_alive_count(&w.barriers);
+        before = cellwall_alive_count(&w.barriers.cw);
         shoot_at(&w, target);
         bool target_hit = false;
         for (int t = 0; t < 10 && !target_hit; t++) {
@@ -331,7 +331,7 @@ static void test_barriers(void)
             target_hit = saw_event(&w, EVT_ENEMY_KILLED, (int)target->type) || saw_event(&w, EVT_ENEMY_DAMAGED, (int)target->type);
         }
         CHECK(target_hit);
-        CHECK(barriers_alive_count(&w.barriers) == before);
+        CHECK(cellwall_alive_count(&w.barriers.cw) == before);
     }
 
     /* A diving Diver that rams the ship crashes: one life lost, but the
@@ -379,7 +379,7 @@ static void test_barriers(void)
         w.formation.origin.y += 5.0f;
     }
     w.formation.prev_origin = w.formation.origin;
-    before = barriers_alive_count(&w.barriers);
+    before = cellwall_alive_count(&w.barriers.cw);
     int alive_before = w.formation.alive_count;
     bool any_crash = false;
     for (int t = 0; t < 5; t++) {
@@ -389,7 +389,7 @@ static void test_barriers(void)
             if (w.events.items[i].type == EVT_ENEMY_CRASHED) any_crash = true;
         }
     }
-    CHECK(barriers_alive_count(&w.barriers) < before);
+    CHECK(cellwall_alive_count(&w.barriers.cw) < before);
     CHECK(w.formation.alive_count == alive_before);
     CHECK(!any_crash);
 
@@ -397,7 +397,7 @@ static void test_barriers(void)
     start_game(&w, 16, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
     barriers_erase_circle(&w.barriers, vec2(384.0f, WORLD_BARRIER_Y), 60.0f);
-    CHECK(barriers_alive_count(&w.barriers) < fresh);
+    CHECK(cellwall_alive_count(&w.barriers.cw) < fresh);
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         if (w.formation.enemies[i].alive) formation_kill(&w.formation, &w.formation.enemies[i]);
     }
@@ -408,7 +408,7 @@ static void test_barriers(void)
         cleared = saw_event(&w, EVT_WAVE_CLEARED, 0);
     }
     CHECK(cleared);
-    CHECK(barriers_alive_count(&w.barriers) == fresh);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == fresh);
 
     /* Easier levels have tougher walls. */
     for (int d = 1; d < DIFFICULTY_COUNT; d++) {
@@ -430,15 +430,15 @@ static void test_walls_on_restart(void)
     memset(&in, 0, sizeof in);
     start_game(&w, 31, DIFFICULTY_NORMAL);
     skip_intro(&w, &in);
-    const int fresh = barriers_alive_count(&w.barriers);
+    const int fresh = cellwall_alive_count(&w.barriers.cw);
     const int full  = w.formation.alive_count;
     barriers_erase_circle(&w.barriers, vec2(384.0f, WORLD_BARRIER_Y), 60.0f);
-    const int damaged = barriers_alive_count(&w.barriers);
+    const int damaged = cellwall_alive_count(&w.barriers.cw);
     CHECK(damaged < fresh);
 
     /* Shot dead: walls unchanged after the respawn. */
     w.player.invuln_timer = 0.0f;
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     bullet_spawn(&w.enemy_bullets, vec2(w.player.pos.x, w.player.pos.y - 40.0f), vec2(0.0f, 600.0f));
     for (int t = 0; t < 4 * GAME_TICK_RATE; t++) {
         w.enemy_fire_timer = w.dive_timer = 1000.0f;
@@ -446,7 +446,7 @@ static void test_walls_on_restart(void)
         world_update(&w, &in, GAME_TICK_DT);
     }
     CHECK(w.phase == PHASE_PLAYING);
-    CHECK(barriers_alive_count(&w.barriers) == damaged);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == damaged);
 
     /* Kill a few invaders, then let the rest land: a life is lost, and the
      * wave starts again, complete, with fresh walls. */
@@ -465,7 +465,7 @@ static void test_walls_on_restart(void)
     CHECK(landed && restarted);
     CHECK(w.lives == lives - 1);
     CHECK(w.formation.alive_count == full);
-    CHECK(barriers_alive_count(&w.barriers) == fresh);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == fresh);
     CHECK(formation_lowest_y(&w.formation) < 600.0f);   /* back at the top */
     for (int t = 0; t < 3 * GAME_TICK_RATE && w.phase != PHASE_PLAYING; t++) {
         fake_input(&in, false, 0.0f);
@@ -507,13 +507,13 @@ static void test_wall_tiers(void)
     for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
         const WallTierInfo *info = wall_tier_info((WallTier)t);
         barriers_reset(&b, WORLD_BARRIER_Y, 2, (WallTier)t);
-        CHECK(b.tier == (WallTier)t && b.wall_count == info->walls && b.wall_count <= BARRIER_MAX_WALLS);
-        CHECK(b.max_hp == 2 + info->hp_bonus);
-        CHECK(barriers_alive_count(&b) > 40 * b.wall_count);
-        for (int w = 0; w < b.wall_count; w++) {
-            float left = b.origin_x[w], right = b.origin_x[w] + (float)(b.cols[w] - 1) * BARRIER_STEP_X;
+        CHECK(b.tier == (WallTier)t && b.cw.wall_count == info->walls && b.cw.wall_count <= BARRIER_MAX_WALLS);
+        CHECK(b.cw.max_hp == 2 + info->hp_bonus);
+        CHECK(cellwall_alive_count(&b.cw) > 40 * b.cw.wall_count);
+        for (int w = 0; w < b.cw.wall_count; w++) {
+            float left = b.cw.origin_x[w], right = b.cw.origin_x[w] + (float)(b.cw.cols[w] - 1) * BARRIER_STEP_X;
             CHECK(left > 0.0f && right < (float)GAME_WIDTH);
-            if (w > 0) CHECK(left > b.origin_x[w - 1] + (float)(b.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);   /* gaps to hide in */
+            if (w > 0) CHECK(left > b.cw.origin_x[w - 1] + (float)(b.cw.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);   /* gaps to hide in */
         }
         if (t > WALL_GRID) {
             const WallTierInfo *prev = wall_tier_info((WallTier)(t - 1));
@@ -526,28 +526,28 @@ static void test_wall_tiers(void)
      * the highest (it reached that one first). Column 7 of the Grid's first
      * wall is solid from row 0 to row 3. */
     barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_GRID);
-    const BarrierSegment *top = &b.segments[0][0 * BARRIER_MAX_COLS + 7];
-    const BarrierSegment *low = &b.segments[0][3 * BARRIER_MAX_COLS + 7];
-    Vec2 tall = vec2(tune.bullet_hit_w, (b.bottom - b.top) * 2.0f);   /* covers the whole column */
-    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, true) == low);
-    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, false) == top);
-    CHECK(barriers_hit_box(&b, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 1, true) == low && low->hp == 1);
-    CHECK(barriers_hit_box(&b, vec2(10.0f, WORLD_BARRIER_Y), tall, 1, true) == NULL);   /* nothing at the screen edge */
+    const CellWallCell *top = &b.cw.cells[0][0 * CELLWALL_MAX_COLS + 7];
+    const CellWallCell *low = &b.cw.cells[0][3 * CELLWALL_MAX_COLS + 7];
+    Vec2 tall = vec2(tune.bullet_hit_w, (b.cw.bottom - b.cw.top) * 2.0f);   /* covers the whole column */
+    CHECK(cellwall_hit_box(&b.cw, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, true) == low);
+    CHECK(cellwall_hit_box(&b.cw, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 0, false) == top);
+    CHECK(cellwall_hit_box(&b.cw, vec2(top->pos.x, WORLD_BARRIER_Y), tall, 1, true) == low && low->hp == 1);
+    CHECK(cellwall_hit_box(&b.cw, vec2(10.0f, WORLD_BARRIER_Y), tall, 1, true) == NULL);   /* nothing at the screen edge */
 
     /* Blast holes: the same bomb takes fewer cells out of Aegis than Grid. */
     /* Both centred on row 2, column 6, inside rows 1-3 and columns 2-11,
      * which are solid in both shapes, so only the tier's blast_scale differs. */
     barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_GRID);
-    int grid_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 14.0f);
-    CHECK(b.broken_count == grid_hole);   /* every broken cell is listed for debris */
+    int grid_hole = barriers_erase_circle(&b, b.cw.cells[0][2 * CELLWALL_MAX_COLS + 6].pos, 14.0f);
+    CHECK(b.cw.broken_count == grid_hole);   /* every broken cell is listed for debris */
     barriers_reset(&b, WORLD_BARRIER_Y, 2, WALL_AEGIS);
-    int aegis_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 14.0f);
+    int aegis_hole = barriers_erase_circle(&b, b.cw.cells[0][2 * CELLWALL_MAX_COLS + 6].pos, 14.0f);
     CHECK(grid_hole > 0 && aegis_hole > 0 && aegis_hole < grid_hole);
 
     /* Laser floor: on an Aegis wall it's the wall's top, in a gap the ground. */
-    float mid = b.segments[1][2 * BARRIER_MAX_COLS + 10].pos.x;
-    CHECK(barriers_top_at(&b, mid, 10.0f, WORLD_GROUND_Y) <= b.top + 1.0f);
-    CHECK(barriers_top_at(&b, 5.0f, 10.0f, WORLD_GROUND_Y) == WORLD_GROUND_Y);
+    float mid = b.cw.cells[1][2 * CELLWALL_MAX_COLS + 10].pos.x;
+    CHECK(cellwall_top_at(&b.cw, mid, 10.0f, WORLD_GROUND_Y) <= b.cw.top + 1.0f);
+    CHECK(cellwall_top_at(&b.cw, 5.0f, 10.0f, WORLD_GROUND_Y) == WORLD_GROUND_Y);
 
     /* One-way walls in play: under a Phase wall, the player's shot passes up
      * through it (no hit, no damage), while an invader's shot is stopped. */
@@ -559,11 +559,11 @@ static void test_wall_tiers(void)
     barriers_reset(&w.barriers, WORLD_BARRIER_Y, 2, WALL_PHASE);
     w.enemy_fire_timer = 1000.0f;
     w.dive_timer = 1000.0f;
-    bullet_pool_clear(&w.enemy_bullets);
-    const BarrierSegment *phase_cell = &w.barriers.segments[1][3 * BARRIER_MAX_COLS + 5];
+    shots2d_clear(&w.enemy_bullets);
+    const CellWallCell *phase_cell = &w.barriers.cw.cells[1][3 * CELLWALL_MAX_COLS + 5];
     CHECK(phase_cell->hp > 0);
     w.player.pos.x = w.player.prev_pos.x = phase_cell->pos.x;
-    int cells = barriers_alive_count(&w.barriers);
+    int cells = cellwall_alive_count(&w.barriers.cw);
     bool own_hit = false, passed = false;
     for (int t = 0; t < GAME_TICK_RATE && !passed; t++) {
         fake_input(&in, t == 0, 0.0f);
@@ -571,13 +571,13 @@ static void test_wall_tiers(void)
         own_hit = own_hit || saw_event(&w, EVT_BARRIER_HIT, 0);
         for (int i = 0; i < BULLET_POOL_SIZE; i++) {
             const Bullet *s = &w.player_bullets.items[i];
-            if (s->alive && s->pos.y < w.barriers.top - 20.0f) passed = true;
+            if (s->alive && s->pos.y < w.barriers.cw.top - 20.0f) passed = true;
         }
     }
     CHECK(passed && !own_hit);
-    CHECK(barriers_alive_count(&w.barriers) == cells);
-    bullet_pool_clear(&w.player_bullets);   /* or our own shot, still climbing in the same lane, meets it */
-    bullet_spawn(&w.enemy_bullets, vec2(phase_cell->pos.x, w.barriers.top - 60.0f), vec2(0.0f, 600.0f));
+    CHECK(cellwall_alive_count(&w.barriers.cw) == cells);
+    shots2d_clear(&w.player_bullets);   /* or our own shot, still climbing in the same lane, meets it */
+    bullet_spawn(&w.enemy_bullets, vec2(phase_cell->pos.x, w.barriers.cw.top - 60.0f), vec2(0.0f, 600.0f));
     bool blocked = false;
     for (int t = 0; t < GAME_TICK_RATE && !blocked; t++) {
         fake_input(&in, false, 0.0f);
@@ -590,10 +590,10 @@ static void test_wall_tiers(void)
      * list empties. */
     int particles = particles_alive(&w.particles);
     int removed = barriers_erase_circle(&w.barriers, phase_cell->pos, 25.0f);
-    CHECK(removed > 0 && w.barriers.broken_count == removed);
+    CHECK(removed > 0 && w.barriers.cw.broken_count == removed);
     fake_input(&in, false, 0.0f);
     world_update(&w, &in, GAME_TICK_DT);
-    CHECK(w.barriers.broken_count == 0);
+    CHECK(w.barriers.cw.broken_count == 0);
     CHECK(particles_alive(&w.particles) > particles);
 
     /* The tier rises with the waves, and the wave that brings a better one
@@ -629,20 +629,20 @@ static void test_wall_layouts(void)
     static Barriers b;
     for (int t = WALL_GRID; t < WALL_TIER_COUNT; t++) {
         barriers_reset(&b, WORLD_BARRIER_Y, 2, (WallTier)t);
-        const int standard = barriers_alive_count(&b);
+        const int standard = cellwall_alive_count(&b.cw);
         for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
             const WallLayoutInfo *lay = wall_layout_info((WallLayout)l);
             barriers_build(&b, WORLD_BARRIER_Y, 2, (WallTier)t, (WallLayout)l, false);
             CHECK(b.layout == (WallLayout)l && b.tier == (WallTier)t);
-            CHECK(b.wall_count == (lay->walls > 0 ? lay->walls : wall_tier_info((WallTier)t)->walls));
-            CHECK(b.max_hp == 2 + wall_tier_info((WallTier)t)->hp_bonus + lay->hp_bonus);
-            int cells = barriers_alive_count(&b);
+            CHECK(b.cw.wall_count == (lay->walls > 0 ? lay->walls : wall_tier_info((WallTier)t)->walls));
+            CHECK(b.cw.max_hp == 2 + wall_tier_info((WallTier)t)->hp_bonus + lay->hp_bonus);
+            int cells = cellwall_alive_count(&b.cw);
             CHECK(cells * 4 >= standard * 3 && cells * 2 <= standard * 3);   /* 0.75x .. 1.5x */
-            for (int w = 0; w < b.wall_count; w++) {
-                float left = b.origin_x[w], right = b.origin_x[w] + (float)(b.cols[w] - 1) * BARRIER_STEP_X;
-                CHECK(b.cols[w] > 0 && b.cols[w] <= BARRIER_MAX_COLS);
+            for (int w = 0; w < b.cw.wall_count; w++) {
+                float left = b.cw.origin_x[w], right = b.cw.origin_x[w] + (float)(b.cw.cols[w] - 1) * BARRIER_STEP_X;
+                CHECK(b.cw.cols[w] > 0 && b.cw.cols[w] <= CELLWALL_MAX_COLS);
                 CHECK(left > 0.0f && right < (float)GAME_WIDTH);
-                if (w > 0) CHECK(left > b.origin_x[w - 1] + (float)(b.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);
+                if (w > 0) CHECK(left > b.cw.origin_x[w - 1] + (float)(b.cw.cols[w - 1] - 1) * BARRIER_STEP_X + 60.0f);
             }
         }
     }
@@ -650,29 +650,29 @@ static void test_wall_layouts(void)
     /* BULWARK: the same blast takes fewer cells out than the tier's
      * standard wall (row 2, column 6 is solid in both). */
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, false);
-    int standard_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 20.0f);
+    int standard_hole = barriers_erase_circle(&b, b.cw.cells[0][2 * CELLWALL_MAX_COLS + 6].pos, 20.0f);
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_BULWARK, false);
-    int bulwark_hole = barriers_erase_circle(&b, b.segments[0][2 * BARRIER_MAX_COLS + 6].pos, 20.0f);
+    int bulwark_hole = barriers_erase_circle(&b, b.cw.cells[0][2 * CELLWALL_MAX_COLS + 6].pos, 20.0f);
     CHECK(standard_hole > 0 && bulwark_hole > 0 && bulwark_hole < standard_hole);
 
     /* CITADEL: a hole grows back one cell per wall every regen_time, only
      * where the shape had a cell, and never on other layouts. */
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_CITADEL, false);
-    const int full = barriers_alive_count(&b);
-    int hole = barriers_erase_circle(&b, b.segments[1][2 * BARRIER_MAX_COLS + 10].pos, 30.0f);
+    const int full = cellwall_alive_count(&b.cw);
+    int hole = barriers_erase_circle(&b, b.cw.cells[1][2 * CELLWALL_MAX_COLS + 10].pos, 30.0f);
     CHECK(hole > 3);
-    for (int t = 0; t < (int)(b.regen_time * (float)GAME_TICK_RATE) + 1; t++) barriers_update(&b, GAME_TICK_DT);
-    CHECK(barriers_alive_count(&b) == full - hole + 1);   /* one cell, in the only wall with a hole */
+    for (int t = 0; t < (int)(b.cw.regen_time * (float)GAME_TICK_RATE) + 1; t++) barriers_update(&b, GAME_TICK_DT);
+    CHECK(cellwall_alive_count(&b.cw) == full - hole + 1);   /* one cell, in the only wall with a hole */
     for (int t = 0; t < GAME_TICK_RATE * 120; t++) barriers_update(&b, GAME_TICK_DT);
-    CHECK(barriers_alive_count(&b) == full);              /* healed, and nothing grew outside the shape */
-    for (int w = 0; w < b.wall_count; w++) {
-        for (int i = 0; i < BARRIER_CELLS; i++) CHECK((b.segments[w][i].hp > 0) == b.solid[w][i]);
+    CHECK(cellwall_alive_count(&b.cw) == full);              /* healed, and nothing grew outside the shape */
+    for (int w = 0; w < b.cw.wall_count; w++) {
+        for (int i = 0; i < CELLWALL_CELLS; i++) CHECK((b.cw.cells[w][i].hp > 0) == b.cw.solid[w][i]);
     }
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_OUTPOSTS, false);
-    hole = barriers_erase_circle(&b, b.segments[1][2 * BARRIER_MAX_COLS + 4].pos, 20.0f);
-    const int holed = barriers_alive_count(&b);
+    hole = barriers_erase_circle(&b, b.cw.cells[1][2 * CELLWALL_MAX_COLS + 4].pos, 20.0f);
+    const int holed = cellwall_alive_count(&b.cw);
     for (int t = 0; t < GAME_TICK_RATE * 20; t++) barriers_update(&b, GAME_TICK_DT);
-    CHECK(hole > 0 && barriers_alive_count(&b) == holed);   /* OUTPOSTS never heal */
+    CHECK(hole > 0 && cellwall_alive_count(&b.cw) == holed);   /* OUTPOSTS never heal */
 
     /* Sliding walls: the whole row moves together (cells, origins and the
      * hit tests with it), stays on screen through a whole swing, and a
@@ -680,37 +680,37 @@ static void test_wall_layouts(void)
     for (int l = 0; l < WALL_LAYOUT_COUNT; l++) {
         barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_AEGIS, (WallLayout)l, true);
         CHECK(b.moving && b.shift_amp > 50.0f && b.shift_amp <= tune.barrier_shift_amp);
-        const Vec2 start = b.segments[0][2 * BARRIER_MAX_COLS + 4].pos;
-        const float gap = b.origin_x[b.wall_count - 1] - b.origin_x[0];
+        const Vec2 start = b.cw.cells[0][2 * CELLWALL_MAX_COLS + 4].pos;
+        const float gap = b.cw.origin_x[b.cw.wall_count - 1] - b.cw.origin_x[0];
         float lo = 0.0f, hi = 0.0f;
         for (int t = 0; t < (int)(tune.barrier_shift_period * (float)GAME_TICK_RATE); t++) {
             barriers_update(&b, GAME_TICK_DT);
-            const int last = b.wall_count - 1;
-            CHECK(b.origin_x[0] - BARRIER_SEG_W * 0.5f >= tune.barrier_shift_margin - 0.5f);
-            CHECK(b.origin_x[last] + (float)(b.cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f <= (float)GAME_WIDTH - tune.barrier_shift_margin + 0.5f);
-            CHECK(SDL_fabsf((b.origin_x[last] - b.origin_x[0]) - gap) < 0.01f);   /* together: the gaps keep their size */
+            const int last = b.cw.wall_count - 1;
+            CHECK(b.cw.origin_x[0] - BARRIER_SEG_W * 0.5f >= tune.barrier_shift_margin - 0.5f);
+            CHECK(b.cw.origin_x[last] + (float)(b.cw.cols[last] - 1) * BARRIER_STEP_X + BARRIER_SEG_W * 0.5f <= (float)GAME_WIDTH - tune.barrier_shift_margin + 0.5f);
+            CHECK(SDL_fabsf((b.cw.origin_x[last] - b.cw.origin_x[0]) - gap) < 0.01f);   /* together: the gaps keep their size */
             CHECK(SDL_fabsf(b.shift - b.shift_prev) < 2.0f);                     /* a glide, never a jump */
             lo = SDL_min(lo, b.shift);
             hi = SDL_max(hi, b.shift);
         }
         CHECK(hi > b.shift_amp * 0.98f && lo < -b.shift_amp * 0.98f);
-        CHECK(SDL_fabsf(b.segments[0][2 * BARRIER_MAX_COLS + 4].pos.x - (start.x + b.shift)) < 0.01f);   /* the cells moved too */
+        CHECK(SDL_fabsf(b.cw.cells[0][2 * CELLWALL_MAX_COLS + 4].pos.x - (start.x + b.shift)) < 0.01f);   /* the cells moved too */
     }
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, true);
     for (int t = 0; t < (int)(tune.barrier_shift_period * 0.25f * (float)GAME_TICK_RATE); t++) barriers_update(&b, GAME_TICK_DT);
-    const BarrierSegment *moved = &b.segments[0][2 * BARRIER_MAX_COLS + 6];
+    const CellWallCell *moved = &b.cw.cells[0][2 * CELLWALL_MAX_COLS + 6];
     CHECK(b.shift > b.shift_amp * 0.95f);
-    CHECK(barriers_hit_box(&b, moved->pos, vec2(4.0f, 4.0f), 0, true) == moved);   /* found where it is now */
-    CHECK(barriers_cover_x(&b, moved->pos.x) && !barriers_cover_x(&b, moved->pos.x - b.shift - 13.0f * BARRIER_STEP_X));
+    CHECK(cellwall_hit_box(&b.cw, moved->pos, vec2(4.0f, 4.0f), 0, true) == moved);   /* found where it is now */
+    CHECK(cellwall_covers_x(&b.cw, moved->pos.x) && !cellwall_covers_x(&b.cw, moved->pos.x - b.shift - 13.0f * BARRIER_STEP_X));
     /* REPAIR puts rebuilt walls back where they were in the swing. */
-    float swing = b.move_time, where = b.origin_x[0];
+    float swing = b.move_time, where = b.cw.origin_x[0];
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, true);
     barriers_set_move_time(&b, swing);
-    CHECK(SDL_fabsf(b.origin_x[0] - where) < 0.01f && b.shift == b.shift_prev);
+    CHECK(SDL_fabsf(b.cw.origin_x[0] - where) < 0.01f && b.shift == b.shift_prev);
     barriers_build(&b, WORLD_BARRIER_Y, 2, WALL_GRID, WALL_LAYOUT_STANDARD, false);
-    where = b.origin_x[0];
+    where = b.cw.origin_x[0];
     for (int t = 0; t < GAME_TICK_RATE * 3; t++) barriers_update(&b, GAME_TICK_DT);
-    CHECK(!b.moving && b.origin_x[0] == where);
+    CHECK(!b.moving && b.cw.origin_x[0] == where);
 
     /* In play: Classic's wave keys reach the walls, and the intro names a
      * new layout (not on the first walls of a game). */

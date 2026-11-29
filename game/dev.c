@@ -11,7 +11,8 @@
  *      NEON_SNAP=/tmp/helix NEON_SNAP_REC=6,10 ./neon_bulwark
  *
  *    records ten seconds of the Helix fight from its sixth second
- *    (tools/capture_media.sh does the whole set). The scenes: wave1, wave6,
+ *    (docs/media/shots.cfg lists the README's set, made by the engine's
+ *    tools/capture_media.py). The scenes: wave1, wave6,
  *    endless, warden, hive, prism, helix, stinger, bastion, bonus. Each is a
  *    fixed game (seed 2027) with infinite lives, skipped ahead to its wave;
  *    "bonus" is played on by the bot, unseen, until the bonus stage begins.

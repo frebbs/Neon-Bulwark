@@ -25,25 +25,14 @@ static const Color MODIFIER = { 1.0f, 0.45f, 0.15f, 1.0f };   /* hot orange: "th
  * in-game HUD is drawn HUD_LARGE_SCALE times bigger. Each piece grows AWAY
  * from the screen edge or line it hangs from (the left / right edge, the top,
  * the centre, the strip under the ground line), so nothing slides off the
- * screen or into the play area. The helpers below map a position laid out
+ * screen or into the play area. hud_grow (ui/hud.h) maps a position laid out
  * for scale 1 to where it goes at scale 's'. */
 
-static float hud_scale(const Renderer *r)
-{
-    return r->style.hud_large ? tune.hud_large_scale : 1.0f;
-}
-static float from_left(float x, float s)   { return tune.hud_edge + (x - tune.hud_edge) * s; }
-static float from_right(float x, float s)
-{
-    const float edge = (float)GAME_WIDTH - tune.hud_edge;
-    return edge - (edge - x) * s;
-}
-static float from_centre(float x, float s)
-{
-    const float c = (float)GAME_WIDTH * 0.5f;
-    return c + (x - c) * s;
-}
-static float from_bottom(float y, float s) { return tune.hud_bottom_mid + (y - tune.hud_bottom_mid) * s; }
+/* The lines the pieces grow away from, for hud_grow (ui/hud.h). */
+#define HUD_LEFT   (tune.hud_edge)
+#define HUD_RIGHT  ((float)GAME_WIDTH - tune.hud_edge)
+#define HUD_MID    ((float)GAME_WIDTH * 0.5f)
+#define HUD_BOTTOM (tune.hud_bottom_mid)
 
 /* Writes the names of the modifiers in 'mods' into 'out' ('size' bytes),
  * separated by 'sep': "FAST MARCH + BARRAGE". Empty string if none. */
@@ -76,7 +65,7 @@ static void draw_boss_bar(const Boss *b, Renderer *r)
 {
     /* Text is drawn downwards from its y, so the label goes BELOW the bar. */
     const float cx = (float)GAME_WIDTH * 0.5f, y = tune.hud_boss_bar_y, width = tune.hud_boss_bar_width, height = tune.hud_boss_bar_height;
-    const float s = hud_scale(r);   /* only the label grows: the bar must stay above the boss */
+    const float s = hud_size_scale(r, tune.hud_large_scale);   /* only the label grows: the bar must stay above the boss */
     static const Color FILL[4] = {
         { 0.0f, 0.0f, 0.0f, 0.0f },
         { 0.2f, 1.0f, 1.0f, 1.0f },
@@ -92,18 +81,14 @@ static void draw_boss_bar(const Boss *b, Renderer *r)
     }
     font_draw_text(r, title, vec2(cx, y + tune.hud_boss_title_gap * s), tune.hud_boss_title_size * s, FONT_ALIGN_CENTER, BOSS_RED);
     float health = (float)b->hp / (float)SDL_max(b->max_hp, 1);
-    Color frame = { 0.8f, 0.4f, 1.0f, 0.8f };
-    const Vec2 box[4] = {
-        { -width * 0.5f - tune.hud_boss_bar_frame_pad, -height * 0.5f - tune.hud_boss_bar_frame_pad }, { width * 0.5f + tune.hud_boss_bar_frame_pad, -height * 0.5f - tune.hud_boss_bar_frame_pad },
-        {  width * 0.5f + tune.hud_boss_bar_frame_pad,  height * 0.5f + tune.hud_boss_bar_frame_pad }, { -width * 0.5f - tune.hud_boss_bar_frame_pad, height * 0.5f + tune.hud_boss_bar_frame_pad },
+    /* Centred, filled from the left (it empties from the right), the frame
+     * drawn first, under the fill. */
+    const HudBarStyle style = {
+        .centred = true, .fill = FILL[SDL_clamp(b->phase, 1, 3)],
+        .frame = { 0.8f, 0.4f, 1.0f, 0.8f }, .frame_width = tune.hud_boss_bar_frame_width,
+        .frame_pad = tune.hud_boss_bar_frame_pad, .frame_under = true,
     };
-    neon_poly(r, box, 4, vec2(cx, y), tune.hud_boss_bar_frame_width, frame);
-    if (health > 0.0f) {
-        float fill_w = width * health;
-        /* Left-aligned: the bar empties from the right. */
-        renderer_rect(r, vec2(cx - width * 0.5f + fill_w * 0.5f, y), fill_w, height,
-                      FILL[SDL_clamp(b->phase, 1, 3)]);
-    }
+    hud_bar(r, vec2(cx, y), width, height, health, 0.0f, &style);
 }
 
 /* The power-up weapon (M9), bottom left under the ground line: its name in
@@ -117,8 +102,8 @@ static void draw_weapon(const Player *p, Renderer *r)
     for (int t = 0; t < PICKUP_TYPE_COUNT; t++) {
         if (pickup_weapon((PickupType)t) == p->weapon) col = pickup_color((PickupType)t);
     }
-    const float s = hud_scale(r);
-    const float y = from_bottom(tune.hud_weapon_y, s), x = tune.hud_edge;
+    const float s = hud_size_scale(r, tune.hud_large_scale);
+    const float y = hud_grow(tune.hud_weapon_y, HUD_BOTTOM, s), x = tune.hud_edge;
     const char *name = weapon_def(p->weapon)->name;
     font_draw_text(r, name, vec2(x, y), tune.hud_weapon_text_size * s, FONT_ALIGN_LEFT, col);
     float px = x + font_text_width(name, tune.hud_weapon_text_size * s) + tune.hud_weapon_pips_gap * s;
@@ -153,32 +138,32 @@ static void draw_tag_frame(Renderer *r, Vec2 c, float w, float h, Color col, flo
 /* The 3 storage slots (M9), bottom right under the ground line. Filled slots
  * show their special's letter in its colour; the selected one has a bright
  * frame and its name beside it, so the player knows what USE will do. */
-static void draw_storage(const Storage *s, Renderer *r, Uint64 tick, const Art *art)
+static void draw_storage(const Inventory *s, Renderer *r, Uint64 tick, const Art *art)
 {
-    const float k = hud_scale(r);   /* 'k', since 's' is the storage here */
-    const float y = from_bottom(tune.hud_bottom_row_y, k), slot_w = tune.hud_storage_slot_w * k, gap = tune.hud_storage_gap * k;
+    const float k = hud_size_scale(r, tune.hud_large_scale);   /* 'k', since 's' is the storage here */
+    const float y = hud_grow(tune.hud_bottom_row_y, HUD_BOTTOM, k), slot_w = tune.hud_storage_slot_w * k, gap = tune.hud_storage_gap * k;
     const float right = (float)GAME_WIDTH - tune.hud_edge;
-    for (int i = 0; i < s->capacity; i++) {
-        Vec2 c = vec2(right - slot_w * 0.5f - (float)(s->capacity - 1 - i) * (slot_w + gap), y);
+    for (int i = 0; i < inventory_capacity(s); i++) {
+        Vec2 c = vec2(right - slot_w * 0.5f - (float)(inventory_capacity(s) - 1 - i) * (slot_w + gap), y);
         if (i >= s->count) {
             draw_tag_frame(r, c, slot_w, tune.hud_storage_slot_h * k, color_with_alpha(LABEL, tune.hud_storage_empty_alpha), tune.hud_storage_frame_width);   /* empty */
             continue;
         }
-        Color col = pickup_color(s->slots[i]);
+        Color col = pickup_color((PickupType)s->items[i]);
         bool  sel = (i == s->selected);
         /* The selected frame pulses gently. */
         float pulse = sel ? tune.hud_storage_pulse_base + tune.hud_storage_pulse_amp * SDL_sinf((float)tick * tune.hud_storage_pulse_speed) : tune.hud_storage_unsel_alpha;
         draw_tag_frame(r, c, slot_w, tune.hud_storage_slot_h * k, color_with_alpha(col, pulse), sel ? tune.hud_storage_frame_width_sel : tune.hud_storage_frame_width);
         /* The special's icon (sprite mode), or its letter. */
-        if (!pickup_draw_icon(r, art, s->slots[i], c, tune.hud_storage_icon_size * k, sel ? tune.hud_storage_icon_bright_sel : tune.hud_storage_icon_bright)) {
-            char letter[2] = { pickup_letter(s->slots[i]), '\0' };
+        if (!pickup_draw_icon(r, art, (PickupType)s->items[i], c, tune.hud_storage_icon_size * k, sel ? tune.hud_storage_icon_bright_sel : tune.hud_storage_icon_bright)) {
+            char letter[2] = { pickup_letter((PickupType)s->items[i]), '\0' };
             font_draw_text(r, letter, vec2(c.x, y - tune.hud_storage_text_dy * k), tune.hud_storage_text_size * k, FONT_ALIGN_CENTER, sel ? col : color_with_alpha(col, tune.hud_storage_letter_alpha));
         }
     }
     if (s->count > 0) {
-        float left_edge = right - (float)s->capacity * (slot_w + gap) + gap;
-        font_draw_text(r, pickup_name(s->slots[s->selected]), vec2(left_edge - tune.hud_storage_name_gap * k, y - tune.hud_storage_text_dy * k), tune.hud_storage_name_size * k,
-                       FONT_ALIGN_RIGHT, pickup_color(s->slots[s->selected]));
+        float left_edge = right - (float)inventory_capacity(s) * (slot_w + gap) + gap;
+        font_draw_text(r, pickup_name((PickupType)s->items[s->selected]), vec2(left_edge - tune.hud_storage_name_gap * k, y - tune.hud_storage_text_dy * k), tune.hud_storage_name_size * k,
+                       FONT_ALIGN_RIGHT, pickup_color((PickupType)s->items[s->selected]));
     }
 }
 
@@ -186,9 +171,9 @@ static void draw_storage(const Storage *s, Renderer *r, Uint64 tick, const Art *
  * with a bar for the time left. */
 static void draw_active(const struct World *w, Renderer *r)
 {
-    const float s = hud_scale(r);
-    const float y = from_bottom(tune.hud_bottom_row_y, s);
-    float x = from_centre((float)GAME_WIDTH * 0.5f - tune.hud_active_x, s);   /* tags laid out left to right from here */
+    const float s = hud_size_scale(r, tune.hud_large_scale);
+    const float y = hud_grow(tune.hud_bottom_row_y, HUD_BOTTOM, s);
+    float x = hud_grow((float)GAME_WIDTH * 0.5f - tune.hud_active_x, HUD_MID, s);   /* tags laid out left to right from here */
     struct { bool on; PickupType type; float left; } tags[3] = {
         { w->player.shield,           PICKUP_SHIELD, -1.0f },
         { w->player.drone_time > 0.0f, PICKUP_DRONES, w->player.drone_time / (tune.drone_time * w->player.mods.duration) },
@@ -214,7 +199,7 @@ static void draw_active(const struct World *w, Renderer *r)
 static void draw_owned_upgrades(const Upgrades *u, Renderer *r)
 {
     char text[8];
-    const float s = hud_scale(r);
+    const float s = hud_size_scale(r, tune.hud_large_scale);
     float x = (float)GAME_WIDTH - tune.hud_edge;
     /* Right-aligned, so walk the table backwards, placing each tag left of the last. */
     for (int i = UPGRADE_COUNT - 1; i >= 0; i--) {
@@ -389,16 +374,16 @@ static void draw_top_bar(const struct World *w, Renderer *r, const Art *art, flo
     /* Combo and medal chain (M9 stage 3), small, beside the score (above
      * the carrier's flight line). The combo's bar drains over its 2-second
      * window. */
-    if (w->combo > 1) {
-        snprintf(text, sizeof text, "COMBO X%d", w->combo);
-        float cx = from_left(tune.hud_combo_x, s);
+    if (w->combo.level > 1) {
+        snprintf(text, sizeof text, "COMBO X%d", w->combo.level);
+        float cx = hud_grow(tune.hud_combo_x, HUD_LEFT, s);
         font_draw_text(r, text, vec2(cx, tune.hud_combo_y * s), tune.hud_combo_size * s, FONT_ALIGN_LEFT, BANNER);
-        float left = SDL_min(w->combo_timer / tune.combo_window, 1.0f);
+        float left = SDL_min(w->combo.time / tune.combo_window, 1.0f);
         renderer_rect(r, vec2(cx + tune.hud_combo_bar_length * 0.5f * s * left, tune.hud_combo_bar_y * s), tune.hud_combo_bar_length * s * left, tune.hud_combo_bar_height * s, BANNER);
     }
     if (w->medal_chain > 0) {
         snprintf(text, sizeof text, "MEDAL %d", world_next_medal_value(w));   /* the NEXT medal's value */
-        font_draw_text(r, text, vec2(from_left(tune.hud_combo_x, s), tune.hud_medal_y * s), tune.hud_combo_size * s, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
+        font_draw_text(r, text, vec2(hud_grow(tune.hud_combo_x, HUD_LEFT, s), tune.hud_medal_y * s), tune.hud_combo_size * s, FONT_ALIGN_LEFT, pickup_color(PICKUP_MEDAL));
     }
 
     /* Hi-score (centre). */
@@ -410,7 +395,7 @@ static void draw_top_bar(const struct World *w, Renderer *r, const Art *art, flo
     snprintf(text, sizeof text, "WAVE %d", w->wave);
     font_draw_text(r, text, vec2(right, tune.hud_top_label_y * s), tune.hud_top_label_size * s, FONT_ALIGN_RIGHT, LABEL);
     for (int i = 0; i < w->lives; i++) {
-        player_draw_icon(r, art, w->ship, vec2(from_right((float)GAME_WIDTH - tune.hud_lives_x - (float)i * tune.hud_lives_step, s), tune.hud_lives_y * s), tune.hud_lives_scale * s);
+        player_draw_icon(r, art, w->ship, vec2(hud_grow((float)GAME_WIDTH - tune.hud_lives_x - (float)i * tune.hud_lives_step, HUD_RIGHT, s), tune.hud_lives_y * s), tune.hud_lives_scale * s);
     }
 
     /* This wave's modifiers, small, under the lives, for as long as it lasts. */
@@ -486,7 +471,7 @@ static void draw_banners(const struct World *w, Renderer *r, float s)
 
 void hud_draw(const struct World *w, Renderer *r, const Art *art)
 {
-    const float s = hud_scale(r);   /* 1, or bigger with HUD SIZE: LARGE */
+    const float s = hud_size_scale(r, tune.hud_large_scale);   /* 1, or bigger with HUD SIZE: LARGE */
     draw_top_bar(w, r, art, s);
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_BONUS) {
         draw_weapon(&w->player, r);

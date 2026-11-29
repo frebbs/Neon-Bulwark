@@ -54,7 +54,7 @@ void world_update_enemy_fire(World *w, float dt)
     w->enemy_fire_timer = rng_float_range(&w->rng, tune.enemy_fire_gap_min, tune.enemy_fire_gap_max) / wave_factor;
 
     int max_bullets = SDL_max(tune.enemy_max_shots_base + (int)SDL_roundf(tune.enemy_max_shots_pressure * pressure) + d->extra_enemy_bullets + (barrage ? tune.wave_mod_barrage_shots : 0), 1);
-    if (bullet_pool_count(&w->enemy_bullets) >= max_bullets) {
+    if (shots2d_count(&w->enemy_bullets) >= max_bullets) {
         return;
     }
 
@@ -255,7 +255,7 @@ void world_erase_barriers_under_enemies(World *w)
         bool flying = (e->state == ENEMY_DIVING || e->state == ENEMY_FREE);
         Vec2 box = enemy_hit_size(e->type);
         if (!flying) box = vec2_scale(box, march_scale);
-        int removed = barriers_erase_box(&w->barriers, pos, box);
+        int removed = cellwall_erase_box(&w->barriers.cw, pos, box);
         if (removed == 0) continue;
         particles_sparks(&w->particles, pos, SPARK_GREEN, tune.fx_sparks_per_wall_block * removed, 0.0f);
         world_emit(w, EVT_BARRIER_BROKEN, removed, pos.x);

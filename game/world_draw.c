@@ -13,6 +13,7 @@
 #include "core/config.h"
 #include "game/hud.h"
 #include "render/neon.h"
+#include "physics/aim2d.h"   /* aim2_x_at_y: where a straight flight reaches the ground */
 #include "core/tuning.h"   /* tune.*: the tuned numbers */
 
 
@@ -24,20 +25,12 @@ static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 
 
 
-/* The screen-shake offset for this frame. Two sine waves per axis at
- * unrelated frequencies give a jittery, non-repeating wobble; using the
- * tick counter (not a random number) keeps it smooth between frames and
- * means drawing never changes any game state. */
-static Vec2 shake_offset(const World *w, float alpha)
+/* The screen-shake offset for this frame (render/shake.h, the LAYERED
+ * wobble): the time is the tick counter plus the frame's share of the next
+ * tick, so it is smooth between frames and drawing changes no game state. */
+static Vec2 world_shake_offset(const World *w, float alpha)
 {
-    float amount = w->trauma * w->trauma * tune.shake_max_offset * w->shake_strength;
-    if (amount <= 0.0f) {
-        return vec2(0.0f, 0.0f);
-    }
-    float t = ((float)w->tick + alpha) * GAME_TICK_DT;
-    float x = SDL_sinf(t * 47.0f) + 0.5f * SDL_sinf(t * 93.0f + 1.3f);
-    float y = SDL_sinf(t * 53.0f + 2.1f) + 0.5f * SDL_sinf(t * 101.0f + 0.7f);
-    return vec2(x * amount / 1.5f, y * amount / 1.5f);
+    return shake_offset(&w->shake, tune.shake_max_offset, w->shake_strength, ((float)w->tick + alpha) * GAME_TICK_DT);
 }
 
 
@@ -83,7 +76,7 @@ static void draw_space(Renderer *r, const Art *art, const World *w, const SpaceV
     float fade = 1.0f;
     if (w != NULL && w->phase == PHASE_WAVE_INTRO && wave > 1) {
         fade = clampf(w->phase_time / tune.space_bg_fade_time, 0.0f, 1.0f);
-        fade = fade * fade * (3.0f - 2.0f * fade);   /* "smoothstep": eases in and out */
+        fade = smoothstepf(fade);   /* eases in and out */
     }
     if (fade < 1.0f) {
         draw_background(r, art, art_background(wave - 1), 1.0f, view->time);
@@ -107,13 +100,6 @@ void world_draw_backdrop(Renderer *r, const Art *art, Uint64 tick, float alpha)
 static Color mark_color(const Renderer *r)
 {
     return r->style.colour_aid ? NEON_AID_DANGER : DANGER_MARK;
-}
-
-/* Where something flying in a straight line (pos, vel) will reach the
- * ground: its line carried down to WORLD_GROUND_Y. Only for vel.y > 0. */
-static float landing_x(Vec2 pos, Vec2 vel)
-{
-    return pos.x + vel.x * (WORLD_GROUND_Y - pos.y) / vel.y;
 }
 
 /* A blast's width on the ground: a bar just below the ground line, with
@@ -171,7 +157,7 @@ static void draw_kamikaze_marks(const World *w, Renderer *r)
         float closeness = clampf(1.0f - (WORLD_GROUND_Y - e->pos.y) / 700.0f, 0.0f, 1.0f);
         Color c = mark_color(r);
         c.a = 0.3f + 0.7f * closeness;
-        blast_mark(r, landing_x(e->pos, e->vel), radius, c);
+        blast_mark(r, aim2_x_at_y(e->pos, e->vel, WORLD_GROUND_Y), radius, c);
     }
 }
 
@@ -185,7 +171,7 @@ static void draw_wave_event_ground(const World *w, Renderer *r)
     for (int i = 0; i < METEOR_MAX; i++) {
         const Meteor *m = &ev->meteors[i];
         if (!m->alive || m->vel.y <= 0.0f) continue;
-        float x = landing_x(m->pos, m->vel);
+        float x = aim2_x_at_y(m->pos, m->vel, WORLD_GROUND_Y);
         float closeness = clampf(1.0f - (WORLD_GROUND_Y - m->pos.y) / 800.0f, 0.0f, 1.0f);
         Color c = mark;
         c.a = 0.3f + 0.7f * closeness;
@@ -198,9 +184,9 @@ static void draw_wave_event_ground(const World *w, Renderer *r)
     if (flare_coming) {
         /* Each living segment casts a column of shade down to the ground. */
         const Color shade = { 0.3f, 0.8f, 1.0f, 0.07f };
-        for (int b = 0; b < w->barriers.wall_count; b++) {
-            for (int s = 0; s < BARRIER_CELLS; s++) {
-                const BarrierSegment *seg = &w->barriers.segments[b][s];
+        for (int b = 0; b < w->barriers.cw.wall_count; b++) {
+            for (int s = 0; s < CELLWALL_CELLS; s++) {
+                const CellWallCell *seg = &w->barriers.cw.cells[b][s];
                 if (seg->hp <= 0) continue;
                 float top = seg->pos.y + BARRIER_SEG_H * 0.5f;
                 renderer_rect(r, vec2(seg->pos.x, (top + WORLD_GROUND_Y) * 0.5f), BARRIER_SEG_W + BARRIER_GAP,
@@ -256,7 +242,7 @@ static void draw_missile_marks(const World *w, Renderer *r)
     for (int i = 0; i < MISSILE_MAX; i++) {
         const Missile *m = &w->hazards.missiles[i];
         if (!m->alive || !m->committed || m->vel.y <= 0.0f) continue;
-        float x = landing_x(m->pos, m->vel);
+        float x = aim2_x_at_y(m->pos, m->vel, WORLD_GROUND_Y);
         const float y0 = WORLD_GROUND_Y + 10.0f, half = 22.0f;
         Color c = mark_color(r);
         c.a = 0.9f;
@@ -268,6 +254,22 @@ static void draw_missile_marks(const World *w, Renderer *r)
         } else {
             neon_line(r, vec2(x, y0), vec2(x, y0 - 14.0f), 3.0f, c);
         }
+    }
+}
+
+/* Enemy shots (game review G-03): a wide coloured body with a white-hot
+ * core, so they stand out from any background (a plain orange tick
+ * vanished on orange planets); with the colour aid, arrows pointing the
+ * way they fly, so they differ from the player's streaks by shape. */
+static void draw_enemy_shots(const World *w, Renderer *r, float alpha)
+{
+    if (r->style.colour_aid) {
+        const Shot2DLook arrow = { .scale = WORLD_SCALE, .color = color_scale(NEON_AID_DANGER, 2.2f) };
+        shots2d_draw(&w->enemy_bullets, r, alpha, &arrow, SHOT2D_ARROW);
+    } else {
+        const Shot2DLook hot = { .scale = WORLD_SCALE, .width = 6.0f, .length = 32.0f, .core_width = 2.0f, .core_length = 22.0f,
+                                 .color = ENEMY_SHOT, .core = ENEMY_SHOT_CORE };
+        shots2d_draw(&w->enemy_bullets, r, alpha, &hot, SHOT2D_HOT);
     }
 }
 
@@ -284,7 +286,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
     draw_space(r, art, w, &w->space, alpha);   /* far away: never shaken */
 
     /* Everything in the game world shakes... */
-    renderer_set_offset(r, shake_offset(w, alpha));
+    renderer_set_offset(r, world_shake_offset(w, alpha));
 
     /* Neon "ground" line under the player. */
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };
@@ -320,11 +322,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
     pickups_draw(&w->pickups, r, art, alpha);
 
     bullet_pool_draw(&w->player_bullets, r, alpha, PLAYER_SHOT);
-    if (r->style.colour_aid) {
-        bullet_pool_draw_arrows(&w->enemy_bullets, r, alpha, color_scale(NEON_AID_DANGER, 2.2f));
-    } else {
-        bullet_pool_draw_hot(&w->enemy_bullets, r, alpha, ENEMY_SHOT, ENEMY_SHOT_CORE);
-    }
+    draw_enemy_shots(w, r, alpha);
 
     /* The ship is hidden while dead; its explosion is made of particles. */
     if (w->phase == PHASE_WAVE_INTRO || w->phase == PHASE_PLAYING || w->phase == PHASE_UPGRADE ||

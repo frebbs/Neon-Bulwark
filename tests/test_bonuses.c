@@ -34,7 +34,7 @@ static void test_combo(void)
     World w;
     Input in;
     playing_game(&w, &in, 71);
-    CHECK(w.combo == 1);
+    CHECK(w.combo.level == 1);
     /* Rays in the bottom row (wave 1): 10 points each, x the combo. */
     int k0 = 4 * FORMATION_COLS;
     int points[9];
@@ -47,27 +47,27 @@ static void test_combo(void)
      * (each step needs one kill more than the last, game review G-06). */
     CHECK(points[0] == points[2] && points[3] == 2 * points[0] && points[7] == 2 * points[0] &&
           points[8] == 3 * points[0]);
-    CHECK(w.combo == 3);
+    CHECK(w.combo.level == 3);
     /* Waiting too long breaks the chain. */
     int changed = 0;
     for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
         tick_held(&w, &in, false);
         changed += count_events_of(&w, EVT_COMBO_CHANGED, 1);
     }
-    CHECK(w.combo == 1 && changed == 1);
+    CHECK(w.combo.level == 1 && changed == 1);
     /* A death breaks it too. */
     for (int i = 0; i < 4; i++) kill_enemy(&w, &in, 3 * FORMATION_COLS + i);
-    CHECK(w.combo == 2);
+    CHECK(w.combo.level == 2);
     w.player.invuln_timer = 0.0f;
     bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
     tick_held(&w, &in, false);
-    CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo == 1);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo.level == 1);
     /* The combo never passes 8 (in play: a wreck's kills start no chain, review P4-02). */
     while (w.phase == PHASE_PLAYER_DEAD) tick_held(&w, &in, false);
     for (int i = 0; i < 47; i++) powerups_register_kill(&w);
-    CHECK(w.combo == 7);   /* 48 kills: one short of x8 */
+    CHECK(w.combo.level == 7);   /* 48 kills: one short of x8 */
     for (int i = 0; i < 100; i++) powerups_register_kill(&w);
-    CHECK(w.combo == 8);
+    CHECK(w.combo.level == 8);
     /* Sound only when it rises. */
     SfxId id; float v, pan;
     GameEvent up = { .type = EVT_COMBO_CHANGED, .value = 3 }, down = { .type = EVT_COMBO_CHANGED, .value = 1 };
@@ -223,7 +223,7 @@ static void beat_first_boss(World *w, Input *in, Uint64 seed)
     w->boss.hp = 1;
     for (int t = 0; t < 10 * GAME_TICK_RATE && w->phase != PHASE_UPGRADE; t++) {
         w->player.invuln_timer = 1000.0f;
-        if (boss_active(&w->boss) && w->boss.state == BOSS_FIGHTING && bullet_pool_count(&w->player_bullets) == 0) {
+        if (boss_active(&w->boss) && w->boss.state == BOSS_FIGHTING && shots2d_count(&w->player_bullets) == 0) {
             Vec2 core = boss_core_pos(&w->boss);
             bullet_spawn(&w->player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
         }
@@ -318,7 +318,7 @@ static void test_upgrade_effects(void)
     for (int t = 0; t < 40; t++) {
         w.player.fire_cooldown = 0.0f;   /* only the on-screen limit may stop it */
         tick_held(&w, &in, (t % 2) == 0);
-        most = SDL_max(most, bullet_pool_count(&w.player_bullets));
+        most = SDL_max(most, shots2d_count(&w.player_bullets));
     }
     CHECK(most == 5);
 
@@ -327,7 +327,7 @@ static void test_upgrade_effects(void)
     player_give_weapon(&w.player, WEAPON_RAPID);
     player_launch_drones(&w.player);
     CHECK(w.player.weapon_time == tune.weapon_time * 1.5f && w.player.drone_time == tune.drone_time * 1.5f);
-    storage_add(&w.storage, PICKUP_SLOWMO);
+    inventory_add(&w.storage, (int)PICKUP_SLOWMO);
     press_action(&w, &in, ACTION_USE);
     CHECK(SDL_fabsf(w.slowmo_time - tune.slowmo_time * 1.5f) < 0.05f);
 
@@ -347,12 +347,12 @@ static void test_upgrade_effects(void)
     /* TOUGHER WALLS 2: the next wave's walls take 2 more hits. */
     game_with_upgrade(&w, &in, UPG_WALLS, 2);
     world_cheat_skip_wave(&w);
-    CHECK(w.barriers.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp + 2);
+    CHECK(w.barriers.cw.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp + 2);
 
     /* BIGGER STORAGE: 4 slots. */
     game_with_upgrade(&w, &in, UPG_STORAGE, 1);
-    for (int i = 0; i < 4; i++) CHECK(storage_add(&w.storage, PICKUP_BOMB));
-    CHECK(!storage_add(&w.storage, PICKUP_BOMB));
+    for (int i = 0; i < 4; i++) CHECK(inventory_add(&w.storage, (int)PICKUP_BOMB));
+    CHECK(!inventory_add(&w.storage, (int)PICKUP_BOMB));
 
     /* START SHIELDED: a shield at the start of every wave. */
     game_with_upgrade(&w, &in, UPG_SHIELD_START, 1);
@@ -458,7 +458,7 @@ static void test_posthumous_kills(void)
         drops        += count_events_of(&w, EVT_PICKUP_DROPPED, -1);
         lives_gained += count_events_of(&w, EVT_EXTRA_LIFE, -1);
         combos       += count_events_of(&w, EVT_COMBO_CHANGED, -1);
-        CHECK(w.lives == 0 && w.combo == 1);
+        CHECK(w.lives == 0 && w.combo.level == 1);
     }
     CHECK(kills == 5 && w.score >= 20005);          /* the kills still score (plainly, x1)... */
     CHECK(drops == 0 && lives_gained == 0 && combos == 0 && pickups_count(&w.pickups) == 0);

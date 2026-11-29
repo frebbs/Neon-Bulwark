@@ -83,21 +83,16 @@ Missile *hazards_launch_missile(Hazards *h, Vec2 pos, Vec2 dir, float speed)
     return NULL;
 }
 
-/* Turns a missile's velocity towards 'target' by at most MISSILE_TURN x dt
- * radians, keeping its speed. The cross product's sign says which way
- * round is shorter (left or right); the dot product gives the angle. */
+/* Turns a missile's velocity towards 'target' by at most missile_turn x dt
+ * radians, keeping its speed (vec2_turn_towards, core/math.h). A missile
+ * standing still, or already on its target, is left alone. */
 static void steer_missile(Missile *m, Vec2 target, float dt)
 {
     float speed = vec2_length(m->vel);
     Vec2 to = vec2_sub(target, m->pos);
     float to_len = vec2_length(to);
     if (speed <= 0.0f || to_len <= 1.0f) return;
-    float cross = m->vel.x * to.y - m->vel.y * to.x;
-    float dot   = m->vel.x * to.x + m->vel.y * to.y;
-    float angle = SDL_atan2f(cross, dot);   /* signed angle from vel to 'to' */
-    float turn  = SDL_clamp(angle, -tune.missile_turn * dt, tune.missile_turn * dt);
-    float c = SDL_cosf(turn), s = SDL_sinf(turn);
-    m->vel = vec2(m->vel.x * c - m->vel.y * s, m->vel.x * s + m->vel.y * c);
+    m->vel = vec2_turn_towards(m->vel, to, tune.missile_turn * dt);
 }
 
 /* Keeps a missile heading DOWNWARDS, at most 35 degrees off vertical,
@@ -198,20 +193,6 @@ int hazards_blast_count(const Hazards *h)
     return n;
 }
 
-/* A neon ring: straight segments around a circle. On the ground only the
- * upper half is drawn, as a dome; in the air ('full') the whole circle. */
-static void draw_ring(Renderer *r, Vec2 c, float radius, float width, Color color, bool full)
-{
-    enum { SEGMENTS = 20 };
-    int steps = full ? 2 * SEGMENTS : SEGMENTS;
-    Vec2 prev = vec2(c.x - radius, c.y);
-    for (int i = 1; i <= steps; i++) {
-        float a = SDL_PI_F * (float)i / (float)SEGMENTS;   /* 0..pi: left -> top -> right (-> bottom -> left) */
-        Vec2 p = vec2(c.x - radius * SDL_cosf(a), c.y - radius * SDL_sinf(a));
-        neon_line(r, prev, p, width, color);
-        prev = p;
-    }
-}
 
 /* Bombs: a small diamond that blinks hot white / pink, so they read
  * as "danger" and not as an enemy shot. */
@@ -311,11 +292,11 @@ static void draw_blasts(const Hazards *h, Renderer *r)
         }
         Color ring = b->color;
         ring.a *= fade;
-        draw_ring(r, b->pos, radius, 4.0f, ring, b->air);
+        neon_dome(r, b->pos, radius, 20, 4.0f, ring, b->air);   /* a dome on the ground, a ring in the air */
         /* A second, thinner ring just inside for a "shock wave" look. */
         Color inner = ring;
         inner.a *= 0.5f;
-        draw_ring(r, b->pos, radius * 0.7f, 2.0f, inner, b->air);
+        neon_dome(r, b->pos, radius * 0.7f, 20, 2.0f, inner, b->air);
         /* Reduce flashing: the first instant's flash at a third of its strength. */
         float flash_a = tune.hazard_blast_flash * (1.0f - b->age / tune.hazard_blast_flash_time) * (r->style.reduce_flashing ? tune.hazard_blast_flash_reduced : 1.0f);
         if (b->age < tune.hazard_blast_flash_time && b->air) {

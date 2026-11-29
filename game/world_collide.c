@@ -30,18 +30,18 @@ void world_emit_trails(World *w, const BulletPool *pool, Color color, float life
     }
 }
 
-/* Moves the player's shots. bullet_pool_update removes shots that left the
+/* Moves the player's shots. shots2d_update removes shots that left the
  * screen, and nothing else removes player shots at this point (collisions
  * come later), so "alive before minus alive after" is the number of shots
  * that missed. */
-/* Only bullets that still "count as a miss" (counts_miss) are counted: the
+/* Only bullets that still "count as a miss" (BULLET_COUNTS_MISS) are counted: the
  * outer shots of a spread and a laser bolt that already hit something
  * don't spoil a perfect wave. */
 static int count_missable(const BulletPool *pool)
 {
     int n = 0;
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
-        if (pool->items[i].alive && pool->items[i].counts_miss) n++;
+        if (pool->items[i].alive && (pool->items[i].flags & BULLET_COUNTS_MISS)) n++;
     }
     return n;
 }
@@ -49,7 +49,7 @@ static int count_missable(const BulletPool *pool)
 void world_update_player_bullets(World *w, float dt)
 {
     int before = count_missable(&w->player_bullets);
-    bullet_pool_update(&w->player_bullets, dt);
+    shots2d_update(&w->player_bullets, dt, vec2((float)GAME_WIDTH, (float)GAME_HEIGHT), tune.bullet_offscreen_margin);
     int missed = before - count_missable(&w->player_bullets);
     for (int i = 0; i < missed; i++) {
         w->wave_shots_missed++;
@@ -59,7 +59,7 @@ void world_update_player_bullets(World *w, float dt)
 
 /* Sparks and events for a shot hitting barrier segment 'seg'. 'who' is the
  * EVT_BARRIER_HIT value: 0 = player shot, 1 = enemy shot. */
-static void barrier_hit_effects(World *w, const BarrierSegment *seg, int who)
+static void barrier_hit_effects(World *w, const CellWallCell *seg, int who)
 {
     particles_sparks(&w->particles, seg->pos, SPARK_GREEN, seg->hp > 0 ? tune.fx_sparks_wall_hit : tune.fx_sparks_wall_break, who == 0 ? 1.0f : -1.0f);
     world_emit(w, EVT_BARRIER_HIT, who, seg->pos.x);
@@ -75,8 +75,8 @@ static void barrier_hit_effects(World *w, const BarrierSegment *seg, int who)
  * when a lot broke at once (a march or a big blast) to spare the pool. */
 void world_wall_debris(World *w)
 {
-    Barriers *b = &w->barriers;
-    const Color color = barriers_info(b)->color;
+    CellWall *b = &w->barriers.cw;
+    const Color color = barriers_info(&w->barriers)->color;
     int chips = (b->broken_count > tune.fx_wall_chip_busy) ? 1 : 2;
     for (int i = 0; i < b->broken_count; i++) {
         particles_debris(&w->particles, b->broken[i], color, chips);
@@ -89,7 +89,7 @@ void world_wall_debris(World *w)
 static void use_shot(Bullet *b, bool laser)
 {
     b->alive       = laser;
-    b->counts_miss = false;
+    b->flags &= ~BULLET_COUNTS_MISS;
 }
 
 /* Player shots can shoot down enemy shots (sparks where the two met). */
@@ -188,9 +188,9 @@ static void hit_enemies(World *w, Bullet *b, Vec2 bullet_size)
         if (!aabb_overlap(b->pos, bullet_size, enemy_pos, enemy_hit_size(e->type))) continue;
         if (k == b->last_hit) continue;   /* a laser still passing through this one */
 
-        b->counts_miss = false;
-        if (b->pierce > 0) {
-            b->pierce--;
+        b->flags &= ~BULLET_COUNTS_MISS;
+        if (b->user > 0) {
+            b->user--;
             b->last_hit = k;
         } else {
             b->alive = false;
@@ -225,8 +225,8 @@ void world_collide_player_bullets(World *w)
         /* Barriers stop the player's shots too (one shot, one cell hit),
          * except one-way walls (Phase and Aegis tiers): shots pass up
          * through those, so cover becomes somewhere to fight from. */
-        const BarrierSegment *seg = barriers_info(&w->barriers)->one_way ? NULL
-                                  : barriers_hit_box(&w->barriers, b->pos, bullet_size, 1, true);
+        const CellWallCell *seg = barriers_info(&w->barriers)->one_way ? NULL
+                                  : cellwall_hit_box(&w->barriers.cw, b->pos, bullet_size, 1, true);
         if (seg != NULL) {
             barrier_hit_effects(w, seg, 0);
             b->alive = false;
@@ -258,7 +258,7 @@ bool world_collide_enemy_bullets(World *w)
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         Bullet *b = &w->enemy_bullets.items[i];
         if (!b->alive) continue;
-        const BarrierSegment *seg = barriers_hit_box(&w->barriers, b->pos, bullet_size, 1, false);
+        const CellWallCell *seg = cellwall_hit_box(&w->barriers.cw, b->pos, bullet_size, 1, false);
         if (seg != NULL) {                  /* the barrier took it */
             barrier_hit_effects(w, seg, 1);
             b->alive = false;

@@ -16,7 +16,7 @@
 
 set(NEON_GAME_ID bulwark)          # the folder in the build tree, and the prefix of the test names
 set(NEON_GAME_EXE neon_bulwark)
-set(NEON_GAME_NEEDS_KIT 0.20.3)    # the oldest engine version this builds with (0.20.3: release files keep their paths)
+set(NEON_GAME_NEEDS_KIT 0.24)      # the oldest engine version this builds with (0.24: cell walls, 2D shots, the starfield, aim2d)
 
 # The game's own code. New .c files go in this list.
 set(NEON_GAME_SOURCES
@@ -44,7 +44,6 @@ set(NEON_GAME_SOURCES
         game/player.c
         game/ship.c
         game/space.c
-        game/storage.c
         game/upgrade.c
         game/wave.c
         game/wave_event.c

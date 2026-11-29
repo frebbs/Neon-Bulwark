@@ -6,7 +6,7 @@
  * helpers both files need are in world_internal.h.
  *
  *   kill -> powerups_maybe_drop -> capsule falls -> caught -> weapon (now)
- *                                                          -> special -> Storage
+ *                                                          -> special -> slots
  *   USE  -> the selected special: shield / drones / smart bomb / slow-mo / repair
  * ============================================================================= */
 
@@ -124,7 +124,7 @@ static void catch_pickup(World *w, Pickup *c)
         }
     } else if (!pickup_is_special(c->type)) {
         player_give_weapon(&w->player, pickup_weapon(c->type));
-    } else if (storage_add(&w->storage, c->type)) {
+    } else if (inventory_add(&w->storage, (int)c->type)) {
         world_emit(w, EVT_SPECIAL_STORED, (int)c->type, c->pos.x);
     } else {
         /* Every slot is full: it turns into points instead of being lost. */
@@ -205,9 +205,9 @@ static void use_special(World *w, PickupType type)
             world_build_walls(w);
             barriers_set_move_time(&w->barriers, swing);
         }
-        for (int i = 0; i < w->barriers.wall_count; i++) {
+        for (int i = 0; i < w->barriers.cw.wall_count; i++) {
             particles_sparks(&w->particles,
-                             vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.wall_count + 1) + w->barriers.shift, WORLD_BARRIER_Y),
+                             vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.cw.wall_count + 1) + w->barriers.shift, WORLD_BARRIER_Y),
                              pickup_color(PICKUP_REPAIR), tune.fx_sparks_repair, 0.0f);
         }
         break;
@@ -254,18 +254,20 @@ static void use_storage(World *w, const Input *input)
 {
     /* Choosing a slot. */
     int dir = (input_pressed(input, ACTION_SLOT_NEXT) ? 1 : 0) - (input_pressed(input, ACTION_SLOT_PREV) ? 1 : 0);
-    if (dir != 0 && storage_cycle(&w->storage, dir)) {
+    if (dir != 0 && inventory_cycle(&w->storage, dir)) {
         world_emit(w, EVT_SLOT_SELECTED, w->storage.selected, w->player.pos.x);
     }
 
     /* Using the selected special. */
     if (input_pressed(input, ACTION_USE)) {
-        PickupType type;
-        if (storage_selected(&w->storage, &type) && can_use_special(w, type)) {
+        int item = 0;
+        const bool held = inventory_selected_item(&w->storage, &item);
+        const PickupType type = (PickupType)item;
+        if (held && can_use_special(w, type)) {
             /* Reported BEFORE it acts, so the "used" sound always comes
              * first (a smart bomb's kills follow it in the queue). */
             world_emit(w, EVT_SPECIAL_USED, (int)type, w->player.pos.x);
-            storage_remove_selected(&w->storage);
+            inventory_remove_selected(&w->storage);
             use_special(w, type);
         } else {
             world_emit(w, EVT_SPECIAL_DENIED, 0, w->player.pos.x);
@@ -277,16 +279,8 @@ static void use_storage(World *w, const Input *input)
 static void run_timers(World *w, float dt)
 {
     /* The combo chain breaks if no kill comes in time. */
-    if (w->combo_timer > 0.0f) {
-        w->combo_timer -= dt;
-        if (w->combo_timer <= 0.0f) {
-            w->combo_timer = 0.0f;
-            w->combo_kills = 0;
-            if (w->combo > 1) {
-                w->combo = 1;
-                world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
-            }
-        }
+    if (run_combo_tick(&w->combo, dt)) {
+        world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
     }
 
     /* Slow-mo runs down. (The drones count down in player.c; world.c
@@ -335,10 +329,7 @@ void powerups_on_death(World *w)
 {
     w->slowmo_time = 0.0f;   /* the shield, drones and weapon go with the Player (player_init on respawn) */
     /* A death breaks the combo chain too. */
-    w->combo_kills = 0;
-    w->combo_timer = 0.0f;
-    if (w->combo > 1) {
-        w->combo = 1;
+    if (run_combo_break(&w->combo)) {
         world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
     }
 }
@@ -350,11 +341,11 @@ void powerups_on_death(World *w)
 void powerups_new_game(World *w)
 {
     pickups_clear(&w->pickups);
-    storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
+    /* Only a NEW GAME empties the slots (not a death). keep_in_hand: while
+     * anything is stored one slot is always selected, the first one caught. */
+    inventory_setup(&w->storage, STORAGE_SLOTS, true);
     w->slowmo_time     = 0.0f;
-    w->combo           = 1;
-    w->combo_kills     = 0;
-    w->combo_timer     = 0.0f;
+    run_combo_reset(&w->combo);
     w->medal_chain     = 0;
     w->next_life_score = tune.first_life_score;
     w->carrier         = (Carrier){0};
@@ -419,16 +410,12 @@ int powerups_register_kill(World *w)
     if (run_paused(w)) {
         return 1;   /* a posthumous kill scores plainly and starts no chain */
     }
-    /* Within the window: the chain goes on. Otherwise this kill starts a new one. */
-    w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
-    w->combo_timer = tune.combo_window;
-    int level = 1;
-    while (level < COMBO_MAX && w->combo_kills >= tune.combo_kills_for[level + 1]) level++;
-    if (level != w->combo) {
-        w->combo = level;
-        world_emit(w, EVT_COMBO_CHANGED, level, w->player.pos.x);
+    /* Within the window the chain goes on, otherwise this kill starts a new
+     * one; the level is the highest whose kill count the chain has reached. */
+    if (run_combo_hit_table(&w->combo, tune.combo_window, tune.combo_kills_for, COMBO_MAX)) {
+        world_emit(w, EVT_COMBO_CHANGED, w->combo.level, w->player.pos.x);
     }
-    return w->combo;
+    return w->combo.level;
 }
 
 void powerups_check_extra_life(World *w)
@@ -436,11 +423,10 @@ void powerups_check_extra_life(World *w)
     if (run_paused(w)) {
         return;   /* deferred: the threshold isn't used up; powerups_on_respawn checks again */
     }
-    /* 'while', not 'if': one big score jump could pass two thresholds. */
-    while (w->score >= w->next_life_score) {
-        w->next_life_score += tune.life_score_step;
-        if (w->lives < world_start_lives(w) + tune.extra_lives_max) {
-            w->lives++;
+    /* One big score jump can pass two thresholds: one life (up to the most) for each. */
+    const int due = run_lives_due(w->score, &w->next_life_score, tune.life_score_step);
+    for (int i = 0; i < due; i++) {
+        if (run_life_won(&w->lives, world_start_lives(w) + tune.extra_lives_max)) {
             world_emit(w, EVT_EXTRA_LIFE, 0, w->player.pos.x);   /* 0 = from the score */
         }
     }
@@ -477,7 +463,7 @@ bool powerups_shoot_carrier(World *w, Bullet *b, Vec2 bullet_size)
         return false;
     }
     b->alive = false;   /* even a laser stops here: it's a big armoured hull */
-    b->counts_miss = false;
+    b->flags &= ~BULLET_COUNTS_MISS;
     hit_carrier(w, b->pos);
     return true;
 }
@@ -512,7 +498,7 @@ void powerups_apply_upgrades(World *w)
         .extra_shots = upgrade_rank(u, UPG_EXTRA_SHOT),
         .duration    = 1.0f + tune.upgrade_duration_bonus * (float)upgrade_rank(u, UPG_DURATION),
     };
-    w->storage.capacity = STORAGE_SLOTS + upgrade_rank(u, UPG_STORAGE);
+    inventory_set_capacity(&w->storage, STORAGE_SLOTS + upgrade_rank(u, UPG_STORAGE));
 }
 
 int powerups_wall_hp(const World *w)

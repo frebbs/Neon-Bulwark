@@ -10,7 +10,7 @@ This repository holds the GAME only: `game/` (its code, its `.def` lists and hoo
 - `../neon-kit/docs/MAKING_A_GAME.md`: the guide, with a recipe for every engine feature.
 - `../neon-kit/ARCHITECTURE.md`: the contract (what the engine calls in a game) and the optional lists and hooks.
 - `../neon-kit/CHANGELOG.md`: what each engine version changed for a game. `game.cmake` names the oldest version this
-  game builds with (`NEON_GAME_NEEDS_KIT`, now 0.20.3); nothing pins a newer one, so the game builds against whatever
+  game builds with (`NEON_GAME_NEEDS_KIT`, now 0.24); nothing pins a newer one, so the game builds against whatever
   `../neon-kit` has checked out: keep that on its `main`.
 - **The engine is not edited from here.** Something Bulwark needs that another game could use is added in `../neon-kit`,
   on a branch there and under that repository's rules; the rest stays in `game/`.
@@ -28,7 +28,8 @@ The developer uses **CLion** and has **basic C experience**. This project double
 | [ARCHITECTURE.md](ARCHITECTURE.md) | As built: modules, data flow, memory ownership, main loop, rendering |
 | HANDOVER.md (private, not in this repo) | Session handover: current state, branch, next steps, open questions |
 | [TECH_DEBT.md](TECH_DEBT.md) | Known shortcuts and compromises, with planned fixes |
-| [README.md](README.md) | Build and run instructions, controls |
+| [README.md](README.md) | The game's page, laid out by the engine's `docs/README_STANDARD.md`: download, controls, the game, build |
+| [CHANGELOG.md](CHANGELOG.md) | What each version changed (the README's "What's new" reads it) |
 
 ## Build & run
 ~~~sh
@@ -54,7 +55,7 @@ cmake --build build --target neon_bulwark_replay && ./build/kit/bulwark/neon_bul
 - **Size limits (M14, enforced by the `sizes` test):** a `game/` file at most **800 lines**, a test file at most **1200**, a function at most **80 lines**. Over the limit: split by job (see `world_*.c`, `formation_*.c`, `boss_attack.c`) or into helper functions, don't raise the number. A module split over several files shares its private helpers through a `<module>_internal.h` that only its own files include (`world_internal.h`, `formation_internal.h`, `boss_internal.h`).
 - **Numbers live in `data/tuning.cfg` (M15, M16)**, not in the code: a new speed, timer, chance, count, size, score, feel number (shake, music, effects) or HUD/menu layout value is a line in one of the parts of `game/tuning_list.h` (`game/tuning_list_<part>.h`: name, range, meaning; the engine's own numbers are in its `core/tuning_kit_list.h`) plus a `name = value` line in `data/tuning.cfg`, read as `tune.name`. A number per type (difficulty, ship, boss, phase, tier...) is ONE line with a value per column: `TFA/TIA(name, count, ...)` in the list, `difficulty_lives = 5 3 3 2` in the file, `tune.name[i]` in code (a table's `<TABLE>_row(i)` fills its numbers from `tune`). The build bakes the file into every build and stops on a typo. Stay in code: structural numbers (array sizes, enum counts, screen geometry) as `#define`s/enums, and art/sound design (colours, shape coordinates, boss sprite fitting, flight-path points, synth sounds; TD-038). Debug builds: F7 re-reads the file while playing.
 - **No copies:** a value or formula used in two places becomes one constant or helper in a header (M14 moved `PLAYER_SPEED`, `HUD_BOTTOM_MID`, `GAME_OVER_INPUT_DELAY` and the medal value out of their .c files for this).
-- **No malloc in the game loop.** Use fixed pools (see `game/bullet.c`). Later: arenas for per-level and per-frame memory.
+- **No malloc in the game loop.** Use fixed pools (see `game/bullet.h`: the engine's Shot2D pool). Later: arenas for per-level and per-frame memory.
 - **Fixed timestep:** gameplay updates at `GAME_TICK_RATE` (60 Hz) with `GAME_TICK_DT`. Entities keep `prev_pos` for render interpolation. Input is sampled once per tick.
 - **Coordinates:** logical 1920x1080 (`core/config.h`), origin top-left, +y down. The renderer letterboxes.
 - **Data-driven over hard-coded** where practical (waves, enemies, achievements will be data files).
@@ -67,7 +68,8 @@ Update docs **as part of the change**, not afterwards:
 - **TECH_DEBT.md:** when taking a shortcut (add an entry) or paying one off (mark it resolved).
 - **HANDOVER.md:** at the end of every session or milestone: state, branch, what's next, open questions.
 - **DESIGN.md:** when a plan or decision changes. Tick off milestones.
-- **README.md:** when build steps or controls change.
+- **README.md:** when build steps or controls change; it follows the engine's `docs/README_STANDARD.md`, and its pictures are made from `docs/media/shots.cfg` by the engine's `tools/capture_media.py` (refresh them at every milestone).
+- **CHANGELOG.md:** a new entry for every version (the top-level `project(... VERSION ...)`).
 
 ## Git workflow
 - **Never work on `main` directly.** Each feature or milestone gets its own branch (`feature/m1-skeleton`, ...).
