@@ -71,6 +71,14 @@ back. **Endless** (right) generates new waves every game, with modifiers and bos
 | ![High-score tables](docs/media/high-scores.jpg) | ![Colour aid](docs/media/colour-aid.jpg) | ![CRT effect](docs/media/crt.jpg) |
 | Top-10 tables per mode and difficulty | **Colour aid:** shots and danger by shape, not hue | Optional **CRT** effect |
 
+## Download and play
+
+Ready-to-run Linux builds are on the [Releases page](../../releases) (the first ones are alpha builds): download
+`neon-bulwark-<version>-linux-x86_64.tar.gz`, unpack it and start `./neon-bulwark` in the folder. Nothing is
+installed. It needs a 64-bit (x86_64) Linux PC with a Vulkan driver and a distribution from 2022 or newer (glibc 2.35:
+Ubuntu 22.04, Debian 12, Fedora 36 and later). `./neon-bulwark --check` tests the computer without playing; the
+README in the folder says what each distribution needs to install if it does not start.
+
 ## Building
 
 **This game needs the [Neon Kit](https://github.com/frebbs/Neon-Kit) engine**, 0.12 or later (built and tested with 0.12),
@@ -109,11 +117,6 @@ run configuration appears automatically.
 | Menus: back | Esc or Backspace | B / Start |
 | After game over | Space: play again, Esc: title | A / Start |
 | New high score: initials | Type letters / digits, or ↑ ↓ to change a letter, ← → to move, Enter: next / OK, Backspace: back | D-pad, A, B |
-
-Keys and gamepad buttons for moving, firing, the special slots and pause can be changed in
-**Settings > Controls** (DEVICE switches between keyboard and gamepad; two per action; one used
-elsewhere moves over; Backspace / the pad's Back empties a slot; the triggers LT / RT can be bound
-too). The menu keys (arrows, Enter, Esc) and the pad's B, Start and Guide always work.
 
 Keys and gamepad buttons for moving, firing, the special slots and pause can be changed in
 **Settings > Controls** (DEVICE switches between keyboard and gamepad; two per action; one used
@@ -197,9 +200,6 @@ blinking), COLOUR AID (enemy shots become yellow arrows, bombs and danger marks 
 crosses, beam warnings are dashed, so nothing depends on colour alone), GAME SPEED (100 / 85 /
 70 %; a slowed game shows "NO HI SCORE" and its score isn't saved as a hi-score, achievements still
 count), AUTO-FIRE (fire is held for you while playing), HUD SIZE (normal / large) and SCREEN SHAKE.
-
-**Settings > Render:** 1080P (default: the game is drawn at 1920x1080 and scaled up to the screen,
-lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4K: sharpest).
 
 **Settings > Render:** 1080P (default: the game is drawn at 1920x1080 and scaled up to the screen,
 lighter on big screens) or NATIVE (drawn at the screen's own resolution, up to 4K: sharpest).
