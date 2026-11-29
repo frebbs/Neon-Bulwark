@@ -28,6 +28,8 @@
 #include "core/config.h"   /* GAME_HEIGHT, used by WORLD_GROUND_Y below */
 #include "core/rng.h"
 #include "input/input.h"
+#include "render/shake.h"   /* Shake: the screen shake's trauma and style */
+#include "systems/run.h"    /* RunCombo: the kill combo */
 #include "render/renderer.h"
 #include "game/player.h"
 #include "game/bullet.h"
@@ -130,9 +132,8 @@ typedef struct World {
     /* Bonuses (M9 stage 3). */
     Carrier    carrier;          /* the bonus carrier (inactive most of the time) */
     float      carrier_timer;    /* seconds of play until this wave's carrier comes; < 0: none this wave */
-    int        combo;            /* score multiplier for kills, 1..COMBO_MAX */
-    int        combo_kills;      /* kills in the current chain (each within COMBO_WINDOW of the last) */
-    float      combo_timer;      /* seconds left to make the next kill before the chain breaks */
+    RunCombo   combo;            /* the kill combo (systems/run.h): level = the score multiplier, 1..COMBO_MAX;
+                                  * hits = kills in the chain; time = seconds left for the next kill */
     int        medal_chain;      /* medals caught in a row (a missed one resets it) */
     int        next_life_score;  /* the score that earns the next extra life */
     bool       wave_shield_owed; /* START SHIELDED owed after a landing restart, paid on respawn */
@@ -158,7 +159,7 @@ typedef struct World {
     Uint64 tick;                 /* gameplay ticks since start */
 
     /* "Juice" */
-    float  trauma;               /* 0..1: how hard the screen shakes; decays over time */
+    Shake  shake;                /* the screen shake (render/shake.h): its trauma, 0..1, decays over time */
     float  shake_strength;       /* setting: 0 = no shake, 1 = full (accessibility) */
     int    hitstop_ticks;        /* > 0: the game is frozen for this many more ticks */
 

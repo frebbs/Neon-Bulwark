@@ -34,7 +34,7 @@ static void test_combo(void)
     World w;
     Input in;
     playing_game(&w, &in, 71);
-    CHECK(w.combo == 1);
+    CHECK(w.combo.level == 1);
     /* Rays in the bottom row (wave 1): 10 points each, x the combo. */
     int k0 = 4 * FORMATION_COLS;
     int points[9];
@@ -47,27 +47,27 @@ static void test_combo(void)
      * (each step needs one kill more than the last, game review G-06). */
     CHECK(points[0] == points[2] && points[3] == 2 * points[0] && points[7] == 2 * points[0] &&
           points[8] == 3 * points[0]);
-    CHECK(w.combo == 3);
+    CHECK(w.combo.level == 3);
     /* Waiting too long breaks the chain. */
     int changed = 0;
     for (int t = 0; t < 3 * GAME_TICK_RATE; t++) {
         tick_held(&w, &in, false);
         changed += count_events_of(&w, EVT_COMBO_CHANGED, 1);
     }
-    CHECK(w.combo == 1 && changed == 1);
+    CHECK(w.combo.level == 1 && changed == 1);
     /* A death breaks it too. */
     for (int i = 0; i < 4; i++) kill_enemy(&w, &in, 3 * FORMATION_COLS + i);
-    CHECK(w.combo == 2);
+    CHECK(w.combo.level == 2);
     w.player.invuln_timer = 0.0f;
     bullet_spawn(&w.enemy_bullets, w.player.pos, vec2(0.0f, 10.0f));
     tick_held(&w, &in, false);
-    CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo == 1);
+    CHECK(w.phase == PHASE_PLAYER_DEAD && w.combo.level == 1);
     /* The combo never passes 8 (in play: a wreck's kills start no chain, review P4-02). */
     while (w.phase == PHASE_PLAYER_DEAD) tick_held(&w, &in, false);
     for (int i = 0; i < 47; i++) powerups_register_kill(&w);
-    CHECK(w.combo == 7);   /* 48 kills: one short of x8 */
+    CHECK(w.combo.level == 7);   /* 48 kills: one short of x8 */
     for (int i = 0; i < 100; i++) powerups_register_kill(&w);
-    CHECK(w.combo == 8);
+    CHECK(w.combo.level == 8);
     /* Sound only when it rises. */
     SfxId id; float v, pan;
     GameEvent up = { .type = EVT_COMBO_CHANGED, .value = 3 }, down = { .type = EVT_COMBO_CHANGED, .value = 1 };
@@ -458,7 +458,7 @@ static void test_posthumous_kills(void)
         drops        += count_events_of(&w, EVT_PICKUP_DROPPED, -1);
         lives_gained += count_events_of(&w, EVT_EXTRA_LIFE, -1);
         combos       += count_events_of(&w, EVT_COMBO_CHANGED, -1);
-        CHECK(w.lives == 0 && w.combo == 1);
+        CHECK(w.lives == 0 && w.combo.level == 1);
     }
     CHECK(kills == 5 && w.score >= 20005);          /* the kills still score (plainly, x1)... */
     CHECK(drops == 0 && lives_gained == 0 && combos == 0 && pickups_count(&w.pickups) == 0);

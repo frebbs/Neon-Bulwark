@@ -389,11 +389,11 @@ static void draw_top_bar(const struct World *w, Renderer *r, const Art *art, flo
     /* Combo and medal chain (M9 stage 3), small, beside the score (above
      * the carrier's flight line). The combo's bar drains over its 2-second
      * window. */
-    if (w->combo > 1) {
-        snprintf(text, sizeof text, "COMBO X%d", w->combo);
+    if (w->combo.level > 1) {
+        snprintf(text, sizeof text, "COMBO X%d", w->combo.level);
         float cx = from_left(tune.hud_combo_x, s);
         font_draw_text(r, text, vec2(cx, tune.hud_combo_y * s), tune.hud_combo_size * s, FONT_ALIGN_LEFT, BANNER);
-        float left = SDL_min(w->combo_timer / tune.combo_window, 1.0f);
+        float left = SDL_min(w->combo.time / tune.combo_window, 1.0f);
         renderer_rect(r, vec2(cx + tune.hud_combo_bar_length * 0.5f * s * left, tune.hud_combo_bar_y * s), tune.hud_combo_bar_length * s * left, tune.hud_combo_bar_height * s, BANNER);
     }
     if (w->medal_chain > 0) {

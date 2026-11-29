@@ -24,20 +24,12 @@ static const Color DANGER_MARK  = { 1.0f, 0.55f, 0.15f, 1.0f };
 
 
 
-/* The screen-shake offset for this frame. Two sine waves per axis at
- * unrelated frequencies give a jittery, non-repeating wobble; using the
- * tick counter (not a random number) keeps it smooth between frames and
- * means drawing never changes any game state. */
-static Vec2 shake_offset(const World *w, float alpha)
+/* The screen-shake offset for this frame (render/shake.h, the LAYERED
+ * wobble): the time is the tick counter plus the frame's share of the next
+ * tick, so it is smooth between frames and drawing changes no game state. */
+static Vec2 world_shake_offset(const World *w, float alpha)
 {
-    float amount = w->trauma * w->trauma * tune.shake_max_offset * w->shake_strength;
-    if (amount <= 0.0f) {
-        return vec2(0.0f, 0.0f);
-    }
-    float t = ((float)w->tick + alpha) * GAME_TICK_DT;
-    float x = SDL_sinf(t * 47.0f) + 0.5f * SDL_sinf(t * 93.0f + 1.3f);
-    float y = SDL_sinf(t * 53.0f + 2.1f) + 0.5f * SDL_sinf(t * 101.0f + 0.7f);
-    return vec2(x * amount / 1.5f, y * amount / 1.5f);
+    return shake_offset(&w->shake, tune.shake_max_offset, w->shake_strength, ((float)w->tick + alpha) * GAME_TICK_DT);
 }
 
 
@@ -284,7 +276,7 @@ void world_draw(const World *w, Renderer *r, const Art *art, Uint64 ui_tick, flo
     draw_space(r, art, w, &w->space, alpha);   /* far away: never shaken */
 
     /* Everything in the game world shakes... */
-    renderer_set_offset(r, shake_offset(w, alpha));
+    renderer_set_offset(r, world_shake_offset(w, alpha));
 
     /* Neon "ground" line under the player. */
     const Color ground = { 1.0f, 0.2f, 0.8f, 1.0f };

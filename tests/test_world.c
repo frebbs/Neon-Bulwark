@@ -89,7 +89,7 @@ static void test_full_session(void)
         CHECK(w.hi_score >= w.score);
         CHECK(w.player.pos.x >= 0.0f && w.player.pos.x <= (float)GAME_WIDTH);
         CHECK(particles_alive(&w.particles) >= 0 && particles_alive(&w.particles) <= PARTICLE_MAX);
-        CHECK(w.trauma >= 0.0f && w.trauma <= 1.0f);
+        CHECK(w.shake.trauma >= 0.0f && w.shake.trauma <= 1.0f);
         CHECK(w.events.count >= 0 && w.events.count <= EVENT_QUEUE_MAX);
         total_events += w.events.count;
         if (particles_alive(&w.particles) > max_particles) max_particles = particles_alive(&w.particles);
@@ -488,11 +488,11 @@ static void test_juice(void)
     CHECK(w.tick == tick_before + 1);   /* and runs again afterwards */
 
     /* Trauma always fades back to zero. */
-    w.trauma = 1.0f;
+    w.shake.trauma = 1.0f;
     for (int i = 0; i < GAME_TICK_RATE; i++) {
         world_update(&w, &in, GAME_TICK_DT);
     }
-    CHECK(w.trauma == 0.0f);
+    CHECK(w.shake.trauma == 0.0f);
 }
 
 /* Difficulty profiles: harder levels are harder in every respect, and a

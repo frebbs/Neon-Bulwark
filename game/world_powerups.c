@@ -277,16 +277,8 @@ static void use_storage(World *w, const Input *input)
 static void run_timers(World *w, float dt)
 {
     /* The combo chain breaks if no kill comes in time. */
-    if (w->combo_timer > 0.0f) {
-        w->combo_timer -= dt;
-        if (w->combo_timer <= 0.0f) {
-            w->combo_timer = 0.0f;
-            w->combo_kills = 0;
-            if (w->combo > 1) {
-                w->combo = 1;
-                world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
-            }
-        }
+    if (run_combo_tick(&w->combo, dt)) {
+        world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
     }
 
     /* Slow-mo runs down. (The drones count down in player.c; world.c
@@ -335,10 +327,7 @@ void powerups_on_death(World *w)
 {
     w->slowmo_time = 0.0f;   /* the shield, drones and weapon go with the Player (player_init on respawn) */
     /* A death breaks the combo chain too. */
-    w->combo_kills = 0;
-    w->combo_timer = 0.0f;
-    if (w->combo > 1) {
-        w->combo = 1;
+    if (run_combo_break(&w->combo)) {
         world_emit(w, EVT_COMBO_CHANGED, 1, w->player.pos.x);
     }
 }
@@ -352,9 +341,7 @@ void powerups_new_game(World *w)
     pickups_clear(&w->pickups);
     storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
     w->slowmo_time     = 0.0f;
-    w->combo           = 1;
-    w->combo_kills     = 0;
-    w->combo_timer     = 0.0f;
+    run_combo_reset(&w->combo);
     w->medal_chain     = 0;
     w->next_life_score = tune.first_life_score;
     w->carrier         = (Carrier){0};
@@ -419,16 +406,12 @@ int powerups_register_kill(World *w)
     if (run_paused(w)) {
         return 1;   /* a posthumous kill scores plainly and starts no chain */
     }
-    /* Within the window: the chain goes on. Otherwise this kill starts a new one. */
-    w->combo_kills = (w->combo_timer > 0.0f) ? w->combo_kills + 1 : 1;
-    w->combo_timer = tune.combo_window;
-    int level = 1;
-    while (level < COMBO_MAX && w->combo_kills >= tune.combo_kills_for[level + 1]) level++;
-    if (level != w->combo) {
-        w->combo = level;
-        world_emit(w, EVT_COMBO_CHANGED, level, w->player.pos.x);
+    /* Within the window the chain goes on, otherwise this kill starts a new
+     * one; the level is the highest whose kill count the chain has reached. */
+    if (run_combo_hit_table(&w->combo, tune.combo_window, tune.combo_kills_for, COMBO_MAX)) {
+        world_emit(w, EVT_COMBO_CHANGED, w->combo.level, w->player.pos.x);
     }
-    return w->combo;
+    return w->combo.level;
 }
 
 void powerups_check_extra_life(World *w)
@@ -436,11 +419,10 @@ void powerups_check_extra_life(World *w)
     if (run_paused(w)) {
         return;   /* deferred: the threshold isn't used up; powerups_on_respawn checks again */
     }
-    /* 'while', not 'if': one big score jump could pass two thresholds. */
-    while (w->score >= w->next_life_score) {
-        w->next_life_score += tune.life_score_step;
-        if (w->lives < world_start_lives(w) + tune.extra_lives_max) {
-            w->lives++;
+    /* One big score jump can pass two thresholds: one life (up to the most) for each. */
+    const int due = run_lives_due(w->score, &w->next_life_score, tune.life_score_step);
+    for (int i = 0; i < due; i++) {
+        if (run_life_won(&w->lives, world_start_lives(w) + tune.extra_lives_max)) {
             world_emit(w, EVT_EXTRA_LIFE, 0, w->player.pos.x);   /* 0 = from the score */
         }
     }
