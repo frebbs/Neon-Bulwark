@@ -10,7 +10,7 @@ This repository holds the GAME only: `game/` (its code, its `.def` lists and hoo
 - `../neon-kit/docs/MAKING_A_GAME.md`: the guide, with a recipe for every engine feature.
 - `../neon-kit/ARCHITECTURE.md`: the contract (what the engine calls in a game) and the optional lists and hooks.
 - `../neon-kit/CHANGELOG.md`: what each engine version changed for a game. `game.cmake` names the oldest version this
-  game builds with (`NEON_GAME_NEEDS_KIT`, now 0.12); nothing pins a newer one, so the game builds against whatever
+  game builds with (`NEON_GAME_NEEDS_KIT`, now 0.20.3); nothing pins a newer one, so the game builds against whatever
   `../neon-kit` has checked out: keep that on its `main`.
 - **The engine is not edited from here.** Something Bulwark needs that another game could use is added in `../neon-kit`,
   on a branch there and under that repository's rules; the rest stays in `game/`.
