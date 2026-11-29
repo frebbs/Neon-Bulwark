@@ -44,7 +44,6 @@ set(NEON_GAME_SOURCES
         game/player.c
         game/ship.c
         game/space.c
-        game/storage.c
         game/upgrade.c
         game/wave.c
         game/wave_event.c

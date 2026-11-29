@@ -199,17 +199,6 @@ bool pickup_draw_icon(Renderer *r, const Art *art, PickupType type, Vec2 center,
     return true;
 }
 
-/* A neon ring of 'radius' round 'c' (24 straight pieces). */
-static void draw_ring(Renderer *r, Vec2 c, float radius, Color col)
-{
-    enum { SEGMENTS = 24 };
-    for (int i = 0; i < SEGMENTS; i++) {
-        float a0 = (float)i / (float)SEGMENTS * 2.0f * SDL_PI_F;
-        float a1 = (float)(i + 1) / (float)SEGMENTS * 2.0f * SDL_PI_F;
-        neon_line(r, vec2(c.x + SDL_cosf(a0) * radius, c.y + SDL_sinf(a0) * radius),
-                     vec2(c.x + SDL_cosf(a1) * radius, c.y + SDL_sinf(a1) * radius), 2.0f, col);
-    }
-}
 
 /* The capsule's drawn size at design scale (the catch box is PICKUP_SIZE). */
 
@@ -224,7 +213,7 @@ static void draw_pickup_sprite(Renderer *r, const Art *art, const Pickup *c, Vec
         float h = 42.0f, w = h * (float)tex->width / (float)tex->height * spin;
         renderer_sprite(r, tex, o, w, h, 0.0f, (Color){ 2.2f * pulse, 2.2f * pulse, 2.2f * pulse, 1.0f });
     } else {
-        draw_ring(r, o, tune.pickup_draw_size * 0.74f, color_with_alpha(line, 0.8f));
+        neon_ring(r, o, tune.pickup_draw_size * 0.74f, 24, 2.0f, color_with_alpha(line, 0.8f));
         pickup_draw_icon(r, art, c->type, o, tune.pickup_draw_size * 1.1f, 2.0f * pulse);
         /* M12: a glint running round the ring, like light catching a
          * turning capsule. */

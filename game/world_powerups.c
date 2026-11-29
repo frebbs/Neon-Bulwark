@@ -6,7 +6,7 @@
  * helpers both files need are in world_internal.h.
  *
  *   kill -> powerups_maybe_drop -> capsule falls -> caught -> weapon (now)
- *                                                          -> special -> Storage
+ *                                                          -> special -> slots
  *   USE  -> the selected special: shield / drones / smart bomb / slow-mo / repair
  * ============================================================================= */
 
@@ -124,7 +124,7 @@ static void catch_pickup(World *w, Pickup *c)
         }
     } else if (!pickup_is_special(c->type)) {
         player_give_weapon(&w->player, pickup_weapon(c->type));
-    } else if (storage_add(&w->storage, c->type)) {
+    } else if (inventory_add(&w->storage, (int)c->type)) {
         world_emit(w, EVT_SPECIAL_STORED, (int)c->type, c->pos.x);
     } else {
         /* Every slot is full: it turns into points instead of being lost. */
@@ -254,18 +254,20 @@ static void use_storage(World *w, const Input *input)
 {
     /* Choosing a slot. */
     int dir = (input_pressed(input, ACTION_SLOT_NEXT) ? 1 : 0) - (input_pressed(input, ACTION_SLOT_PREV) ? 1 : 0);
-    if (dir != 0 && storage_cycle(&w->storage, dir)) {
+    if (dir != 0 && inventory_cycle(&w->storage, dir)) {
         world_emit(w, EVT_SLOT_SELECTED, w->storage.selected, w->player.pos.x);
     }
 
     /* Using the selected special. */
     if (input_pressed(input, ACTION_USE)) {
-        PickupType type;
-        if (storage_selected(&w->storage, &type) && can_use_special(w, type)) {
+        int item = 0;
+        const bool held = inventory_selected_item(&w->storage, &item);
+        const PickupType type = (PickupType)item;
+        if (held && can_use_special(w, type)) {
             /* Reported BEFORE it acts, so the "used" sound always comes
              * first (a smart bomb's kills follow it in the queue). */
             world_emit(w, EVT_SPECIAL_USED, (int)type, w->player.pos.x);
-            storage_remove_selected(&w->storage);
+            inventory_remove_selected(&w->storage);
             use_special(w, type);
         } else {
             world_emit(w, EVT_SPECIAL_DENIED, 0, w->player.pos.x);
@@ -339,7 +341,9 @@ void powerups_on_death(World *w)
 void powerups_new_game(World *w)
 {
     pickups_clear(&w->pickups);
-    storage_clear(&w->storage);   /* only a NEW GAME empties the slots (not a death) */
+    /* Only a NEW GAME empties the slots (not a death). keep_in_hand: while
+     * anything is stored one slot is always selected, the first one caught. */
+    inventory_setup(&w->storage, STORAGE_SLOTS, true);
     w->slowmo_time     = 0.0f;
     run_combo_reset(&w->combo);
     w->medal_chain     = 0;
@@ -494,7 +498,7 @@ void powerups_apply_upgrades(World *w)
         .extra_shots = upgrade_rank(u, UPG_EXTRA_SHOT),
         .duration    = 1.0f + tune.upgrade_duration_bonus * (float)upgrade_rank(u, UPG_DURATION),
     };
-    w->storage.capacity = STORAGE_SLOTS + upgrade_rank(u, UPG_STORAGE);
+    inventory_set_capacity(&w->storage, STORAGE_SLOTS + upgrade_rank(u, UPG_STORAGE));
 }
 
 int powerups_wall_hp(const World *w)

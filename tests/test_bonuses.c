@@ -327,7 +327,7 @@ static void test_upgrade_effects(void)
     player_give_weapon(&w.player, WEAPON_RAPID);
     player_launch_drones(&w.player);
     CHECK(w.player.weapon_time == tune.weapon_time * 1.5f && w.player.drone_time == tune.drone_time * 1.5f);
-    storage_add(&w.storage, PICKUP_SLOWMO);
+    inventory_add(&w.storage, (int)PICKUP_SLOWMO);
     press_action(&w, &in, ACTION_USE);
     CHECK(SDL_fabsf(w.slowmo_time - tune.slowmo_time * 1.5f) < 0.05f);
 
@@ -351,8 +351,8 @@ static void test_upgrade_effects(void)
 
     /* BIGGER STORAGE: 4 slots. */
     game_with_upgrade(&w, &in, UPG_STORAGE, 1);
-    for (int i = 0; i < 4; i++) CHECK(storage_add(&w.storage, PICKUP_BOMB));
-    CHECK(!storage_add(&w.storage, PICKUP_BOMB));
+    for (int i = 0; i < 4; i++) CHECK(inventory_add(&w.storage, (int)PICKUP_BOMB));
+    CHECK(!inventory_add(&w.storage, (int)PICKUP_BOMB));
 
     /* START SHIELDED: a shield at the start of every wave. */
     game_with_upgrade(&w, &in, UPG_SHIELD_START, 1);

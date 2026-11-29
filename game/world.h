@@ -39,7 +39,7 @@
 #include "game/barrier.h"
 #include "game/boss.h"
 #include "game/pickup.h"
-#include "game/storage.h"
+#include "ui/inventory.h"   /* Inventory: the special slots */
 #include "game/carrier.h"
 #include "game/upgrade.h"
 #include "game/art.h"
@@ -51,6 +51,15 @@
 #include "game/wave_event.h"
 #include "game/space.h"
 #include "core/events.h"
+
+/* The special slots (M9): specials (shield, drones, smart bomb, slow-mo,
+ * repair) are not used when caught but stored, first free slot first; the
+ * player picks a slot (SLOT_PREV / SLOT_NEXT) and USEs it, and the slots to
+ * its right slide left, so there are never gaps. They are the engine's
+ * Inventory (ui/inventory.h), holding PickupTypes: 3 slots, a 4th with the
+ * BIGGER STORAGE upgrade. They belong to the World, not the Player: a death
+ * rebuilds the Player, but what is stored survives; only a new game empties it. */
+enum { STORAGE_SLOTS = 3 };
 
 /* Where things are, vertically. Shared by the rules (world.c), the drawing
  * (world_draw.c) and the tests. */
@@ -126,7 +135,7 @@ typedef struct World {
                                   * change which enemy fires or dives (and vice versa) */
     int        kills_since_drop; /* the drop chance grows with every kill that dropped nothing */
     int        drops_since_bomb; /* M11: capsules since the last smart bomb (BOMB_PITY_DROPS forces one) */
-    Storage    storage;          /* specials kept for later (M9): survives deaths, not new games */
+    Inventory  storage;          /* specials kept for later (M9), PickupTypes: survives deaths, not new games */
     float      slowmo_time;      /* > 0: slow-mo is on (enemy side at 40% speed), seconds left */
 
     /* Bonuses (M9 stage 3). */

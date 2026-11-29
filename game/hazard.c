@@ -198,20 +198,6 @@ int hazards_blast_count(const Hazards *h)
     return n;
 }
 
-/* A neon ring: straight segments around a circle. On the ground only the
- * upper half is drawn, as a dome; in the air ('full') the whole circle. */
-static void draw_ring(Renderer *r, Vec2 c, float radius, float width, Color color, bool full)
-{
-    enum { SEGMENTS = 20 };
-    int steps = full ? 2 * SEGMENTS : SEGMENTS;
-    Vec2 prev = vec2(c.x - radius, c.y);
-    for (int i = 1; i <= steps; i++) {
-        float a = SDL_PI_F * (float)i / (float)SEGMENTS;   /* 0..pi: left -> top -> right (-> bottom -> left) */
-        Vec2 p = vec2(c.x - radius * SDL_cosf(a), c.y - radius * SDL_sinf(a));
-        neon_line(r, prev, p, width, color);
-        prev = p;
-    }
-}
 
 /* Bombs: a small diamond that blinks hot white / pink, so they read
  * as "danger" and not as an enemy shot. */
@@ -311,11 +297,11 @@ static void draw_blasts(const Hazards *h, Renderer *r)
         }
         Color ring = b->color;
         ring.a *= fade;
-        draw_ring(r, b->pos, radius, 4.0f, ring, b->air);
+        neon_dome(r, b->pos, radius, 20, 4.0f, ring, b->air);   /* a dome on the ground, a ring in the air */
         /* A second, thinner ring just inside for a "shock wave" look. */
         Color inner = ring;
         inner.a *= 0.5f;
-        draw_ring(r, b->pos, radius * 0.7f, 2.0f, inner, b->air);
+        neon_dome(r, b->pos, radius * 0.7f, 20, 2.0f, inner, b->air);
         /* Reduce flashing: the first instant's flash at a third of its strength. */
         float flash_a = tune.hazard_blast_flash * (1.0f - b->age / tune.hazard_blast_flash_time) * (r->style.reduce_flashing ? tune.hazard_blast_flash_reduced : 1.0f);
         if (b->age < tune.hazard_blast_flash_time && b->air) {

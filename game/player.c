@@ -50,7 +50,7 @@ static void update_drones(Player *p, BulletPool *bullets, float dt)
     /* "Exponential smoothing": move a fixed FRACTION of the way to the
      * target each tick, so they lag behind the ship and catch up smoothly.
      * 1 - e^(-k dt) makes that fraction the same at any tick rate. */
-    float follow = 1.0f - SDL_expf(-tune.player_drone_follow * dt);
+    float follow = ease_share(tune.player_drone_follow, dt);
     for (int i = 0; i < PLAYER_DRONES; i++) {
         p->drone_prev[i] = p->drone_pos[i];
         p->drone_pos[i]  = vec2_lerp(p->drone_pos[i], drone_home(p, i), follow);
@@ -91,7 +91,7 @@ bool player_update(Player *p, const Input *input, BulletPool *bullets, float dt)
     p->anim_time += dt;
     /* M12: lean into the turn, easing in and out (exponential smoothing). */
     p->prev_bank = p->bank;
-    p->bank += (clampf(input->move_x, -1.0f, 1.0f) - p->bank) * (1.0f - SDL_expf(-tune.player_bank_ease * dt));
+    p->bank += (clampf(input->move_x, -1.0f, 1.0f) - p->bank) * ease_share(tune.player_bank_ease, dt);
     if (p->invuln_timer > 0.0f) {
         p->invuln_timer -= dt;
     }

@@ -502,31 +502,36 @@ static void test_boss_drops(void)
  * Stage 2: storage and specials
  * --------------------------------------------------------------------------- */
 
+/* The special slots are the engine's Inventory set up as the game does
+ * (powerups_new_game): 3 slots, one always selected while anything is in. */
 static void test_storage(void)
 {
-    Storage s;
-    storage_clear(&s);
-    PickupType t;
-    CHECK(!storage_selected(&s, &t));
-    CHECK(!storage_cycle(&s, 1));                  /* nothing to choose from */
-    CHECK(storage_add(&s, PICKUP_SHIELD));
-    CHECK(!storage_cycle(&s, 1));                  /* one item: still nothing to choose */
-    CHECK(storage_add(&s, PICKUP_BOMB));
-    CHECK(storage_add(&s, PICKUP_REPAIR));
-    CHECK(!storage_add(&s, PICKUP_DRONES));        /* full */
-    CHECK(s.count == 3 && storage_selected(&s, &t) && t == PICKUP_SHIELD);
-    CHECK(storage_cycle(&s, -1) && s.selected == 2);   /* left from 0 wraps to the last */
-    CHECK(storage_cycle(&s, 1) && s.selected == 0);    /* right from the last wraps to 0 */
-    storage_cycle(&s, 1);                              /* select the bomb (middle) */
-    storage_remove_selected(&s);
+    Inventory s;
+    inventory_setup(&s, STORAGE_SLOTS, true);
+    int t = -1;
+    CHECK(!inventory_selected_item(&s, &t));
+    CHECK(!inventory_cycle(&s, 1));                  /* nothing to choose from */
+    CHECK(inventory_add(&s, PICKUP_SHIELD));
+    CHECK(!inventory_cycle(&s, 1));                  /* one item: still nothing to choose */
+    CHECK(inventory_add(&s, PICKUP_BOMB));
+    CHECK(inventory_add(&s, PICKUP_REPAIR));
+    CHECK(!inventory_add(&s, PICKUP_DRONES));        /* full */
+    CHECK(s.count == 3 && inventory_selected_item(&s, &t) && t == PICKUP_SHIELD);
+    CHECK(inventory_cycle(&s, -1) && s.selected == 2);   /* left from 0 wraps to the last */
+    CHECK(inventory_cycle(&s, 1) && s.selected == 0);    /* right from the last wraps to 0 */
+    inventory_cycle(&s, 1);                              /* select the bomb (middle) */
+    inventory_remove_selected(&s);
     /* The repair slid left into the gap; the selection stays on that slot. */
-    CHECK(s.count == 2 && s.slots[0] == PICKUP_SHIELD && s.slots[1] == PICKUP_REPAIR && s.selected == 1);
-    storage_remove_selected(&s);                       /* the last slot: selection moves back */
-    CHECK(s.count == 1 && s.selected == 0 && s.slots[0] == PICKUP_SHIELD);
-    storage_remove_selected(&s);
-    CHECK(s.count == 0 && s.selected == 0);
-    storage_remove_selected(&s);                       /* empty: harmless */
+    CHECK(s.count == 2 && s.items[0] == PICKUP_SHIELD && s.items[1] == PICKUP_REPAIR && s.selected == 1);
+    inventory_remove_selected(&s);                       /* the last slot: selection moves back */
+    CHECK(s.count == 1 && s.selected == 0 && s.items[0] == PICKUP_SHIELD);
+    inventory_remove_selected(&s);
+    CHECK(s.count == 0 && s.selected == -1);             /* empty: nothing selected */
+    CHECK(!inventory_remove_selected(&s));               /* empty: harmless */
     CHECK(s.count == 0);
+    inventory_set_capacity(&s, STORAGE_SLOTS + 1);       /* BIGGER STORAGE: a 4th slot */
+    for (int i = 0; i < STORAGE_SLOTS + 1; i++) CHECK(inventory_add(&s, PICKUP_BOMB));
+    CHECK(!inventory_add(&s, PICKUP_BOMB) && s.selected == 0);
 }
 
 static void test_catching_specials(void)
@@ -548,7 +553,7 @@ static void test_catching_specials(void)
         }
     }
     CHECK(stored == 3 && full == 1);
-    CHECK(w.storage.count == 3 && w.storage.slots[0] == PICKUP_SHIELD && w.storage.slots[2] == PICKUP_BOMB);
+    CHECK(w.storage.count == 3 && w.storage.items[0] == PICKUP_SHIELD && w.storage.items[2] == PICKUP_BOMB);
     CHECK(w.player.weapon == WEAPON_BASIC);   /* specials don't touch the gun */
 
     /* Choosing slots. */
@@ -574,8 +579,8 @@ static void test_shield(void)
     press_action(&w, &in, ACTION_USE);                         /* empty storage */
     CHECK(count_events_of(&w, EVT_SPECIAL_DENIED, -1) == 1);
 
-    storage_add(&w.storage, PICKUP_SHIELD);
-    storage_add(&w.storage, PICKUP_SHIELD);
+    inventory_add(&w.storage, (int)PICKUP_SHIELD);
+    inventory_add(&w.storage, (int)PICKUP_SHIELD);
     press_action(&w, &in, ACTION_USE);
     CHECK(w.player.shield && w.storage.count == 1 && count_events_of(&w, EVT_SPECIAL_USED, PICKUP_SHIELD) == 1);
     press_action(&w, &in, ACTION_USE);                         /* a second bubble while one is up: kept */
@@ -599,7 +604,7 @@ static void test_shield(void)
     CHECK(w.phase == PHASE_PLAYER_DEAD && w.slowmo_time == 0.0f);
     while (w.phase == PHASE_PLAYER_DEAD) tick_held(&w, &in, false);
     CHECK(w.player.drone_time == 0.0f && !w.player.shield);
-    CHECK(w.storage.count == 1 && w.storage.slots[0] == PICKUP_SHIELD);
+    CHECK(w.storage.count == 1 && w.storage.items[0] == PICKUP_SHIELD);
 
     /* A new game empties the storage. */
     w.lives = 1;
@@ -618,7 +623,7 @@ static void test_drones(void)
     playing_game(&w, &in, 47);
     hide_formation(&w);
     w.barriers = (Barriers){0};
-    storage_add(&w.storage, PICKUP_DRONES);
+    inventory_add(&w.storage, (int)PICKUP_DRONES);
     press_action(&w, &in, ACTION_USE);
     CHECK(w.player.drone_time > tune.drone_time - 0.1f);
     for (int t = 0; t < GAME_TICK_RATE; t++) tick_held(&w, &in, false);
@@ -658,7 +663,7 @@ static void test_smart_bomb(void)
     tough->type = ENEMY_SHIELDED;
     tough->hp   = enemy_max_hp(ENEMY_SHIELDED);
     int alive = w.formation.alive_count, score = w.score;
-    storage_add(&w.storage, PICKUP_BOMB);
+    inventory_add(&w.storage, (int)PICKUP_BOMB);
     press_action(&w, &in, ACTION_USE);
     CHECK(count_events_of(&w, EVT_SPECIAL_USED, PICKUP_BOMB) == 1);
     CHECK(bullet_pool_count(&w.enemy_bullets) == 0 && hazards_bomb_count(&w.hazards) == 0);
@@ -673,7 +678,7 @@ static void test_smart_bomb(void)
     skip_intro_held(&w, &in);
     CHECK(w.boss.state == BOSS_FIGHTING);
     int hp = w.boss.hp, max = w.boss.max_hp;
-    storage_add(&w.storage, PICKUP_BOMB);
+    inventory_add(&w.storage, (int)PICKUP_BOMB);
     press_action(&w, &in, ACTION_USE);
     CHECK(w.boss.hp == hp - (int)((float)max * 0.12f));
 }
@@ -686,7 +691,7 @@ static void test_slowmo_and_repair(void)
     Input ia, ib;
     playing_game(&a, &ia, 61);
     playing_game(&b, &ib, 61);
-    storage_add(&a.storage, PICKUP_SLOWMO);
+    inventory_add(&a.storage, (int)PICKUP_SLOWMO);
     press_action(&a, &ia, ACTION_USE);
     press_action(&b, &ib, ACTION_USE);   /* empty storage: denied, so the inputs match */
     CHECK(a.slowmo_time > 0.0f && b.slowmo_time == 0.0f);
@@ -708,7 +713,7 @@ static void test_slowmo_and_repair(void)
     int full = barriers_alive_count(&a.barriers);
     barriers_erase_circle(&a.barriers, vec2((float)GAME_WIDTH * 0.2f, WORLD_BARRIER_Y), 80.0f);
     CHECK(barriers_alive_count(&a.barriers) < full);
-    storage_add(&a.storage, PICKUP_REPAIR);
+    inventory_add(&a.storage, (int)PICKUP_REPAIR);
     press_action(&a, &ia, ACTION_USE);
     CHECK(barriers_alive_count(&a.barriers) == full);
 }
@@ -731,7 +736,7 @@ static void test_bomb_event_flood(void)
     skip_intro_held(&w, &in);
     formation_finish_entry(&w.formation);
     CHECK(w.formation.alive_count == FORMATION_ROWS * FORMATION_COLS);
-    storage_add(&w.storage, PICKUP_BOMB);
+    inventory_add(&w.storage, (int)PICKUP_BOMB);
     bool cleared = false;
     int dropped = 0;
     for (int t = 0; t < 30 && !cleared; t++) {

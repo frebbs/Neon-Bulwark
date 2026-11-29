@@ -339,7 +339,7 @@ void demo_bot_update(DemoBot *bot, const World *w, Input *in)
         }
         /* In a tight spot with something stored: use it (shield, smart bomb...).
          * With every slot full it also uses one now and then, for the show. */
-        bool full = w->storage.count > 0 && w->storage.count == w->storage.capacity;
+        bool full = w->storage.count > 0 && w->storage.count == inventory_capacity(&w->storage);
         if (w->storage.count > 0 && bot->use_cooldown == 0 && w->phase == PHASE_PLAYING &&
             (demo_bot_danger(w, ship_x) > tune.bot_use_danger || (full && rng_float01(&bot->rng) < tune.bot_show_off_chance))) {
             use = true;

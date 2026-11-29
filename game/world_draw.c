@@ -75,7 +75,7 @@ static void draw_space(Renderer *r, const Art *art, const World *w, const SpaceV
     float fade = 1.0f;
     if (w != NULL && w->phase == PHASE_WAVE_INTRO && wave > 1) {
         fade = clampf(w->phase_time / tune.space_bg_fade_time, 0.0f, 1.0f);
-        fade = fade * fade * (3.0f - 2.0f * fade);   /* "smoothstep": eases in and out */
+        fade = smoothstepf(fade);   /* eases in and out */
     }
     if (fade < 1.0f) {
         draw_background(r, art, art_background(wave - 1), 1.0f, view->time);

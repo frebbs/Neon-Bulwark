@@ -5,23 +5,9 @@
 #include "game/space.h"
 
 #include "core/config.h"
+#include "core/hash.h"     /* hash_mix_u32, hash_mix01: 0, 1, 2... in, well-scrambled numbers out */
 #include "core/tuning.h"   /* tune.*: the tuned numbers */
 
-/* A tiny integer hash (the same as world_draw.c's): 0, 1, 2... in,
- * well-scrambled numbers out. Unsigned overflow wraps, which C allows. */
-static Uint32 hash_u32(Uint32 x)
-{
-    x ^= x >> 16;  x *= 0x7feb352dU;
-    x ^= x >> 15;  x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
-
-/* A hash turned into 0..1. */
-static float hash01(Uint32 x)
-{
-    return (float)(hash_u32(x) & 0xFFFFFFu) / (float)0x1000000;
-}
 
 /* The star layers, far to near. */
 typedef struct StarLayer {
@@ -51,11 +37,11 @@ void space_update(SpaceView *s, float dt, float target, float ship_x, SpaceMood 
     s->prev_sway   = s->sway;
     /* Ease towards the target speed: fast enough to feel like a jump, slow
      * enough not to snap ("exponential smoothing", as the drones use). */
-    float k = 1.0f - SDL_expf(-tune.space_speed_ease * dt);
+    float k = ease_share(tune.space_speed_ease, dt);
     s->speed += (target - s->speed) * k;
     s->travel += s->speed * tune.space_base_speed * dt;
     float want_sway = ship_x - (float)GAME_WIDTH * 0.5f;
-    s->sway += (want_sway - s->sway) * (1.0f - SDL_expf(-tune.space_sway_ease * dt));
+    s->sway += (want_sway - s->sway) * ease_share(tune.space_sway_ease, dt);
     s->time += dt;
     s->mood  = mood;
 }
@@ -66,7 +52,7 @@ float space_warp_curve(float t)
     const float peak = tune.space_warp_peak;
     if (t <= 0.0f || t >= tune.space_warp_end) return 1.0f;
     float u = t < tune.space_warp_rise ? t / tune.space_warp_rise : (t < tune.space_warp_hold_end ? 1.0f : 1.0f - (t - tune.space_warp_hold_end) / tune.space_warp_fall);
-    u = u * u * (3.0f - 2.0f * u);   /* smoothstep */
+    u = smoothstepf(u);
     return 1.0f + (peak - 1.0f) * u;
 }
 
@@ -92,7 +78,7 @@ SpaceView space_menu_view(float seconds)
  * stars, by temperature). */
 static Color star_colour(Uint32 h)
 {
-    float pick = hash01(h ^ 0x5bd1e995u);
+    float pick = hash_mix01(h ^ 0x5bd1e995u);
     if (pick < 0.70f) return (Color){ 0.80f, 0.86f, 1.00f, 1.0f };
     if (pick < 0.90f) return (Color){ 1.00f, 0.92f, 0.75f, 1.0f };
     return (Color){ 1.00f, 0.70f, 0.62f, 1.0f };
@@ -114,11 +100,11 @@ static void draw_stars(const SpaceView *s, Renderer *r, const Texture *dot, floa
     for (int l = 0; l < 3; l++) {
         const StarLayer *L = &LAYERS[l];
         for (int i = 0; i < L->count; i++) {
-            Uint32 h = hash_u32((Uint32)(l * 1000 + i) + 7u);
-            float x = wrapf(hash01(h) * W - sway * L->parallax, W);
-            float y = wrapf(hash01(h ^ 0x9e3779b9u) * (H + margin) + travel * L->speed, H + margin) - margin * 0.5f;
-            float size = L->size_min + (L->size_max - L->size_min) * hash01(h ^ 0x85ebca6bu);
-            float twinkle = tune.space_twinkle_base + tune.space_twinkle_amp * SDL_sinf(s->time * (1.0f + 2.0f * hash01(h ^ 0xc2b2ae35u)) + hash01(h) * 6.28f);
+            Uint32 h = hash_mix_u32((Uint32)(l * 1000 + i) + 7u);
+            float x = wrapf(hash_mix01(h) * W - sway * L->parallax, W);
+            float y = wrapf(hash_mix01(h ^ 0x9e3779b9u) * (H + margin) + travel * L->speed, H + margin) - margin * 0.5f;
+            float size = L->size_min + (L->size_max - L->size_min) * hash_mix01(h ^ 0x85ebca6bu);
+            float twinkle = tune.space_twinkle_base + tune.space_twinkle_amp * SDL_sinf(s->time * (1.0f + 2.0f * hash_mix01(h ^ 0xc2b2ae35u)) + hash_mix01(h) * 6.28f);
             Color c = star_colour(h);
             c.r *= tint_mood.r; c.g *= tint_mood.g; c.b *= tint_mood.b;
             c.a = L->bright * twinkle;
@@ -141,13 +127,13 @@ static void draw_shooting_stars(const SpaceView *s, Renderer *r)
     int slot = (int)(s->time / slot_len);
     for (int k = slot - 1; k <= slot; k++) {
         if (k < 0) continue;
-        Uint32 h = hash_u32((Uint32)k * 2654435761u + 99u);
-        if (hash01(h) > 0.5f) continue;
-        float start = (float)k * slot_len + hash01(h ^ 1u) * (slot_len - life);
+        Uint32 h = hash_mix_u32((Uint32)k * 2654435761u + 99u);
+        if (hash_mix01(h) > 0.5f) continue;
+        float start = (float)k * slot_len + hash_mix01(h ^ 1u) * (slot_len - life);
         float t = (s->time - start) / life;
         if (t < 0.0f || t > 1.0f) continue;
-        Vec2  from = vec2(200.0f + hash01(h ^ 2u) * 1500.0f, 60.0f + hash01(h ^ 3u) * 380.0f);
-        float dir  = (hash01(h ^ 4u) < 0.5f ? -1.0f : 1.0f);
+        Vec2  from = vec2(200.0f + hash_mix01(h ^ 2u) * 1500.0f, 60.0f + hash_mix01(h ^ 3u) * 380.0f);
+        float dir  = (hash_mix01(h ^ 4u) < 0.5f ? -1.0f : 1.0f);
         Vec2  vel  = vec2(dir * 900.0f, 380.0f);
         Vec2  head = vec2_add(from, vec2_scale(vel, t * life));
         float fade = SDL_sinf(t * SDL_PI_F);   /* in and out */
@@ -168,14 +154,14 @@ static void draw_comets(const SpaceView *s, Renderer *r, const Texture *dot)
     int slot = (int)(s->time / slot_len);
     for (int k = slot - 1; k <= slot; k++) {
         if (k < 0) continue;
-        Uint32 h = hash_u32((Uint32)k * 40503u + 7777u);
-        if (hash01(h) > tune.space_comet_skip) continue;
-        float start = (float)k * slot_len + 5.0f + hash01(h ^ 1u) * (slot_len - life - 10.0f);
+        Uint32 h = hash_mix_u32((Uint32)k * 40503u + 7777u);
+        if (hash_mix01(h) > tune.space_comet_skip) continue;
+        float start = (float)k * slot_len + 5.0f + hash_mix01(h ^ 1u) * (slot_len - life - 10.0f);
         float t = (s->time - start) / life;
         if (t < 0.0f || t > 1.0f) continue;
-        bool  ltr  = hash01(h ^ 2u) < 0.5f;
-        Vec2  from = vec2(ltr ? -120.0f : (float)GAME_WIDTH + 120.0f, 80.0f + hash01(h ^ 3u) * 300.0f);
-        Vec2  to   = vec2(ltr ? (float)GAME_WIDTH + 120.0f : -120.0f, 200.0f + hash01(h ^ 4u) * 400.0f);
+        bool  ltr  = hash_mix01(h ^ 2u) < 0.5f;
+        Vec2  from = vec2(ltr ? -120.0f : (float)GAME_WIDTH + 120.0f, 80.0f + hash_mix01(h ^ 3u) * 300.0f);
+        Vec2  to   = vec2(ltr ? (float)GAME_WIDTH + 120.0f : -120.0f, 200.0f + hash_mix01(h ^ 4u) * 400.0f);
         Vec2  head = vec2_lerp(from, to, t);
         Vec2  back = vec2_scale(vec2_sub(from, to), 1.0f / vec2_length(vec2_sub(from, to)));   /* the tail points back */
         Color tint = { 0.7f, 0.9f, 1.0f, 1.0f };
@@ -194,14 +180,14 @@ static void draw_comets(const SpaceView *s, Renderer *r, const Texture *dot)
 /* Planet k of the endless sequence: which image, how big, where across. */
 static void planet_params(int k, ArtId *id, float *size, float *x)
 {
-    Uint32 h = hash_u32((Uint32)k * 2246822519u + 3u);
+    Uint32 h = hash_mix_u32((Uint32)k * 2246822519u + 3u);
     *id   = (ArtId)(ART_PLANET_GAS + (int)((Uint32)k * 3u % (Uint32)ART_PLANET_COUNT));   /* every planet before a repeat */
-    *size = 280.0f + hash01(h) * 360.0f;
+    *size = 280.0f + hash_mix01(h) * 360.0f;
     if (*id == ART_PLANET_MOON) *size *= 0.6f;                  /* moons are smaller */
     /* Off to one side, never dead centre; sides alternate, so a planet
      * arriving while the last one is still leaving never overlaps it. */
-    *x    = (k % 2 == 0) ? 120.0f + hash01(h ^ 2u) * 420.0f
-                         : (float)GAME_WIDTH - 120.0f - hash01(h ^ 2u) * 420.0f;
+    *x    = (k % 2 == 0) ? 120.0f + hash_mix01(h ^ 2u) * 420.0f
+                         : (float)GAME_WIDTH - 120.0f - hash_mix01(h ^ 2u) * 420.0f;
 }
 
 /* Where a planet is (y): it enters just above the screen when its sector
@@ -262,9 +248,9 @@ static void draw_dust(const SpaceView *s, Renderer *r, const Texture *dot, float
     const float W = (float)GAME_WIDTH, H = (float)GAME_HEIGHT;
     float streak = SDL_max(s->speed - 1.5f, 0.0f);
     for (int i = 0; i < DUST_COUNT; i++) {
-        Uint32 h = hash_u32((Uint32)i + 50000u);
-        float x = wrapf(hash01(h) * W - sway * 0.09f, W);
-        float y = wrapf(hash01(h ^ 7u) * H + travel * 2.4f, H + 40.0f) - 20.0f;
+        Uint32 h = hash_mix_u32((Uint32)i + 50000u);
+        float x = wrapf(hash_mix01(h) * W - sway * 0.09f, W);
+        float y = wrapf(hash_mix01(h ^ 7u) * H + travel * 2.4f, H + 40.0f) - 20.0f;
         float len = 2.0f + streak * 18.0f;
         renderer_sprite(r, dot, vec2(x, y), 2.0f, len, 0.0f, (Color){ 0.7f, 0.75f, 0.9f, 0.18f });
     }
