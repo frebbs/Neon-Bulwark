@@ -20,6 +20,7 @@
 | `game/backdrop.c`, `howto_pages.c`, `demo_bot.c` (`demo_bot_input`) | the menus' backdrop, the HOW TO PLAY pages, the attract mode's player |
 | `game/dev.c` | the README's scenes for a Debug snapshot run (`NEON_CAPTURE=<scene>` with `NEON_SCENE=bot`), and the benchmark's scenes (`NEON_BENCH=1`) |
 | `game/wave.c` (`wave_classic_default`) | the Classic wave file, read on first use: the engine starts games without naming one |
+| `ABOUT.md`, `game.cmake` (release lines), `.github/workflows/release.yml` | the Linux release (the engine's `tools/release/package.sh` and its `linux-release.yml`, run from GitHub): the paragraph and controls the release's README starts with, the licences that go with it (`LICENSE`, `THIRD-PARTY-NOTICES.md`, the art's `assets/LICENSE` as `LICENSE-ART`, `assets/SOURCES.md` and `assets/licenses/` beside the art in `game/assets/`); the version is the project's `VERSION` |
 
 **What changed for a player:** nothing in the rules, the sounds, the keys or the files. The screens round the game are the
 engine's: HOW TO PLAY has the engine's layout (and prints the default keys, not the player's own), the launch screen shows the

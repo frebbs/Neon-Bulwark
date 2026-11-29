@@ -71,3 +71,16 @@ set(NEON_GAME_TOOLS replay)
 # More folders of assets/ to copy beside the program (the engine copies
 # sprites, backgrounds, music and sfx by itself): the planets.
 set(NEON_GAME_ASSET_FOLDERS space)
+
+# The Linux release (the engine's tools/release/package.sh, docs/MAKING_A_GAME.md
+# section 11; what the game is and its controls: ABOUT.md). The licences that
+# travel with the program and its art, at the top of the release folder: the
+# code's (MIT) and the third-party notices. The engine puts these files there
+# by their own names, so the art's licence (assets/LICENSE, CC BY-NC 4.0) gets
+# a rule of its own that renames it to LICENSE-ART; how the art was made
+# (assets/SOURCES.md) and the licences of the tools that made it
+# (assets/licenses/) go into game/assets/, beside the art they describe.
+set(NEON_GAME_RELEASE_FILES LICENSE THIRD-PARTY-NOTICES.md)
+install(FILES ${NEON_GAME_DIR}/assets/LICENSE DESTINATION . RENAME LICENSE-ART COMPONENT ${NEON_GAME_ID})
+install(FILES ${NEON_GAME_DIR}/assets/SOURCES.md DESTINATION game/assets COMPONENT ${NEON_GAME_ID})
+install(DIRECTORY ${NEON_GAME_DIR}/assets/licenses DESTINATION game/assets COMPONENT ${NEON_GAME_ID})
