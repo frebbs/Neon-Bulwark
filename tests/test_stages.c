@@ -131,7 +131,7 @@ static void test_boss(void)
     w.player.pos.x = 768.0f;
     w.player.prev_pos = w.player.pos;
     w.player.invuln_timer = 0.0f;
-    int lives = w.lives, walls = barriers_alive_count(&w.barriers);
+    int lives = w.lives, walls = cellwall_alive_count(&w.barriers.cw);
     bool warned = false, fired = false, burned = false, lasered = false;
     for (int t = 0; t < 8 * GAME_TICK_RATE && !lasered; t++) {
         hold_boss_fire(&w);
@@ -153,7 +153,7 @@ static void test_boss(void)
     if (!(warned && fired && lasered)) printf("  laser: warned %d fired %d hit %d, boss x %.0f laser x %.0f ship x %.0f\n",
                                              warned, fired, lasered, (double)w.boss.pos.x, (double)w.boss.laser_x, (double)w.player.pos.x);
     CHECK(warned && fired && lasered);
-    CHECK(burned && barriers_alive_count(&w.barriers) < walls);
+    CHECK(burned && cellwall_alive_count(&w.barriers.cw) < walls);
     CHECK(w.lives == lives - 1);
 
     /* Destroying the core: points, a death sequence, then the wave is
@@ -314,7 +314,7 @@ static void test_bonus_stage(void)
     CHECK(w.phase == PHASE_BONUS && w.bonus.number == 1);
     CHECK(w.slowmo_time == 0.0f);
     CHECK(w.formation.alive_count == BONUS_GROUPS * BONUS_GROUP_SIZE);
-    CHECK(barriers_alive_count(&w.barriers) == 0);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == 0);
     w.player.invuln_timer = 0.0f;
     int  lives = w.lives, escaped = 0, ended = -1, seen_max = 0;
     bool quiet = true, high = true, perfect_flag = true, wave_started = false;
@@ -322,7 +322,7 @@ static void test_bonus_stage(void)
     for (; t < 40 * GAME_TICK_RATE && w.phase != PHASE_WAVE_INTRO; t++) {
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
-        if (bullet_pool_count(&w.enemy_bullets) > 0) quiet = false;
+        if (shots2d_count(&w.enemy_bullets) > 0) quiet = false;
         int on_screen = 0;
         for (int i = 0; i < FORMATION_CAPACITY; i++) {
             const Enemy *e = &w.formation.enemies[i];
@@ -345,7 +345,7 @@ static void test_bonus_stage(void)
     CHECK(seen_max > 0 && seen_max <= 2 * BONUS_GROUP_SIZE);   /* a flight or two at a time, not all at once */
     CHECK(t < 30 * GAME_TICK_RATE);                             /* the whole stage: well under half a minute */
     CHECK(wave_started && w.phase == PHASE_WAVE_INTRO && w.wave == 5);
-    CHECK(barriers_alive_count(&w.barriers) > 0);               /* the walls are back */
+    CHECK(cellwall_alive_count(&w.barriers.cw) > 0);               /* the walls are back */
 
     /* Every flyer shot down: 100 each, 1000 a flight, 10000 for the lot,
      * no combo and no capsules. */
@@ -357,7 +357,7 @@ static void test_bonus_stage(void)
             const Enemy *e = &w.formation.enemies[i];
             /* A shot just under each flyer that has come on screen. */
             if (e->alive && !formation_enemy_waiting(e) && e->pos.y > 20.0f && e->pos.x > 20.0f &&
-                e->pos.x < (float)GAME_WIDTH - 20.0f && bullet_pool_count(&w.player_bullets) < 40) {
+                e->pos.x < (float)GAME_WIDTH - 20.0f && shots2d_count(&w.player_bullets) < 40) {
                 bullet_spawn(&w.player_bullets, vec2(e->pos.x, e->pos.y + 6.0f), vec2(0.0f, -10.0f));
             }
         }
@@ -483,8 +483,8 @@ static void test_wave_events(void)
     CHECK(m->alive && m->hp == 1);
     shoot_up_at(&w, &in, m->pos);
     CHECK(!m->alive && w.score == score + tune.meteor_big_score);
-    int segments = barriers_alive_count(&w.barriers);
-    const BarrierSegment *seg = &w.barriers.segments[1][3];
+    int segments = cellwall_alive_count(&w.barriers.cw);
+    const CellWallCell *seg = &w.barriers.cw.cells[1][3];
     *m = (Meteor){ .alive = true, .pos = vec2(seg->pos.x, seg->pos.y - 200.0f), .vel = vec2(0.0f, 300.0f),
                    .radius = 30.0f * WORLD_SCALE, .hp = 2 };
     m->prev_pos = m->pos;
@@ -492,7 +492,7 @@ static void test_wave_events(void)
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
     }
-    CHECK(!m->alive && barriers_alive_count(&w.barriers) < segments);
+    CHECK(!m->alive && cellwall_alive_count(&w.barriers.cw) < segments);
 
     /* EMP: the formation freezes and holds fire, shields drop, and the
      * ship's power-up weapon goes; afterwards everything moves again. */
@@ -513,7 +513,7 @@ static void test_wave_events(void)
     /* A diver that set off is frozen in place too, not sent home. */
     Enemy *diver = formation_launch_diver(&w.formation, &w.rng, w.player.pos.x);
     Vec2 diver_at = diver != NULL ? diver->pos : vec2(0.0f, 0.0f);
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     w.enemy_fire_timer = 0.0f;
     w.dive_timer = 0.0f;
     Vec2 origin = w.formation.origin;
@@ -522,7 +522,7 @@ static void test_wave_events(void)
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
         if (w.formation.origin.x != origin.x || w.formation.origin.y != origin.y) frozen = false;
-        if (bullet_pool_count(&w.enemy_bullets) > 0) silent = false;
+        if (shots2d_count(&w.enemy_bullets) > 0) silent = false;
     }
     CHECK(frozen && silent);
     CHECK(diver != NULL && diver->state == ENEMY_DIVING && diver->pos.x == diver_at.x && diver->pos.y == diver_at.y);
@@ -544,10 +544,10 @@ static void test_wave_events(void)
         w.dive_timer = 1e9f;
         w.player.invuln_timer = 1e9f;
         /* Under the middle of wall 1, or halfway between walls 1 and 2. */
-        float x = open ? (w.barriers.segments[1][3].pos.x + w.barriers.segments[2][3].pos.x) * 0.5f
-                       : w.barriers.segments[1][3].pos.x;
+        float x = open ? (w.barriers.cw.cells[1][3].pos.x + w.barriers.cw.cells[2][3].pos.x) * 0.5f
+                       : w.barriers.cw.cells[1][3].pos.x;
         w.player.pos.x = w.player.prev_pos.x = x;
-        CHECK(barriers_cover_x(&w.barriers, x) == !open);
+        CHECK(cellwall_covers_x(&w.barriers.cw, x) == !open);
         int alive = w.formation.alive_count;
         player_give_weapon(&w.player, WEAPON_RAPID);
         wave_event_reset(&w.wevent, WEVENT_FLARE, 0.05f);

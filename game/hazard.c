@@ -83,21 +83,16 @@ Missile *hazards_launch_missile(Hazards *h, Vec2 pos, Vec2 dir, float speed)
     return NULL;
 }
 
-/* Turns a missile's velocity towards 'target' by at most MISSILE_TURN x dt
- * radians, keeping its speed. The cross product's sign says which way
- * round is shorter (left or right); the dot product gives the angle. */
+/* Turns a missile's velocity towards 'target' by at most missile_turn x dt
+ * radians, keeping its speed (vec2_turn_towards, core/math.h). A missile
+ * standing still, or already on its target, is left alone. */
 static void steer_missile(Missile *m, Vec2 target, float dt)
 {
     float speed = vec2_length(m->vel);
     Vec2 to = vec2_sub(target, m->pos);
     float to_len = vec2_length(to);
     if (speed <= 0.0f || to_len <= 1.0f) return;
-    float cross = m->vel.x * to.y - m->vel.y * to.x;
-    float dot   = m->vel.x * to.x + m->vel.y * to.y;
-    float angle = SDL_atan2f(cross, dot);   /* signed angle from vel to 'to' */
-    float turn  = SDL_clamp(angle, -tune.missile_turn * dt, tune.missile_turn * dt);
-    float c = SDL_cosf(turn), s = SDL_sinf(turn);
-    m->vel = vec2(m->vel.x * c - m->vel.y * s, m->vel.x * s + m->vel.y * c);
+    m->vel = vec2_turn_towards(m->vel, to, tune.missile_turn * dt);
 }
 
 /* Keeps a missile heading DOWNWARDS, at most 35 degrees off vertical,

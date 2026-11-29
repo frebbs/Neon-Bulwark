@@ -15,6 +15,7 @@
 #include "game/pickup.h"
 #include "game/world_internal.h"   /* world_enemy_destroyed (M11 Elite drop test) */
 #include "core/paths.h"
+#include "core/tuning.h"   /* tune.bullet_offscreen_margin */
 #include "core/app.h"   /* app_music_for_world (M12) */
 #include "common.h"
 
@@ -140,21 +141,21 @@ static void test_determinism(void)
 static void test_bullet_pool(void)
 {
     BulletPool pool;
-    bullet_pool_clear(&pool);
-    CHECK(bullet_pool_count(&pool) == 0);
+    shots2d_clear(&pool);
+    CHECK(shots2d_count(&pool) == 0);
 
     /* Fill every slot; the next spawn must fail with NULL. */
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         CHECK(bullet_spawn(&pool, vec2(100.0f, 500.0f), vec2(0.0f, -100.0f)) != NULL);
     }
     CHECK(bullet_spawn(&pool, vec2(0.0f, 0.0f), vec2(0.0f, 0.0f)) == NULL);
-    CHECK(bullet_pool_count(&pool) == BULLET_POOL_SIZE);
+    CHECK(shots2d_count(&pool) == BULLET_POOL_SIZE);
 
     /* Fly them off the top of the screen; all slots become free again. */
     for (int t = 0; t < 600; t++) {
-        bullet_pool_update(&pool, GAME_TICK_DT);
+        shots2d_update(&pool, GAME_TICK_DT, vec2((float)GAME_WIDTH, (float)GAME_HEIGHT), tune.bullet_offscreen_margin);
     }
-    CHECK(bullet_pool_count(&pool) == 0);
+    CHECK(shots2d_count(&pool) == 0);
 }
 
 /* Counts live particles the slow way, to cross-check alive_count. */
@@ -211,13 +212,13 @@ static void test_fire_needs_presses(void)
         fake_input(&in, true, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
     }
-    CHECK(bullet_pool_count(&w.player_bullets) <= 1);
+    CHECK(shots2d_count(&w.player_bullets) <= 1);
 
     /* Mashing fire every other tick: never more than 3 shots in flight. */
     for (int t = 0; t < GAME_TICK_RATE * 2; t++) {
         fake_input(&in, (t % 2) == 0, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
-        CHECK(bullet_pool_count(&w.player_bullets) <= 3);
+        CHECK(shots2d_count(&w.player_bullets) <= 3);
     }
 }
 
@@ -256,7 +257,7 @@ static void test_accessibility(void)
         CHECK(copy.down[ACTION_FIRE] && copy.pressed[ACTION_FIRE]);
         world_update(&w, &copy, GAME_TICK_DT);
         for (int i = 0; i < w.events.count; i++) shots += (w.events.items[i].type == EVT_SHOT_FIRED);
-        CHECK(bullet_pool_count(&w.player_bullets) <= 3);
+        CHECK(shots2d_count(&w.player_bullets) <= 3);
     }
     CHECK(shots >= 5);
     printf("  auto-fire: %d shots in 2 s\n", shots);
@@ -447,7 +448,7 @@ static void test_demo_bot(void)
     {
         World v;
         start_game(&v, 5, DIFFICULTY_NORMAL);
-        const BarrierSegment *seg = &v.barriers.segments[0][2 * BARRIER_MAX_COLS + 7];   /* row 2 (solid), middle */
+        const CellWallCell *seg = &v.barriers.cw.cells[0][2 * CELLWALL_MAX_COLS + 7];   /* row 2 (solid), middle */
         CHECK(demo_bot_lane_blocked(&v, seg->pos.x));
         CHECK(!demo_bot_lane_blocked(&v, 10.0f));
         CHECK(demo_bot_shot_value(&v, seg->pos.x) == 0.0f);
@@ -679,7 +680,7 @@ static void test_music_intensity(void)
     CHECK(w.phase == PHASE_WAVE_INTRO && world_music_intensity(&w) < 0.5f);
     skip_intro(&w, &in);
     w.enemy_fire_timer = 1000.0f;
-    bullet_pool_clear(&w.enemy_bullets);
+    shots2d_clear(&w.enemy_bullets);
     float calm = world_music_intensity(&w);
     CHECK(calm >= 0.3f && calm < 0.5f);                       /* a full grid at the top: calm */
     w.formation.origin.y += 300.0f;                           /* invaders much lower */
@@ -762,7 +763,7 @@ static void test_phase_rules(void)
         if (!restarted && w.formation.alive_count - alive != spawned - killed - escaped) bad_count++;
         /* No enemy shots in the safe phases, no meteors outside play. */
         if ((w.phase == PHASE_BONUS || w.phase == PHASE_BONUS_RESULT || w.phase == PHASE_UPGRADE) &&
-            bullet_pool_count(&w.enemy_bullets) > 0) bad_shots++;
+            shots2d_count(&w.enemy_bullets) > 0) bad_shots++;
         if (w.phase != PHASE_PLAYING && w.phase != PHASE_PLAYER_DEAD && wave_event_meteor_count(&w.wevent) > 0) bad_meteors++;
         if (w.phase == PHASE_UPGRADE && phase == PHASE_UPGRADE) {   /* take a card */
             fake_input(&in, (t % 2) == 0, 0.0f);
@@ -808,10 +809,10 @@ static void test_ships(void)
         }
         travelled[s] = w.player.pos.x - x0;
         /* One press of FIRE: how many shots leave the basic gun? */
-        bullet_pool_clear(&w.player_bullets);
+        shots2d_clear(&w.player_bullets);
         fake_input(&in, true, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
-        shots[s] = bullet_pool_count(&w.player_bullets);
+        shots[s] = shots2d_count(&w.player_bullets);
         fake_input(&in, false, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
     }
@@ -860,34 +861,34 @@ static void test_ships(void)
     CHECK(w.phase == PHASE_PLAYING && w.player.shield);   /* playtest: the shield comes back on respawn */
     /* playtest: a power-up weapon fires twin volleys too. */
     player_give_weapon(&w.player, WEAPON_RAPID);
-    bullet_pool_clear(&w.player_bullets);
+    shots2d_clear(&w.player_bullets);
     w.player.fire_cooldown = 0.0f;
     fake_input(&in, true, 0.0f);
     world_update(&w, &in, GAME_TICK_DT);
-    CHECK(bullet_pool_count(&w.player_bullets) == 2 * weapon_level(WEAPON_RAPID, 1)->shots);
+    CHECK(shots2d_count(&w.player_bullets) == 2 * weapon_level(WEAPON_RAPID, 1)->shots);
     player_give_weapon(&w.player, WEAPON_SPREAD);   /* replaces rapid fire: a spread at level 1 */
-    bullet_pool_clear(&w.player_bullets);
+    shots2d_clear(&w.player_bullets);
     w.player.fire_cooldown = 0.0f;
     fake_input(&in, false, 0.0f);
     world_update(&w, &in, GAME_TICK_DT);
     fake_input(&in, true, 0.0f);
     world_update(&w, &in, GAME_TICK_DT);
-    CHECK(bullet_pool_count(&w.player_bullets) == 2 * weapon_level(WEAPON_SPREAD, 1)->shots);
+    CHECK(shots2d_count(&w.player_bullets) == 2 * weapon_level(WEAPON_SPREAD, 1)->shots);
     int may_miss = 0;
-    for (int i = 0; i < BULLET_POOL_SIZE; i++) may_miss += (w.player_bullets.items[i].alive && w.player_bullets.items[i].counts_miss) ? 1 : 0;
+    for (int i = 0; i < BULLET_POOL_SIZE; i++) may_miss += (w.player_bullets.items[i].alive && (w.player_bullets.items[i].flags & BULLET_COUNTS_MISS)) ? 1 : 0;
     CHECK(may_miss == 1);   /* one press, one possible miss */
     player_init(&w.player, SHIP_JUGGERNAUT);
     powerups_apply_upgrades(&w);
     w.player.invuln_timer = 1e9f;
     /* Twin shots fill up to twice the basic gun's limit, never more. */
-    bullet_pool_clear(&w.player_bullets);
+    shots2d_clear(&w.player_bullets);
     w.player.invuln_timer = 1e9f;
     int most = 0;
     for (int t = 0; t < GAME_TICK_RATE; t++) {
         w.player.fire_cooldown = 0.0f;   /* so only the on-screen limit holds it back */
         fake_input(&in, (t % 2) == 0, 0.0f);
         world_update(&w, &in, GAME_TICK_DT);
-        most = SDL_max(most, bullet_pool_count(&w.player_bullets));
+        most = SDL_max(most, shots2d_count(&w.player_bullets));
     }
     CHECK(most >= 2 && most <= 2 * weapon_level(WEAPON_BASIC, 1)->max_shots);
 }

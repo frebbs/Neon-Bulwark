@@ -58,21 +58,21 @@ static void test_weapon_levels(void)
 static void test_spread_fan(void)
 {
     BulletPool pool;
-    bullet_pool_clear(&pool);
+    shots2d_clear(&pool);
     CHECK(weapon_fire(WEAPON_SPREAD, 1, &pool, vec2(500.0f, 900.0f), 0) == 3);
     int missable = 0;
     float sum_vx = 0.0f;
     for (int i = 0; i < BULLET_POOL_SIZE; i++) {
         const Bullet *b = &pool.items[i];
         if (!b->alive) continue;
-        missable += b->counts_miss ? 1 : 0;
+        missable += (b->flags & BULLET_COUNTS_MISS) ? 1 : 0;
         sum_vx   += b->vel.x;
         CHECK(b->vel.y < 0.0f);   /* every shot goes up */
     }
     CHECK(missable == 1);
     CHECK(SDL_fabsf(sum_vx) < 0.01f);   /* symmetric: sideways speeds cancel out */
 
-    bullet_pool_clear(&pool);
+    shots2d_clear(&pool);
     CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 5);
     /* The on-screen limit: 15 at level 2 = 3 fans, the 4th doesn't fit. */
     CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 5);
@@ -80,13 +80,13 @@ static void test_spread_fan(void)
     CHECK(weapon_fire(WEAPON_SPREAD, 2, &pool, vec2(500.0f, 900.0f), 0) == 0);
 
     /* Laser bolts are their own kind and pierce. */
-    bullet_pool_clear(&pool);
+    shots2d_clear(&pool);
     CHECK(weapon_fire(WEAPON_LASER, 1, &pool, vec2(500.0f, 900.0f), 0) == 1);
-    CHECK(pool.items[0].kind == BULLET_LASER && pool.items[0].pierce == weapon_level(WEAPON_LASER, 1)->pierce);
+    CHECK(pool.items[0].kind == BULLET_LASER && pool.items[0].user == weapon_level(WEAPON_LASER, 1)->pierce);
     CHECK(bullet_hit_size(&pool.items[0]).y == tune.laser_hit_h);
     /* Enemy-style spawns keep the defaults. */
     Bullet *plain = bullet_spawn(&pool, vec2(0.0f, 0.0f), vec2(0.0f, 100.0f));
-    CHECK(plain != NULL && plain->kind == BULLET_SHOT && plain->pierce == 0 && plain->last_hit == -1 && plain->counts_miss);
+    CHECK(plain != NULL && plain->kind == BULLET_SHOT && plain->user == 0 && plain->last_hit == -1 && (plain->flags & BULLET_COUNTS_MISS));
 }
 
 /* Counts shots fired while FIRE is held for 'ticks' ticks. */
@@ -96,7 +96,7 @@ static int shots_while_holding(World *w, Input *in, int ticks)
     for (int t = 0; t < ticks; t++) {
         tick_held(w, in, true);
         shots += count_events_of(w, EVT_SHOT_FIRED, -1);
-        CHECK(bullet_pool_count(&w->player_bullets) <= weapon_level(w->player.weapon, w->player.weapon_level)->max_shots);
+        CHECK(shots2d_count(&w->player_bullets) <= weapon_level(w->player.weapon, w->player.weapon_level)->max_shots);
     }
     return shots;
 }
@@ -143,12 +143,12 @@ static int misses_for_one_volley(WeaponType weapon, int level)
     w.player.weapon_level = level;
     w.player.weapon_time = tune.weapon_time;
     tick_held(&w, &in, true);
-    int volley = bullet_pool_count(&w.player_bullets);
+    int volley = shots2d_count(&w.player_bullets);
     for (int t = 0; t < GAME_TICK_RATE; t++) {
         tick_held(&w, &in, false);
         hide_formation(&w);
     }
-    CHECK(bullet_pool_count(&w.player_bullets) == 0);   /* all flew off the top */
+    CHECK(shots2d_count(&w.player_bullets) == 0);   /* all flew off the top */
     CHECK(volley >= 1);
     return w.wave_shots_missed;
 }
@@ -482,7 +482,7 @@ static void test_boss_drops(void)
     int phases = 0, phase_drops = 0;
     for (int t = 0; t < 90 * GAME_TICK_RATE && boss_active(&w.boss) && w.boss.hp > 0; t++) {
         w.player.invuln_timer = 1000.0f;   /* the boss can't stop the test */
-        if (bullet_pool_count(&w.player_bullets) < 3) {
+        if (shots2d_count(&w.player_bullets) < 3) {
             Vec2 core = boss_core_pos(&w.boss);
             bullet_spawn(&w.player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
         }
@@ -627,7 +627,7 @@ static void test_drones(void)
     press_action(&w, &in, ACTION_USE);
     CHECK(w.player.drone_time > tune.drone_time - 0.1f);
     for (int t = 0; t < GAME_TICK_RATE; t++) tick_held(&w, &in, false);
-    int drone_shots = bullet_pool_count_kind(&w.player_bullets, BULLET_DRONE);
+    int drone_shots = shots2d_count_kind(&w.player_bullets, BULLET_DRONE);
     CHECK(drone_shots >= 2);   /* they fire on their own */
     /* The drones beside the ship, one each side. */
     CHECK(w.player.drone_pos[0].x < w.player.pos.x && w.player.drone_pos[1].x > w.player.pos.x);
@@ -666,7 +666,7 @@ static void test_smart_bomb(void)
     inventory_add(&w.storage, (int)PICKUP_BOMB);
     press_action(&w, &in, ACTION_USE);
     CHECK(count_events_of(&w, EVT_SPECIAL_USED, PICKUP_BOMB) == 1);
-    CHECK(bullet_pool_count(&w.enemy_bullets) == 0 && hazards_bomb_count(&w.hazards) == 0);
+    CHECK(shots2d_count(&w.enemy_bullets) == 0 && hazards_bomb_count(&w.hazards) == 0);
     CHECK(count_events_of(&w, EVT_ENEMY_KILLED, -1) == alive - 1);   /* everyone but the Shielded */
     CHECK(tough->alive && tough->hp == enemy_max_hp(ENEMY_SHIELDED) - 1);
     CHECK(count_events_of(&w, EVT_PICKUP_DROPPED, -1) == 0);         /* no capsule rain */
@@ -710,12 +710,12 @@ static void test_slowmo_and_repair(void)
     CHECK(expired == 1 && a.slowmo_time == 0.0f);
 
     /* Repair: the walls come back whole. */
-    int full = barriers_alive_count(&a.barriers);
+    int full = cellwall_alive_count(&a.barriers.cw);
     barriers_erase_circle(&a.barriers, vec2((float)GAME_WIDTH * 0.2f, WORLD_BARRIER_Y), 80.0f);
-    CHECK(barriers_alive_count(&a.barriers) < full);
+    CHECK(cellwall_alive_count(&a.barriers.cw) < full);
     inventory_add(&a.storage, (int)PICKUP_REPAIR);
     press_action(&a, &ia, ACTION_USE);
-    CHECK(barriers_alive_count(&a.barriers) == full);
+    CHECK(cellwall_alive_count(&a.barriers.cw) == full);
 }
 
 /* M14 review: a smart bomb on a full 14 x 7 grid of Splitters (each kill

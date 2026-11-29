@@ -116,8 +116,8 @@ static void test_fly_in(void)
         world_update(&w, &idle, GAME_TICK_DT);
         /* Read AFTER the update: the tick the last one lands, the others may already fire. */
         bool entering = w.formation.entering > 0;
-        if (entering && (bullet_pool_count(&w.enemy_bullets) > 0 || formation_diving_count(&w.formation) > 0)) quiet = false;
-        if (!entering && bullet_pool_count(&w.enemy_bullets) > 0) fired_after = true;
+        if (entering && (shots2d_count(&w.enemy_bullets) > 0 || formation_diving_count(&w.formation) > 0)) quiet = false;
+        if (!entering && shots2d_count(&w.enemy_bullets) > 0) fired_after = true;
         if (w.phase != PHASE_WAVE_INTRO && w.phase != PHASE_PLAYING) break;
     }
     CHECK(quiet);
@@ -271,7 +271,7 @@ static void test_m11_enemies(void)
     start_game_cheats(&w, 4242, DIFFICULTY_NORMAL, true);
     while (w.phase != PHASE_PLAYING) world_update(&w, &idle, GAME_TICK_DT);
     formation_spawn(&w.formation, d, 0.3f);
-    barriers_erase_box(&w.barriers, vec2(960.0f, 540.0f), vec2(4000.0f, 4000.0f));
+    cellwall_erase_box(&w.barriers.cw, vec2(960.0f, 540.0f), vec2(4000.0f, 4000.0f));
     w.enemy_fire_timer = 1e9f;
     w.dive_timer       = 1e9f;
     w.player.invuln_timer = 1e9f;
@@ -283,7 +283,7 @@ static void test_m11_enemies(void)
         for (int i = 0; i < w.events.count; i++) {
             if (w.events.items[i].type == EVT_ENEMY_FIRED && w.events.items[i].value == ENEMY_ELITE) bursts++;
         }
-        shots_max = SDL_max(shots_max, bullet_pool_count(&w.enemy_bullets));
+        shots_max = SDL_max(shots_max, shots2d_count(&w.enemy_bullets));
     }
     CHECK(bursts >= 2);
     CHECK(shots_max >= 3);

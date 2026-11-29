@@ -223,7 +223,7 @@ static void beat_first_boss(World *w, Input *in, Uint64 seed)
     w->boss.hp = 1;
     for (int t = 0; t < 10 * GAME_TICK_RATE && w->phase != PHASE_UPGRADE; t++) {
         w->player.invuln_timer = 1000.0f;
-        if (boss_active(&w->boss) && w->boss.state == BOSS_FIGHTING && bullet_pool_count(&w->player_bullets) == 0) {
+        if (boss_active(&w->boss) && w->boss.state == BOSS_FIGHTING && shots2d_count(&w->player_bullets) == 0) {
             Vec2 core = boss_core_pos(&w->boss);
             bullet_spawn(&w->player_bullets, vec2(core.x, core.y + 120.0f), vec2(0.0f, -1500.0f));
         }
@@ -318,7 +318,7 @@ static void test_upgrade_effects(void)
     for (int t = 0; t < 40; t++) {
         w.player.fire_cooldown = 0.0f;   /* only the on-screen limit may stop it */
         tick_held(&w, &in, (t % 2) == 0);
-        most = SDL_max(most, bullet_pool_count(&w.player_bullets));
+        most = SDL_max(most, shots2d_count(&w.player_bullets));
     }
     CHECK(most == 5);
 
@@ -347,7 +347,7 @@ static void test_upgrade_effects(void)
     /* TOUGHER WALLS 2: the next wave's walls take 2 more hits. */
     game_with_upgrade(&w, &in, UPG_WALLS, 2);
     world_cheat_skip_wave(&w);
-    CHECK(w.barriers.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp + 2);
+    CHECK(w.barriers.cw.max_hp == bulwark_difficulty(DIFFICULTY_NORMAL)->barrier_hp + 2);
 
     /* BIGGER STORAGE: 4 slots. */
     game_with_upgrade(&w, &in, UPG_STORAGE, 1);

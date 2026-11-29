@@ -7,6 +7,7 @@
 
 #include <string.h>   /* memset */
 #include "core/config.h"
+#include "physics/aim2d.h"   /* aim2_arrival: when and where a falling thing reaches a height */
 #include "core/tuning.h"   /* tune.*: the gameplay numbers (M15) */
 
 #define SHIP_HALF     (tune.player_hit_w * 0.5f + 14.0f)   /* its own half width, plus a safety margin */
@@ -28,11 +29,11 @@ void demo_bot_init(DemoBot *bot, Uint64 seed)
  * y_bottom (y grows downwards)? 'half' is how wide the thing passing is. */
 static bool wall_between(const World *w, float x, float y_top, float y_bottom, float half)
 {
-    const Barriers *b = &w->barriers;
+    const CellWall *b = &w->barriers.cw;
     if (y_bottom < b->top || y_top > b->bottom) return false;   /* doesn't cross the walls' band */
     for (int i = 0; i < b->wall_count; i++) {
-        for (int s = 0; s < BARRIER_CELLS; s++) {
-            const BarrierSegment *seg = &b->segments[i][s];
+        for (int s = 0; s < CELLWALL_CELLS; s++) {
+            const CellWallCell *seg = &b->cells[i][s];
             if (seg->hp <= 0) continue;
             if (SDL_fabsf(seg->pos.x - x) < BARRIER_SEG_W * 0.5f + half &&
                 seg->pos.y > y_top && seg->pos.y < y_bottom) {
@@ -53,7 +54,7 @@ static bool shot_blocked(const World *w, float x, float radians)
     const float muzzle_y = w->player.pos.y + tune.player_muzzle_y;
     float slope = SDL_tanf(radians);   /* sideways units per unit climbed */
     for (int edge = 0; edge < 2; edge++) {
-        float y  = edge ? w->barriers.bottom : w->barriers.top;
+        float y  = edge ? w->barriers.cw.bottom : w->barriers.cw.top;
         float sx = x + slope * (muzzle_y - y);
         if (wall_between(w, sx, 0.0f, w->player.pos.y, tune.bot_lane_half)) return true;   /* shot half width 3, +5 margin */
     }
@@ -88,28 +89,21 @@ static float threat(float x, float ship_x, float hit_x, float half, float t)
     return (travel > t) ? danger * 2.0f : danger;
 }
 
-/* A falling thing with velocity 'v' at 'p': when (and where) does it reach
- * height 'y'? Returns false if it never will (moving up, or already below). */
-static bool arrival(Vec2 p, Vec2 v, float y, float *t, float *x)
-{
-    if (v.y <= 1.0f || p.y > y + tune.bot_arrival_slack) return false;
-    *t = (y - p.y) / v.y;
-    *x = p.x + v.x * *t;
-    return true;
-}
-
 /* A shot or missile on its way down: a threat at x, unless a wall will
  * stop it first (walls are cover: that's what they're for). */
 static float falling_shot(const World *w, float x, Vec2 p, Vec2 v, float half)
 {
     float t, hx;
     const float ship_x = w->player.pos.x, ship_y = w->player.pos.y;
-    if (!arrival(p, v, ship_y, &t, &hx)) return 0.0f;
+    /* When (and where) does it reach the ship's height (physics/aim2d.h)?
+     * Never, if it is not falling (1 unit a second at least) or is already
+     * lower than that, give or take the slack. */
+    if (!aim2_arrival(p, v, ship_y, 1.0f, tune.bot_arrival_slack, &t, &hx)) return 0.0f;
     float danger = threat(x, ship_x, hx, half, t);
     if (danger > 0.0f) {
         /* Where it crosses the walls' height: is a segment there? */
         float tw, wx;
-        if (arrival(p, v, WORLD_BARRIER_Y, &tw, &wx) && wall_between(w, wx, p.y, ship_y, half)) {
+        if (aim2_arrival(p, v, WORLD_BARRIER_Y, 1.0f, tune.bot_arrival_slack, &tw, &wx) && wall_between(w, wx, p.y, ship_y, half)) {
             return 0.0f;
         }
     }
@@ -130,7 +124,7 @@ float demo_bot_danger(const World *w, float x)
         const Bomb *b = &w->hazards.bombs[i];
         if (!b->alive) continue;
         danger += falling_shot(w, x, b->pos, b->vel, tune.bot_bomb_half);
-        if (arrival(b->pos, b->vel, WORLD_GROUND_Y, &t, &hx)) danger += threat(x, ship_x, hx, blast, t);
+        if (aim2_arrival(b->pos, b->vel, WORLD_GROUND_Y, 1.0f, tune.bot_arrival_slack, &t, &hx)) danger += threat(x, ship_x, hx, blast, t);
     }
     for (int i = 0; i < MISSILE_MAX; i++) {
         const Missile *m = &w->hazards.missiles[i];
@@ -140,7 +134,7 @@ float demo_bot_danger(const World *w, float x)
         const Mine *m = &w->hazards.mines[i];
         if (!m->alive) continue;
         if (m->lit) danger += threat(x, ship_x, m->pos.x, tune.bot_mine_blast_half, m->fuse);   /* about to go off */
-        else if (arrival(m->pos, vec2(0.0f, m->fall), ship_y, &t, &hx)) danger += threat(x, ship_x, hx, tune.bot_mine_half, t);
+        else if (aim2_arrival(m->pos, vec2(0.0f, m->fall), ship_y, 1.0f, tune.bot_arrival_slack, &t, &hx)) danger += threat(x, ship_x, hx, tune.bot_mine_half, t);
     }
     for (int i = 0; i < BLAST_MAX; i++) {                  /* blasts still growing */
         const Blast *b = &w->hazards.blasts[i];
@@ -151,19 +145,19 @@ float demo_bot_danger(const World *w, float x)
         /* (Enemies flying in at the wave start stay high up: no threat.) */
         /* (Bonus-stage flyers stay high up too, and nothing they do can hurt.) */
         if (!e->alive || e->state == ENEMY_IN_FORMATION || e->state == ENEMY_ENTERING || e->state == ENEMY_FLYBY) continue;
-        if (arrival(e->pos, e->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, tune.bot_enemy_half, t);
-        if ((e->type == ENEMY_SPLITLING || e->type == ENEMY_KAMIKAZE) && arrival(e->pos, e->vel, WORLD_GROUND_Y, &t, &hx)) {
+        if (aim2_arrival(e->pos, e->vel, ship_y, 1.0f, tune.bot_arrival_slack, &t, &hx)) danger += threat(x, ship_x, hx, tune.bot_enemy_half, t);
+        if ((e->type == ENEMY_SPLITLING || e->type == ENEMY_KAMIKAZE) && aim2_arrival(e->pos, e->vel, WORLD_GROUND_Y, 1.0f, tune.bot_arrival_slack, &t, &hx)) {
             danger += threat(x, ship_x, hx, blast, t);
         }
     }
     for (int i = 0; i < METEOR_MAX; i++) {                /* M11: meteors, like bombs */
         const Meteor *m = &w->wevent.meteors[i];
-        if (m->alive && arrival(m->pos, m->vel, ship_y, &t, &hx)) danger += threat(x, ship_x, hx, m->radius + tune.bot_meteor_margin, t);
+        if (m->alive && aim2_arrival(m->pos, m->vel, ship_y, 1.0f, tune.bot_arrival_slack, &t, &hx)) danger += threat(x, ship_x, hx, m->radius + tune.bot_meteor_margin, t);
     }
     /* M11: a solar flare coming: the open sky is dangerous, the shade of a wall isn't. */
     const WaveEvent *ev = &w->wevent;
     if (ev->type == WEVENT_FLARE && (ev->stage == WEV_WARNING || (ev->stage == WEV_ACTIVE && ev->flare_y < ship_y)) &&
-        !barriers_cover_x(&w->barriers, x)) {
+        !cellwall_covers_x(&w->barriers.cw, x)) {
         danger += tune.bot_flare_danger;
     }
     const Boss *boss = &w->boss;                           /* beams */

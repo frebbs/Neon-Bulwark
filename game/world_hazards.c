@@ -75,7 +75,7 @@ static void update_mines_and_missiles(World *w)
             m->lit  = true;
             m->fuse = tune.mine_fuse;
         }
-        bool on_wall   = barriers_hit_box(&w->barriers, m->pos, mine_size, 0, false) != NULL;
+        bool on_wall   = cellwall_hit_box(&w->barriers.cw, m->pos, mine_size, 0, false) != NULL;
         bool on_ground = m->pos.y >= WORLD_GROUND_Y - tune.mine_ground_offset;
         if (on_wall || on_ground || (m->lit && m->fuse <= 0.0f)) {
             world_explode_mine(w, m);
@@ -85,7 +85,7 @@ static void update_mines_and_missiles(World *w)
     for (int i = 0; i < MISSILE_MAX; i++) {
         Missile *m = &w->hazards.missiles[i];
         if (!m->alive) continue;
-        if (barriers_hit_box(&w->barriers, m->pos, missile_size, 0, false) != NULL) {
+        if (cellwall_hit_box(&w->barriers.cw, m->pos, missile_size, 0, false) != NULL) {
             int removed = barriers_erase_circle(&w->barriers, m->pos, tune.missile_barrier_radius);
             particles_sparks(&w->particles, m->pos, SPARK_PINK, tune.fx_sparks_missile_wall, 0.0f);
             world_emit(w, EVT_BARRIER_BROKEN, removed, m->pos.x);
@@ -107,7 +107,7 @@ void world_update_hazards(World *w, float dt)
         Bomb *b = &w->hazards.bombs[i];
         /* A bomb that hits a barrier blows a chunk out of it and is gone:
          * the wall took the hit, so no ground blast. damage 0 = just test. */
-        if (b->alive && barriers_hit_box(&w->barriers, b->pos, vec2((tune.bomb_hit_size * WORLD_SCALE), (tune.bomb_hit_size * WORLD_SCALE)), 0, false) != NULL) {
+        if (b->alive && cellwall_hit_box(&w->barriers.cw, b->pos, vec2((tune.bomb_hit_size * WORLD_SCALE), (tune.bomb_hit_size * WORLD_SCALE)), 0, false) != NULL) {
             int removed = barriers_erase_circle(&w->barriers, b->pos, tune.bomb_barrier_radius);
             particles_sparks(&w->particles, b->pos, SPARK_PINK, tune.fx_sparks_bomb_wall, 0.0f);
             particles_sparks(&w->particles, b->pos, SPARK_GREEN, tune.fx_sparks_bomb_wall_chips, 0.0f);
@@ -224,7 +224,7 @@ static void flare_sweep(World *w)
     }
     float ship_y = w->player.pos.y;
     if (ship_y > ev->prev_flare_y && ship_y <= ev->flare_y && w->phase == PHASE_PLAYING) {
-        bool shaded = barriers_cover_x(&w->barriers, w->player.pos.x);
+        bool shaded = cellwall_covers_x(&w->barriers.cw, w->player.pos.x);
         if (!shaded && !w->player.shield) {
             w->overheat = tune.flare_overheat;
             particles_sparks(&w->particles, w->player.pos, SPARK_ORANGE, tune.fx_sparks_overheat, 0.0f);
@@ -257,7 +257,7 @@ void world_update_wave_event(World *w, float edt)
             world_add_trauma(w, tune.shake_meteor_ground);
             continue;
         }
-        if (m->pos.y + m->radius < w->barriers.top || m->pos.y - m->radius > w->barriers.bottom) continue;
+        if (m->pos.y + m->radius < w->barriers.cw.top || m->pos.y - m->radius > w->barriers.cw.bottom) continue;
         int removed = barriers_erase_circle(&w->barriers, m->pos, m->radius * tune.meteor_wall_bite);
         if (removed > 0) {
             m->alive = false;

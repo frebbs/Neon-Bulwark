@@ -92,7 +92,7 @@ static void mix_world(const World *w)
     }
     mix_int(w->score); mix_int(w->wave); mix_int(w->lives); mix_int((int)w->phase);
     mix_float(w->player.pos.x); mix_float(w->player.pos.y);
-    mix_int(w->formation.alive_count); mix_int(barriers_alive_count(&w->barriers)); mix_float(w->barriers.shift);
+    mix_int(w->formation.alive_count); mix_int(cellwall_alive_count(&w->barriers.cw)); mix_float(w->barriers.shift);
     for (int i = 0; i < FORMATION_CAPACITY; i++) {
         const Enemy *e = &w->formation.enemies[i];
         if (!e->alive) continue;

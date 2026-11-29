@@ -205,9 +205,9 @@ static void use_special(World *w, PickupType type)
             world_build_walls(w);
             barriers_set_move_time(&w->barriers, swing);
         }
-        for (int i = 0; i < w->barriers.wall_count; i++) {
+        for (int i = 0; i < w->barriers.cw.wall_count; i++) {
             particles_sparks(&w->particles,
-                             vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.wall_count + 1) + w->barriers.shift, WORLD_BARRIER_Y),
+                             vec2((float)GAME_WIDTH * (float)(i + 1) / (float)(w->barriers.cw.wall_count + 1) + w->barriers.shift, WORLD_BARRIER_Y),
                              pickup_color(PICKUP_REPAIR), tune.fx_sparks_repair, 0.0f);
         }
         break;
@@ -463,7 +463,7 @@ bool powerups_shoot_carrier(World *w, Bullet *b, Vec2 bullet_size)
         return false;
     }
     b->alive = false;   /* even a laser stops here: it's a big armoured hull */
-    b->counts_miss = false;
+    b->flags &= ~BULLET_COUNTS_MISS;
     hit_carrier(w, b->pos);
     return true;
 }

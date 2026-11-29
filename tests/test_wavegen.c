@@ -428,11 +428,11 @@ static void test_world_modifiers(void)
     memset(&in, 0, sizeof in);
 
     start_custom(&plain, "[wave 1]\n" GRID, 42);
-    CHECK(barriers_alive_count(&plain.barriers) > 0);
+    CHECK(cellwall_alive_count(&plain.barriers.cw) > 0);
 
     /* NO COVER: no walls. FAST: quicker march. LOW: starts lower. */
     start_custom(&w, "[wave 1]\n" GRID "modifiers = nocover\n", 42);
-    CHECK(barriers_alive_count(&w.barriers) == 0);
+    CHECK(cellwall_alive_count(&w.barriers.cw) == 0);
     start_custom(&w, "[wave 1]\n" GRID "modifiers = fast\n", 42);
     CHECK(w.formation.base_speed > plain.formation.base_speed * 1.3f);
     CHECK(w.formation.dive_scale > plain.formation.dive_scale);
@@ -543,7 +543,7 @@ static void test_boss_variants(void)
             w.boss.hp = w.boss.max_hp;
             fake_input(&in, false, 0.0f);
             world_update(&w, &in, GAME_TICK_DT);
-            most[k] = SDL_max(most[k], bullet_pool_count(&w.enemy_bullets));
+            most[k] = SDL_max(most[k], shots2d_count(&w.enemy_bullets));
         }
     }
     printf("  boss shots on screen at once: standard %d, gunship %d\n", most[0], most[1]);

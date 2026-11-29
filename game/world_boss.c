@@ -34,7 +34,7 @@ static const Color SPARK_GREEN  = { 0.3f, 1.0f, 0.6f, 1.0f };
  * boss's for every boss after it, times the difficulty. */
 void world_start_boss(World *w)
 {
-    bullet_pool_clear(&w->enemy_bullets);
+    shots2d_clear(&w->enemy_bullets);
     hazards_clear(&w->hazards);
     formation_clear(&w->formation);
     w->formation.dive_scale = world_profile(w)->enemy_speed;   /* the Splitlings it releases */
@@ -55,7 +55,7 @@ void world_start_boss(World *w)
 /* How far the Prism's sweeping beam reaches from its tip: to the first
  * wall segment in its way, or the ground. Found by stepping along the beam
  * 8 units at a time (a "ray march"): simple, and cheap enough for one beam. */
-static float beam_reach(World *w)   /* not const: barriers_hit_box takes a non-const Barriers */
+static float beam_reach(World *w)   /* not const: cellwall_hit_box takes a non-const CellWall */
 {
     Vec2 o = boss_beam_origin(&w->boss), d = boss_beam_dir(&w->boss);
     float max_len = (WORLD_GROUND_Y - o.y) / SDL_max(d.y, 0.2f);
@@ -65,7 +65,7 @@ static float beam_reach(World *w)   /* not const: barriers_hit_box takes a non-c
         float t = (float)k * 8.0f;
         Vec2 p = vec2_add(o, vec2_scale(d, t));
         if (p.x < 0.0f || p.x > (float)GAME_WIDTH) return t;
-        if (barriers_hit_box(&w->barriers, p, vec2(8.0f, 8.0f), 0, false) != NULL) return t;
+        if (cellwall_hit_box(&w->barriers.cw, p, vec2(8.0f, 8.0f), 0, false) != NULL) return t;
     }
     return max_len;
 }
@@ -137,12 +137,12 @@ static void laser_against_walls(World *w)
 {
     w->laser_floor = WORLD_GROUND_Y;
     if (barriers_info(&w->barriers)->blocks_lasers && (w->boss.laser == LASER_WARNING || w->boss.laser == LASER_FIRING)) {
-        w->laser_floor = barriers_top_at(&w->barriers, w->boss.laser_x, tune.boss_laser_width * tune.boss_laser_wall_probe, WORLD_GROUND_Y);
+        w->laser_floor = cellwall_top_at(&w->barriers.cw, w->boss.laser_x, tune.boss_laser_width * tune.boss_laser_wall_probe, WORLD_GROUND_Y);
         if (boss_laser_deadly(&w->boss) && w->laser_floor < WORLD_GROUND_Y && (w->tick % 4u) == 0u) {
             particles_sparks(&w->particles, vec2(w->boss.laser_x, w->laser_floor), SPARK_ORANGE, tune.fx_sparks_laser_floor, -1.0f);
         }
     } else if (boss_laser_deadly(&w->boss)) {
-        int removed = barriers_erase_box(&w->barriers, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
+        int removed = cellwall_erase_box(&w->barriers.cw, vec2(w->boss.laser_x, WORLD_BARRIER_Y),
                                          vec2(tune.boss_laser_width, tune.boss_laser_erase_height));
         if (removed > 0) {
             particles_sparks(&w->particles, vec2(w->boss.laser_x, WORLD_BARRIER_Y), SPARK_GREEN, tune.fx_sparks_per_wall_block * removed, 0.0f);
@@ -218,7 +218,7 @@ bool world_collide_boss_laser(World *w)
 void world_boss_defeated(World *w)
 {
     /* Clear the danger so the victory isn't spoiled by a stray shot. */
-    bullet_pool_clear(&w->enemy_bullets);
+    shots2d_clear(&w->enemy_bullets);
     hazards_clear_bombs(&w->hazards);
     /* Built by hand instead of world_emit() so it can also say whether the player
      * got through the boss wave without losing a life (the "UNBROKEN"

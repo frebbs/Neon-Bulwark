@@ -58,14 +58,14 @@ static void update_drones(Player *p, BulletPool *bullets, float dt)
     if (bullets == NULL) return;   /* not allowed to fire (wave intro): time stands still too */
     p->drone_time     -= dt;
     p->drone_cooldown -= dt;
-    if (p->drone_cooldown <= 0.0f && bullet_pool_count_kind(bullets, BULLET_DRONE) <= tune.player_drone_max_shots - PLAYER_DRONES) {
+    if (p->drone_cooldown <= 0.0f && shots2d_count_kind(bullets, BULLET_DRONE) <= tune.player_drone_max_shots - PLAYER_DRONES) {
         p->drone_cooldown = tune.player_drone_fire_interval;
         for (int i = 0; i < PLAYER_DRONES; i++) {
             Bullet *b = bullet_spawn(bullets, vec2(p->drone_pos[i].x, p->drone_pos[i].y - tune.player_drone_muzzle_up),
                                      vec2(0.0f, -tune.player_drone_shot_speed));
             if (b == NULL) break;
             b->kind        = BULLET_DRONE;
-            b->counts_miss = false;   /* the drones' misses aren't the player's */
+            b->flags &= ~BULLET_COUNTS_MISS;   /* the drones' misses aren't the player's */
         }
     }
     if (p->drone_time <= 0.0f) p->drone_time = 0.0f;

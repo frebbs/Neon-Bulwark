@@ -376,7 +376,7 @@ static void test_warden_laser_and_aegis(void)
         w.player.pos.x = aegis ? 480.0f : 384.0f;
         w.player.prev_pos = w.player.pos;
         w.player.invuln_timer = 0.0f;
-        int cells = barriers_alive_count(&w.barriers);
+        int cells = cellwall_alive_count(&w.barriers.cw);
         bool hit = false;
         for (int s = 0; s < GAME_TICK_RATE && !hit; s++) {
             w.boss.laser = LASER_FIRING;
@@ -388,10 +388,10 @@ static void test_warden_laser_and_aegis(void)
         if (aegis) {
             CHECK(!hit);
             CHECK(w.laser_floor < WORLD_BARRIER_Y);               /* the beam ends on the wall... */
-            CHECK(barriers_alive_count(&w.barriers) == cells);    /* ...without burning it */
+            CHECK(cellwall_alive_count(&w.barriers.cw) == cells);    /* ...without burning it */
         } else {
             CHECK(hit);
-            CHECK(barriers_alive_count(&w.barriers) < cells);     /* burned straight through */
+            CHECK(cellwall_alive_count(&w.barriers.cw) < cells);     /* burned straight through */
         }
     }
 }

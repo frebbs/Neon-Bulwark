@@ -75,8 +75,8 @@ static void set_phase(World *w, WorldPhase phase)
          * bullet, a falling bomb or a growing blast would hang there frozen
          * behind the banner: remove them. (Particles keep playing out.) */
         hazards_clear(&w->hazards);
-        bullet_pool_clear(&w->player_bullets);
-        bullet_pool_clear(&w->enemy_bullets);
+        shots2d_clear(&w->player_bullets);
+        shots2d_clear(&w->enemy_bullets);
         pickups_clear(&w->pickups);
         w->carrier.active = false;
     }
@@ -93,7 +93,7 @@ const BulwarkDifficulty *world_profile(const World *w)
  * restart a wave whose invaders landed. */
 static void spawn_formation(World *w)
 {
-    bullet_pool_clear(&w->enemy_bullets);
+    shots2d_clear(&w->enemy_bullets);
     hazards_clear(&w->hazards);
     formation_spawn(&w->formation, &w->wave_def, wave_pressure(w->wave, w->difficulty));
     w->formation.base_speed *= world_profile(w)->enemy_speed;
@@ -167,7 +167,7 @@ static void start_wave(World *w)
     w->wave++;
     w->wave_life_lost    = false;
     w->wave_shots_missed = 0;
-    bullet_pool_clear(&w->player_bullets);
+    shots2d_clear(&w->player_bullets);
     memset(&w->boss, 0, sizeof w->boss);   /* BOSS_NONE */
     load_wave_def(w);
     if (w->wave_def.kind == WAVE_BOSS) {
@@ -181,7 +181,7 @@ static void start_wave(World *w)
      * walls to show); the tier is then announced on the next wave. */
     w->walls_upgraded   = WALL_AUTO;
     w->walls_new_layout = false;
-    if (w->barriers.wall_count > 0) {
+    if (w->barriers.cw.wall_count > 0) {
         if (w->wall_tier_best != WALL_AUTO && w->barriers.tier > w->wall_tier_best) {
             w->walls_upgraded = w->barriers.tier;
             world_emit(w, EVT_WALLS_UPGRADED, (int)w->barriers.tier, CENTER_X);
@@ -208,10 +208,10 @@ static void start_bonus(World *w)
     w->bonus.number = number;
     memset(&w->boss, 0, sizeof w->boss);   /* BOSS_NONE: the beaten boss is gone */
     formation_bonus(&w->formation, number, &w->rng);
-    bullet_pool_clear(&w->enemy_bullets);
-    bullet_pool_clear(&w->player_bullets);
+    shots2d_clear(&w->enemy_bullets);
+    shots2d_clear(&w->player_bullets);
     hazards_clear_bombs(&w->hazards);
-    barriers_erase_box(&w->barriers, vec2(CENTER_X, (float)GAME_HEIGHT * 0.5f), vec2(4000.0f, 4000.0f));
+    cellwall_erase_box(&w->barriers.cw, vec2(CENTER_X, (float)GAME_HEIGHT * 0.5f), vec2(4000.0f, 4000.0f));
     w->carrier.active = false;
     wave_event_reset(&w->wevent, WEVENT_NONE, 0.0f);   /* no meteors in a bonus stage */
     w->overheat = 0.0f;
@@ -423,7 +423,7 @@ static void kill_player(World *w, int cause)
     world_emit(w, EVT_PLAYER_HIT, cause, w->death_pos.x);
     world_add_trauma(w, tune.shake_player_death);
     w->hitstop_ticks = tune.hitstop_player_death;
-    bullet_pool_clear(&w->enemy_bullets);   /* give the player a clean slate */
+    shots2d_clear(&w->enemy_bullets);   /* give the player a clean slate */
     hazards_clear_bombs(&w->hazards);
     /* M11: the wave event is over for this life (meteors gone too): nothing
      * carries on through the death or freezes behind a game-over banner. */
@@ -519,7 +519,7 @@ float world_music_intensity(const World *w)
         float lowest = formation_lowest_y(&w->formation);
         low = clampf((lowest - tune.music_low_top_y) / (w->player.pos.y - tune.music_low_top_y), 0.0f, 1.0f);
     }
-    float shots = clampf((float)bullet_pool_count(&w->enemy_bullets) / tune.music_shots_full, 0.0f, 1.0f);
+    float shots = clampf((float)shots2d_count(&w->enemy_bullets) / tune.music_shots_full, 0.0f, 1.0f);
     float left  = 0.0f;   /* the last few enemies of the grid speed up: so does the music */
     if (w->formation.grid_count > 0) {
         left = 1.0f - clampf((float)w->formation.alive_count / ((float)w->formation.grid_count * tune.music_grid_left_frac), 0.0f, 1.0f);
@@ -661,7 +661,7 @@ static void update_playing(World *w, const Input *input, float dt)
     float edt = powerups_enemy_dt(w, dt);
     update_enemy_side(w, edt);
     world_update_player_bullets(w, dt);
-    bullet_pool_update(&w->enemy_bullets, edt);
+    shots2d_update(&w->enemy_bullets, edt, vec2((float)GAME_WIDTH, (float)GAME_HEIGHT), tune.bullet_offscreen_margin);
     world_emit_trails(w, &w->player_bullets, PLAYER_TRAIL, tune.player_trail_life);
     world_emit_trails(w, &w->enemy_bullets, ENEMY_TRAIL, tune.enemy_trail_life);
 

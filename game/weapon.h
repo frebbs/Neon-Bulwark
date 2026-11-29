@@ -61,7 +61,7 @@ const WeaponLevel *weapon_level(WeaponType type, int level);
 /* Fires one volley from 'muzzle' into 'bullets' (as many shots as fit under
  * the level's max_shots). Returns how many bullets were spawned (0: none,
  * the pool or the on-screen limit was full). Only the middle shot of a fan
- * counts as a "miss" if it flies off the top (see Bullet.counts_miss).
+ * counts as a "miss" if it flies off the top (BULLET_COUNTS_MISS in its flags, game/bullet.h).
  * 'extra_shots' raises the on-screen limit (the ONE MORE SHOT upgrade). */
 int weapon_fire(WeaponType type, int level, BulletPool *bullets, Vec2 muzzle, int extra_shots);
 
