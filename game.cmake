@@ -16,7 +16,7 @@
 
 set(NEON_GAME_ID bulwark)          # the folder in the build tree, and the prefix of the test names
 set(NEON_GAME_EXE neon_bulwark)
-set(NEON_GAME_NEEDS_KIT 0.12)      # the oldest engine version this builds with
+set(NEON_GAME_NEEDS_KIT 0.20.3)    # the oldest engine version this builds with (0.20.3: release files keep their paths)
 
 # The game's own code. New .c files go in this list.
 set(NEON_GAME_SOURCES
@@ -74,13 +74,9 @@ set(NEON_GAME_ASSET_FOLDERS space)
 
 # The Linux release (the engine's tools/release/package.sh, docs/MAKING_A_GAME.md
 # section 11; what the game is and its controls: ABOUT.md). The licences that
-# travel with the program and its art, at the top of the release folder: the
-# code's (MIT) and the third-party notices. The engine puts these files there
-# by their own names, so the art's licence (assets/LICENSE, CC BY-NC 4.0) gets
-# a rule of its own that renames it to LICENSE-ART; how the art was made
-# (assets/SOURCES.md) and the licences of the tools that made it
-# (assets/licenses/) go into game/assets/, beside the art they describe.
-set(NEON_GAME_RELEASE_FILES LICENSE THIRD-PARTY-NOTICES.md)
-install(FILES ${NEON_GAME_DIR}/assets/LICENSE DESTINATION . RENAME LICENSE-ART COMPONENT ${NEON_GAME_ID})
-install(FILES ${NEON_GAME_DIR}/assets/SOURCES.md DESTINATION game/assets COMPONENT ${NEON_GAME_ID})
-install(DIRECTORY ${NEON_GAME_DIR}/assets/licenses DESTINATION game/assets COMPONENT ${NEON_GAME_ID})
+# travel with the program and its art; each keeps its path from this folder in
+# the release folder (a folder is copied whole): the code's licence (MIT) and
+# the third-party notices at the top, and under assets/ the art and music's
+# licence (CC BY-NC 4.0), how every asset was made, and the licences of the
+# tools that made them.
+set(NEON_GAME_RELEASE_FILES LICENSE THIRD-PARTY-NOTICES.md assets/LICENSE assets/SOURCES.md assets/licenses)

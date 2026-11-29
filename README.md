@@ -13,7 +13,7 @@ The game was built by a human director and an AI coding agent working together: 
 
 > **Built on Neon Kit.** Since 2026-11-28 this repository holds the GAME only: its code (`game/`), data, art, tests and tools.
 > The engine (window, renderer, sound, menus, save files, the test runner) is Neon Kit, a separate repository, expected beside
-> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.12. `CMakeLists.txt` here builds the engine
+> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.20.3. `CMakeLists.txt` here builds the engine
 > with this game in it; programs land in `build/kit/bulwark/`. The rules did not change in the move: the replay fingerprint
 > (`neon_bulwark_replay`, 7 games) is the same. Where a document below describes an engine module (`src/core`, `src/render`,
 > `src/audio`, `src/states`...), that code now lives in Neon Kit; `src/game/x` is `game/x` here.
@@ -81,7 +81,7 @@ README in the folder says what each distribution needs to install if it does not
 
 ## Building
 
-**This game needs the [Neon Kit](https://github.com/frebbs/Neon-Kit) engine**, 0.12 or later (built and tested with 0.12),
+**This game needs the [Neon Kit](https://github.com/frebbs/Neon-Kit) engine**, 0.20.3 or later (built and tested with 0.20.3),
 in a folder named `neon-kit` beside this one. The engine is not copied into this repository and no version is pinned:
 take its `main`. This repository's `CMakeLists.txt` builds the engine with this game in it.
 

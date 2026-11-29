@@ -2,7 +2,7 @@
 
 > **Built on Neon Kit.** Since 2026-11-28 this repository holds the GAME only: its code (`game/`), data, art, tests and tools.
 > The engine (window, renderer, sound, menus, save files, the test runner) is Neon Kit, a separate repository, expected beside
-> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.12. `CMakeLists.txt` here builds the engine
+> this folder as `../neon-kit` (or named with `-DNEON_KIT_DIR=`); it needs engine 0.20.3. `CMakeLists.txt` here builds the engine
 > with this game in it; programs land in `build/kit/bulwark/`. The rules did not change in the move: the replay fingerprint
 > (`neon_bulwark_replay`, 7 games) is the same. Where a document below describes an engine module (`src/core`, `src/render`,
 > `src/audio`, `src/states`...), that code now lives in Neon Kit; `src/game/x` is `game/x` here.
@@ -20,7 +20,7 @@
 | `game/backdrop.c`, `howto_pages.c`, `demo_bot.c` (`demo_bot_input`) | the menus' backdrop, the HOW TO PLAY pages, the attract mode's player |
 | `game/dev.c` | the README's scenes for a Debug snapshot run (`NEON_CAPTURE=<scene>` with `NEON_SCENE=bot`), and the benchmark's scenes (`NEON_BENCH=1`) |
 | `game/wave.c` (`wave_classic_default`) | the Classic wave file, read on first use: the engine starts games without naming one |
-| `ABOUT.md`, `game.cmake` (release lines), `.github/workflows/release.yml` | the Linux release (the engine's `tools/release/package.sh` and its `linux-release.yml`, run from GitHub): the paragraph and controls the release's README starts with, the licences that go with it (`LICENSE`, `THIRD-PARTY-NOTICES.md`, the art's `assets/LICENSE` as `LICENSE-ART`, `assets/SOURCES.md` and `assets/licenses/` beside the art in `game/assets/`); the version is the project's `VERSION` |
+| `ABOUT.md`, `game.cmake` (release lines), `.github/workflows/release.yml` | the Linux release (the engine's `tools/release/package.sh` and its `linux-release.yml`, run from GitHub): the paragraph and controls the release's README starts with, the licences that go with it (`NEON_GAME_RELEASE_FILES`, each at its path here: `LICENSE`, `THIRD-PARTY-NOTICES.md`, and the art's `assets/LICENSE`, `assets/SOURCES.md` and `assets/licenses/`); the version is the project's `VERSION` |
 
 **What changed for a player:** nothing in the rules, the sounds, the keys or the files. The screens round the game are the
 engine's: HOW TO PLAY has the engine's layout (and prints the default keys, not the player's own), the launch screen shows the
