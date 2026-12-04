@@ -1,3 +1,9 @@
+> [!NOTE]
+> **Deprecated and archived.** Neon Bulwark was built on Neon Kit, which now continues as the
+> [PerDia Arcade Engine](https://github.com/frebbs/PerDia-Arcade-Engine) (and the lit 3D
+> [PerDia Engine](https://github.com/frebbs/PerDia-Engine)). This game is no longer developed; the code and any
+> releases stay here for reference.
+
 <h1 align="center">N E O N &nbsp; B U L W A R K</h1>
 
 <p align="center"><b>Hold the line.</b> An 80s-style neon-vector space shooter: a formation flies in and marches down, and your ship holds the line from behind neon walls.</p>
